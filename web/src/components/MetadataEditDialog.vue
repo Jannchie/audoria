@@ -50,17 +50,28 @@ const sourcePresets: string[] = [
   'Youtube',
 ]
 
-// Lyrics edited into a document show as TTML, which carries all of it; their LRC rendering
-// would lose the word timing. They are sent back only when changed, so a save of other fields
+// Lyrics edited into a document show as their LRC rendering, the readable form: saved back, LRC
+// is merged line by line, so every line left as it is keeps its word timing. TTML, which carries
+// all of it, is a switch away. Lyrics are sent back only when changed, so a save of other fields
 // leaves them as they are.
 const lyricsDoc = useLyricsDoc(() => props.track)
+const lyricsView = ref<'lrc' | 'ttml'>('lrc')
 const initialLyrics = computed(() => {
   const track = props.track
-  if (track?.hasLyricsDoc) {
+  if (track?.hasLyricsDoc && lyricsView.value === 'ttml') {
     return lyricsDoc.value ? lyricsDocToTtml(lyricsDoc.value, track) : ''
   }
   return track?.lyrics ?? ''
 })
+const lyricsEdited = computed(() => lyrics.value !== initialLyrics.value)
+
+function showLyricsAs(view: 'lrc' | 'ttml'): void {
+  // Switching would throw away what has been typed.
+  if (!lyricsEdited.value) {
+    lyricsView.value = view
+    lyrics.value = initialLyrics.value
+  }
+}
 watch(initialLyrics, (value, previous) => {
   // The document arrives after the dialog opens; don't overwrite what has been typed since.
   if (lyrics.value === (previous ?? '')) {
@@ -114,6 +125,7 @@ watch(() => props.track, (track) => {
   artists.value = track.artists ?? ''
   album.value = track.album ?? ''
   source.value = track.source ?? ''
+  lyricsView.value = 'lrc'
   lyrics.value = initialLyrics.value
   error.value = ''
   resetPendingCover()
@@ -407,7 +419,27 @@ function applySourcePreset(value: string): void {
               <div class="metadata-field">
                 <div class="metadata-label-row">
                   <span class="metadata-label">{{ t('metadata.fields.lyrics') }}</span>
+                  <span class="metadata-label-spacer" />
                   <span
+                    v-if="track?.hasLyricsDoc"
+                    class="metadata-view"
+                    role="group"
+                    :title="lyricsEdited ? t('metadata.lyricsViewLocked') : undefined"
+                  >
+                    <button
+                      v-for="view in (['lrc', 'ttml'] as const)"
+                      :key="view"
+                      type="button"
+                      class="metadata-view-option"
+                      :class="{ 'metadata-view-option--on': lyricsView === view }"
+                      :disabled="lyricsEdited && lyricsView !== view"
+                      @click="showLyricsAs(view)"
+                    >
+                      {{ view.toUpperCase() }}
+                    </button>
+                  </span>
+                  <span
+                    v-else
                     class="metadata-mode-tag"
                     :data-mode="lyricsMode"
                   >
@@ -425,7 +457,7 @@ function applySourcePreset(value: string): void {
                   :disabled="isSaving"
                 />
                 <p class="metadata-hint">
-                  {{ t('metadata.lyricsHint') }}
+                  {{ track?.hasLyricsDoc && lyricsView === 'lrc' ? t('metadata.lyricsWordTimedHint') : t('metadata.lyricsHint') }}
                 </p>
               </div>
             </div>
@@ -605,6 +637,37 @@ function applySourcePreset(value: string): void {
   color: var(--text-tertiary);
   text-transform: uppercase;
   letter-spacing: 0.04em;
+}
+
+.metadata-label-spacer {
+  flex: 1;
+}
+
+/* LRC to read and edit, TTML to see or paste all of it, word timing included. */
+.metadata-view {
+  display: inline-flex;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+}
+
+.metadata-view-option {
+  padding: 0.125rem 0.6rem;
+  border: none;
+  background: none;
+  color: var(--text-tertiary);
+  font-size: 0.6875rem;
+  cursor: pointer;
+}
+
+.metadata-view-option--on {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.metadata-view-option:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 
 .metadata-mode-tag {
