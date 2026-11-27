@@ -8,7 +8,7 @@ import { inject, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { decodePeaks, firstOpenLine, firstUnit, History, nextLine, prepareForTiming, shiftLine, stampLine, wordAt } from './core/index.js'
 import { decodeVocalAnalysis, encodeVocalAnalysis } from './vocals/analysis.js'
 
-export type Stage = 'line' | 'word' | 'preview'
+export type Stage = 'line' | 'word' | 'preview' | 'text'
 
 /** A stage's keyboard handler; returns true when it handled the key. */
 export type KeyHandler = (event: KeyboardEvent) => boolean

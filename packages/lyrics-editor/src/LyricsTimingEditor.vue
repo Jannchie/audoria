@@ -8,6 +8,7 @@ import { computed, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 import LineStage from './components/LineStage.vue'
 import PreviewStage from './components/PreviewStage.vue'
 import ShortcutsOverlay from './components/ShortcutsOverlay.vue'
+import TextStage from './components/TextStage.vue'
 import TransportBar from './components/TransportBar.vue'
 import VocalsControl from './components/VocalsControl.vue'
 import WordStage from './components/WordStage.vue'
@@ -72,10 +73,11 @@ const STAGES: Array<{ id: Stage, key: string }> = [
   { id: 'line', key: '1' },
   { id: 'word', key: '2' },
   { id: 'preview', key: '3' },
+  { id: 'text', key: '4' },
 ]
 const RATES = [0.5, 0.75, 1, 1.25]
 function stageLabel(id: Stage): string {
-  return { line: t.value.stageLine, word: t.value.stageWord, preview: t.value.stagePreview }[id]
+  return { line: t.value.stageLine, word: t.value.stageWord, preview: t.value.stagePreview, text: t.value.stageText }[id]
 }
 
 // ── Completion: one segment per sung line ──
@@ -250,6 +252,7 @@ onBeforeUnmount(() => {
     <main class="lte-main">
       <LineStage v-if="stage === 'line'" />
       <WordStage v-else-if="stage === 'word'" />
+      <TextStage v-else-if="stage === 'text'" />
       <PreviewStage v-else />
     </main>
 

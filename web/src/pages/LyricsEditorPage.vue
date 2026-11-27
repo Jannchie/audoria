@@ -19,7 +19,7 @@ const router = useRouter()
 const trackId = computed(() => String(route.params.id))
 
 // The stage lives in the URL, so a reload comes back to it.
-const STAGES: readonly Stage[] = ['line', 'word', 'preview']
+const STAGES: readonly Stage[] = ['line', 'word', 'preview', 'text']
 const stage = computed<Stage>({
   get: () => STAGES.find(item => item === route.query.stage) ?? 'line',
   set: value => void router.replace({ query: { ...route.query, stage: value } }),

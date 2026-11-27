@@ -10,7 +10,7 @@ const groups = computed(() => [
     title: t.value.keysGlobal,
     keys: [
       [['Space', 'P'], t.value.keyPlay],
-      [['1', '2', '3'], t.value.keyStages],
+      [['1', '2', '3', '4'], t.value.keyStages],
       [['Shift', '←', '→'], t.value.keySeek],
       [['-', '='], t.value.keyRate],
       [['Ctrl', 'Z', 'Y'], t.value.keyUndo],
