@@ -1,6 +1,22 @@
 import presetIcons from '@unocss/preset-icons'
 import { defineConfig, presetWind4 } from 'unocss'
 
+interface IconSet {
+  icons: Record<string, object>
+}
+
+// Jannchie Icons leave a wide margin on the 24 grid; crop it so glyphs read ~12%
+// larger in the same box. The widest icon in use, stroke included, reaches 10.7
+// units from the center, so a 21.5 box still fits. Icons that sit off-center and
+// would be clipped get their own `left` in `nudge`.
+function crop<T extends IconSet>(set: T, nudge: Record<string, number> = {}): T {
+  const icons = { ...set.icons }
+  for (const [name, left] of Object.entries(nudge)) {
+    icons[name] = { ...icons[name], left }
+  }
+  return { ...set, icons, left: 1.25, top: 1.25, width: 21.5, height: 21.5 }
+}
+
 export default defineConfig({
   content: {
     pipeline: {
@@ -21,8 +37,13 @@ export default defineConfig({
   presets: [
     presetIcons({
       collections: {
-        // Bold (1.5) keeps 16–20px UI icons about as heavy as the old 2px Tabler set.
-        jannchie: () => import('@jannchie/iconify-json/bold.json').then(m => m.default),
+        // Bold (2px) matches the weight of the Tabler set this replaced.
+        // `sequence` carries its arrow out to x=23.
+        'jannchie': () => import('@jannchie/iconify-json/bold.json')
+          .then(m => crop(m.default, { sequence: 1.5 })),
+        // Solid shapes, for transport controls: `i-jannchie-fill-play`.
+        'jannchie-fill': () => import('@jannchie/iconify-json/fill-bold.json')
+          .then(m => crop(m.default)),
       },
       extraProperties: {
         'display': 'inline-block',

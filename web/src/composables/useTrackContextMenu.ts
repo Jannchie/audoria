@@ -72,7 +72,7 @@ export function useTrackContextMenu() {
         // Ignore — track may no longer be in the playlist.
       }
     }
-    toast.show({ message: t('feedback.removedFromPlaylist', { name: playlistName(playlistId) }), icon: 'i-jannchie-list-off' })
+    toast.show({ message: t('feedback.removedFromPlaylist', { name: playlistName(playlistId) }), icon: 'i-jannchie-list-minus' })
   }
 
   async function createPlaylistWithTracks(tracks: Music[]): Promise<void> {
@@ -149,7 +149,7 @@ export function useTrackContextMenu() {
       items.push({
         id: 'play',
         label: isCurrent && isPlaying.value ? t('common.actions.pause') : t('common.actions.play'),
-        icon: isCurrent && isPlaying.value ? 'i-jannchie-pause' : 'i-jannchie-play',
+        icon: isCurrent && isPlaying.value ? 'i-jannchie-fill-pause' : 'i-jannchie-fill-play',
         onSelect: () => {
           if (isCurrent) {
             setPlaying(!isPlaying.value)
@@ -202,7 +202,7 @@ export function useTrackContextMenu() {
       items.push({
         id: 'remove-from-playlist',
         label: t('common.actions.removeFromPlaylist'),
-        icon: 'i-jannchie-list-off',
+        icon: 'i-jannchie-list-minus',
         danger: true,
         onSelect: () => removeTracksFromPlaylist(playlistId, tracks),
       })

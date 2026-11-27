@@ -28,7 +28,7 @@ const tooltip = computed(() => [
     :title="tooltip"
   >
     <span
-      class="track-play-meta-icon i-jannchie-play"
+      class="track-play-meta-icon i-jannchie-fill-play"
       aria-hidden="true"
     />
     <span class="track-play-meta-count">{{ t('stats.track.plays', { n: playCount }, playCount) }}</span>

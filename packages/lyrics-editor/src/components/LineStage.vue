@@ -334,7 +334,11 @@ onMounted(() => {
             :title="t.linePlayFrom"
             @click.stop="playFrom(i)"
           >
-            <span class="ls-play-icon">▶</span>{{ formatTimecode(cue.begin) }}
+            <svg
+              class="ls-play-icon"
+              viewBox="6 4 16 16"
+              aria-hidden="true"
+            ><path d="M7.75 7a1.91 1.91 0 012.86-1.65l8.66 5a1.91 1.91 0 010 3.3l-8.66 5A1.91 1.91 0 017.75 17V7z" /></svg>{{ formatTimecode(cue.begin) }}
           </button>
           <span
             v-else
@@ -681,7 +685,10 @@ onMounted(() => {
   cursor: pointer;
 }
 .ls-play-icon {
-  font-size: 0.625rem;
+  flex: none;
+  width: 0.6rem;
+  height: 0.6rem;
+  fill: currentColor;
   opacity: 0;
   transition: opacity 120ms ease;
 }

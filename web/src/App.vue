@@ -36,7 +36,7 @@ const allNavItems = computed(() => [
   { name: t('nav.explore'), path: '/import', icon: 'i-jannchie-compass' },
   { name: t('nav.parse'), path: '/parse', icon: 'i-jannchie-link' },
   { name: t('nav.upload'), path: '/upload', icon: 'i-jannchie-upload' },
-  { name: t('nav.player'), path: '/player', icon: 'i-jannchie-wave-sine' },
+  { name: t('nav.player'), path: '/player', icon: 'i-jannchie-audio-lines' },
   { name: t('nav.settings'), path: '/settings', icon: 'i-jannchie-settings' },
 ])
 

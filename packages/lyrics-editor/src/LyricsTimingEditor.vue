@@ -227,7 +227,7 @@ onBeforeUnmount(() => {
           :title="`${t.undo} · Ctrl+Z`"
           @click="session.undo()"
         >
-          <svg viewBox="0 0 24 24"><path d="M9 4.5L4.35 9.15a.5.5 0 000 .7L9 14.5m-3.94-5H14.5a5.5 5.5 0 010 11H11" /></svg>
+          <svg viewBox="1.25 1.25 21.5 21.5"><path d="M9 4.5L4.35 9.15a.5.5 0 000 .7L9 14.5m-3.94-5H14.5a5.5 5.5 0 010 11H11" /></svg>
         </button>
         <button
           type="button"
@@ -236,7 +236,7 @@ onBeforeUnmount(() => {
           :title="`${t.redo} · Ctrl+Shift+Z`"
           @click="session.redo()"
         >
-          <svg viewBox="0 0 24 24"><path d="M15 4.5l4.65 4.65a.5.5 0 010 .7L15 14.5m3.94-5H9.5a5.5 5.5 0 000 11H13" /></svg>
+          <svg viewBox="1.25 1.25 21.5 21.5"><path d="M15 4.5l4.65 4.65a.5.5 0 010 .7L15 14.5m3.94-5H9.5a5.5 5.5 0 000 11H13" /></svg>
         </button>
         <button
           type="button"

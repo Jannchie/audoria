@@ -279,7 +279,7 @@ const progress = computed(() => {
 
 const playModeIcon = computed(() => {
   if (playMode.value === 'sequence') {
-    return 'i-jannchie-list'
+    return 'i-jannchie-sequence'
   }
   if (playMode.value === 'repeat-all') {
     return 'i-jannchie-repeat'
@@ -1061,7 +1061,7 @@ onUnmounted(() => {
               @click="handlePrev"
             >
               <span
-                class="i-jannchie-skip-back"
+                class="i-jannchie-fill-skip-back"
                 aria-hidden="true"
               />
             </button>
@@ -1072,7 +1072,7 @@ onUnmounted(() => {
               @click="togglePlayPause"
             >
               <span
-                :class="isPlaying ? 'i-jannchie-pause' : 'i-jannchie-play'"
+                :class="isPlaying ? 'i-jannchie-fill-pause' : 'i-jannchie-fill-play'"
                 aria-hidden="true"
               />
             </button>
@@ -1083,7 +1083,7 @@ onUnmounted(() => {
               @click="handleNext"
             >
               <span
-                class="i-jannchie-skip-forward"
+                class="i-jannchie-fill-skip-forward"
                 aria-hidden="true"
               />
             </button>

@@ -295,7 +295,7 @@ function applySourcePreset(value: string): void {
               <div class="metadata-cover-actions">
                 <label class="metadata-btn metadata-btn--secondary">
                   <span
-                    class="i-jannchie-upload"
+                    class="i-jannchie-image-plus"
                     aria-hidden="true"
                   />
                   <span>{{ t('common.actions.chooseImage') }}</span>

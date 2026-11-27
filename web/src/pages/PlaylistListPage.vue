@@ -406,7 +406,7 @@ async function playPlaylist(playlist: Playlist, event: MouseEvent): Promise<void
             @click="playPlaylist(playlist, $event)"
           >
             <span
-              :class="startingPlaylistId === playlist.id ? 'i-jannchie-loading-spinner' : 'i-jannchie-play'"
+              :class="startingPlaylistId === playlist.id ? 'i-jannchie-loading-spinner' : 'i-jannchie-fill-play'"
               aria-hidden="true"
             />
           </button>

@@ -511,7 +511,7 @@ function handleDragEnd(): void {
             />
             <span
               v-else
-              class="tr-cover-play i-jannchie-play"
+              class="tr-cover-play i-jannchie-fill-play"
             />
           </span>
         </div>

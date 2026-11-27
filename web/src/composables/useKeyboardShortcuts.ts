@@ -281,7 +281,7 @@ export function useKeyboardShortcuts(): void {
       combos: ['r'],
       handler: () => {
         const mode = controls.cycleRepeat()
-        const icon = mode === 'repeat-one' ? 'i-jannchie-repeat-one' : mode === 'sequence' ? 'i-jannchie-list' : 'i-jannchie-repeat'
+        const icon = mode === 'repeat-one' ? 'i-jannchie-repeat-one' : mode === 'sequence' ? 'i-jannchie-sequence' : 'i-jannchie-repeat'
         toast.show({ key: 'play-mode', message: modeLabel(mode), icon })
       },
     },

@@ -514,7 +514,7 @@ function handleDragEnd(): void {
                 @click="playAll"
               >
                 <span
-                  class="i-jannchie-play"
+                  class="i-jannchie-fill-play"
                   aria-hidden="true"
                 />
                 <span>{{ t('playlist.playAll') }}</span>
@@ -686,7 +686,7 @@ function handleDragEnd(): void {
               />
               <span
                 v-else
-                class="tr-cover-play i-jannchie-play"
+                class="tr-cover-play i-jannchie-fill-play"
               />
             </span>
           </div>

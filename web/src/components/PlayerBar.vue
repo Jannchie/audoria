@@ -104,7 +104,7 @@ const progress = computed(() => {
 
 const playModeIcon = computed(() => {
   if (playMode.value === 'sequence') {
-    return 'i-jannchie-list'
+    return 'i-jannchie-sequence'
   }
   if (playMode.value === 'repeat-all') {
     return 'i-jannchie-repeat'
@@ -634,7 +634,7 @@ onUnmounted(() => {
           @click.stop="togglePlayPause"
         >
           <span
-            :class="isPlaying ? 'i-jannchie-pause' : 'i-jannchie-play'"
+            :class="isPlaying ? 'i-jannchie-fill-pause' : 'i-jannchie-fill-play'"
             aria-hidden="true"
           />
         </button>
@@ -645,7 +645,7 @@ onUnmounted(() => {
           @click.stop="handleNext"
         >
           <span
-            class="i-jannchie-skip-forward"
+            class="i-jannchie-fill-skip-forward"
             aria-hidden="true"
           />
         </button>
@@ -657,7 +657,7 @@ onUnmounted(() => {
           :aria-label="t('common.actions.previousTrack')"
           :title="`${t('common.actions.previousTrack')} (P)`"
           aria-keyshortcuts="P"
-          icon="i-jannchie-skip-back"
+          icon="i-jannchie-fill-skip-back"
           size="sm"
           @click="handlePrev"
         />
@@ -666,7 +666,7 @@ onUnmounted(() => {
           :aria-label="isPlaying ? t('common.actions.pause') : t('common.actions.play')"
           :title="`${isPlaying ? t('common.actions.pause') : t('common.actions.play')} (${t('shortcuts.space')})`"
           aria-keyshortcuts="Space K"
-          :icon="isPlaying ? 'i-jannchie-pause' : 'i-jannchie-play'"
+          :icon="isPlaying ? 'i-jannchie-fill-pause' : 'i-jannchie-fill-play'"
           tone="primary"
           size="lg"
           @click="togglePlayPause"
@@ -675,7 +675,7 @@ onUnmounted(() => {
           :aria-label="t('common.actions.nextTrack')"
           :title="`${t('common.actions.nextTrack')} (N)`"
           aria-keyshortcuts="N"
-          icon="i-jannchie-skip-forward"
+          icon="i-jannchie-fill-skip-forward"
           size="sm"
           @click="handleNext"
         />

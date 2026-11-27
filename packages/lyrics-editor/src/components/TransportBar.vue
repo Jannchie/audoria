@@ -46,12 +46,12 @@ const lineMarks = computed(() => duration.value > 0
     >
       <svg
         v-if="playing"
-        viewBox="0 0 24 24"
-      ><path d="M8.5 5h0a2 2 0 012 2V17a2 2 0 01-2 2h0a2 2 0 01-2-2V7a2 2 0 012-2zm7 0h0a2 2 0 012 2V17a2 2 0 01-2 2h0a2 2 0 01-2-2V7a2 2 0 012-2z" /></svg>
+        viewBox="1.25 1.25 21.5 21.5"
+      ><path d="M11.25 17A2.75 2.75 0 018.53 19.75 2.75 2.75 0 015.75 17V7A2.75 2.75 0 018.47 4.25 2.75 2.75 0 0111.25 7V17zm7 0a2.75 2.75 0 01-2.72 2.75A2.75 2.75 0 0112.75 17V7a2.75 2.75 0 012.72-2.75A2.75 2.75 0 0118.25 7V17z" /></svg>
       <svg
         v-else
-        viewBox="0 0 24 24"
-      ><path d="M10.23 6l8.66 5a1.16 1.16 0 010 2l-8.66 5A1.16 1.16 0 018.5 17V7a1.16 1.16 0 011.73-1z" /></svg>
+        viewBox="1.25 1.25 21.5 21.5"
+      ><path d="M7.75 7a1.91 1.91 0 012.86-1.65l8.66 5a1.91 1.91 0 010 3.3l-8.66 5A1.91 1.91 0 017.75 17V7z" /></svg>
     </button>
     <span class="tb-clock">{{ formatTimecode(now) }}</span>
     <div
@@ -118,9 +118,6 @@ const lineMarks = computed(() => duration.value > 0
   width: 1.15rem;
   height: 1.15rem;
   fill: #fff;
-  stroke: #fff;
-  stroke-width: 1.5;
-  stroke-linejoin: round;
 }
 .tb-clock {
   min-width: 8.5ch;
