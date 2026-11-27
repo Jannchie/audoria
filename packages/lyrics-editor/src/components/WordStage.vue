@@ -3,7 +3,7 @@ import type { WordRef } from '../core/index.js'
 import type { LaneBlock } from './WaveformLane.vue'
 import { cueText } from '@audoria/lyrics-core'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { clearTiming, cueStart, dragWord, firstUnit, incompleteLines, isCreditLine, isSung, lineStatus, mergeWithNext, nextLine, nextUnit, previousUnit, setCueText, splitWord, stampWordEnd, stampWordStart, wordAt } from '../core/index.js'
+import { clearTiming, cueStart, dragWord, firstUnit, incompleteLines, isCreditLine, isSung, lineStatus, mergeWithNext, nextLine, nextUnit, previousUnit, setCueText, splitWord, stampWordEnd, stampWordStart } from '../core/index.js'
 import { scrollWithin } from '../scroll.js'
 import { useSession, useStageKeys } from '../session.js'
 import WaveformLane from './WaveformLane.vue'
@@ -19,7 +19,6 @@ const listEl = ref<HTMLElement | null>(null)
 
 const cueIndex = computed(() => cursor.value.cue)
 const cue = computed(() => doc.value.cues[cueIndex.value])
-const word = computed(() => wordAt(doc.value, cursor.value))
 
 const todo = computed(() => new Set(incompleteLines(doc.value)))
 const visibleLines = computed(() => doc.value.cues.flatMap((item, index) => {
@@ -157,9 +156,20 @@ function onDrag(key: number, edge: 'begin' | 'end' | 'both', deltaMs: number, de
   session.apply(dragWord(doc.value, fromKey(key), edge, deltaMs, { detach }), `drag:${key}:${edge}`)
 }
 
-// The lines either side of this one, shown faintly around its words.
-const previousLine = computed(() => nextLine(doc.value, cueIndex.value, -1))
-const followingLine = computed(() => nextLine(doc.value, cueIndex.value, 1))
+// The selected line between the lines either side of it, each shown as its words; the others
+// are there to pick from, while merging and splitting work on the selected line only.
+const rows = computed(() => [nextLine(doc.value, cueIndex.value, -1), cueIndex.value, nextLine(doc.value, cueIndex.value, 1)]
+  .flatMap(index => index === null || !doc.value.cues[index] ? [] : [{ index, cue: doc.value.cues[index], current: index === cueIndex.value }]))
+
+function pickWord(line: number, word: number, syllable?: number): void {
+  cursor.value = syllable === undefined ? firstUnit(doc.value, line, word) : { cue: line, word, syllable }
+}
+
+/** Splits a word of the selected line before its `at`th character. */
+function splitAt(word: number, text: string, at: number): void {
+  const offset = [...text].slice(0, at).join('').length
+  session.apply(splitWord(doc.value, { cue: cueIndex.value, word }, offset))
+}
 
 // ── Editing ──
 
@@ -438,105 +448,87 @@ onBeforeUnmount(() => {
       <p class="ws-hint">
         {{ t.modeWordHint }}
       </p>
-      <button
-        v-if="previousLine !== null"
-        type="button"
-        class="ws-context"
-        @click="session.selectLine(previousLine)"
-      >
-        <span class="ws-context-num">{{ String(previousLine + 1).padStart(2, '0') }}</span>
-        {{ cueText(doc.cues[previousLine]) }}
-      </button>
-      <div class="ws-words">
-        <template
-          v-for="(item, w) in cue.words"
-          :key="w"
-        >
-          <button
-            v-if="w > 0"
-            type="button"
-            class="ws-join"
-            :title="t.merge"
-            @click="session.apply(mergeWithNext(doc, { cue: cueIndex, word: w - 1 }))"
-          />
-          <button
-            type="button"
-            class="ws-word"
-            :class="{
-              'ws-word--timed': item.begin !== undefined,
-              'ws-word--on': w === cursor.word,
-              'ws-word--held': holding?.ref.cue === cueIndex && holding.ref.word === w && holding.ref.syllable === undefined,
-              'ws-word--beats': item.syllables?.length,
-            }"
-            @click="selectWord(w)"
-            @dblclick="item.begin !== undefined && session.seek(item.begin)"
-          >
-            <span
-              v-if="session.isFlashing(cueIndex, w)"
-              :key="session.lastStamp.value!.at"
-              class="ws-flash"
-            />
-            <span class="ws-word-text">{{ item.text.trim() || '␣' }}</span>
-            <span
-              v-if="item.syllables?.length"
-              class="ws-beats"
-            >
-              <span
-                v-for="(beat, b) in item.syllables"
-                :key="b"
-                class="ws-beat"
-                :class="{
-                  'ws-beat--timed': beat.begin !== undefined,
-                  'ws-beat--on': w === cursor.word && b === cursor.syllable,
-                  'ws-beat--held': holding?.ref.cue === cueIndex && holding.ref.word === w && holding.ref.syllable === b,
-                }"
-                @click.stop="selectWord(w, b)"
-                @dblclick.stop="beat.begin !== undefined && session.seek(beat.begin)"
-              >
-                {{ beat.text }}
-                <small>{{ beat.begin === undefined ? '·' : (beat.begin / 1000).toFixed(2) }}</small>
-              </span>
-            </span>
-            <span
-              v-else
-              class="ws-word-time"
-            >{{ item.begin === undefined ? '·' : (item.begin / 1000).toFixed(2) }}</span>
-          </button>
-        </template>
-      </div>
-
       <div
-        v-if="word"
-        class="ws-detail"
+        v-for="row in rows"
+        :key="row.cue.id"
+        class="ws-row"
+        :class="{ 'ws-row--context': !row.current }"
       >
-        <p
-          class="ws-split"
-          :title="t.splitHere"
-        >
+        <span class="ws-row-num">{{ String(row.index + 1).padStart(2, '0') }}</span>
+        <div class="ws-words">
           <template
-            v-for="(char, i) in [...word.text]"
-            :key="i"
+            v-for="(item, w) in row.cue.words"
+            :key="w"
           >
             <button
-              v-if="i > 0"
+              v-if="w > 0 && row.current"
               type="button"
-              class="ws-split-at"
-              :aria-label="t.splitHere"
-              @click="session.apply(splitWord(doc, cursor, i))"
+              class="ws-join"
+              :title="t.merge"
+              @click="session.apply(mergeWithNext(doc, { cue: row.index, word: w - 1 }))"
             />
-            <span>{{ char === ' ' ? '␣' : char }}</span>
+            <button
+              type="button"
+              class="ws-word"
+              :class="{
+                'ws-word--timed': item.begin !== undefined,
+                'ws-word--on': row.current && w === cursor.word,
+                'ws-word--held': holding?.ref.cue === row.index && holding.ref.word === w && holding.ref.syllable === undefined,
+                'ws-word--beats': item.syllables?.length,
+              }"
+              @click="pickWord(row.index, w)"
+              @dblclick="item.begin !== undefined && session.seek(item.begin)"
+            >
+              <span
+                v-if="session.isFlashing(row.index, w)"
+                :key="session.lastStamp.value!.at"
+                class="ws-flash"
+              />
+              <span class="ws-word-text">
+                <template v-if="row.current && [...item.text.trim()].length > 1">
+                  <template
+                    v-for="(char, i) in [...item.text.trim()]"
+                    :key="i"
+                  >
+                    <span
+                      v-if="i > 0"
+                      class="ws-split-at"
+                      role="button"
+                      :title="t.splitHere"
+                      @click.stop="splitAt(w, item.text, i)"
+                    />{{ char }}
+                  </template>
+                </template>
+                <template v-else>{{ item.text.trim() || '␣' }}</template>
+              </span>
+              <span
+                v-if="item.syllables?.length"
+                class="ws-beats"
+              >
+                <span
+                  v-for="(beat, b) in item.syllables"
+                  :key="b"
+                  class="ws-beat"
+                  :class="{
+                    'ws-beat--timed': beat.begin !== undefined,
+                    'ws-beat--on': row.current && w === cursor.word && b === cursor.syllable,
+                    'ws-beat--held': holding?.ref.cue === row.index && holding.ref.word === w && holding.ref.syllable === b,
+                  }"
+                  @click.stop="pickWord(row.index, w, b)"
+                  @dblclick.stop="beat.begin !== undefined && session.seek(beat.begin)"
+                >
+                  {{ beat.text }}
+                  <small>{{ beat.begin === undefined ? '·' : (beat.begin / 1000).toFixed(2) }}</small>
+                </span>
+              </span>
+              <span
+                v-else
+                class="ws-word-time"
+              >{{ item.begin === undefined ? '·' : (item.begin / 1000).toFixed(2) }}</span>
+            </button>
           </template>
-        </p>
+        </div>
       </div>
-      <button
-        v-if="followingLine !== null"
-        type="button"
-        class="ws-context"
-        @click="session.selectLine(followingLine)"
-      >
-        <span class="ws-context-num">{{ String(followingLine + 1).padStart(2, '0') }}</span>
-        {{ cueText(doc.cues[followingLine]) }}
-      </button>
     </section>
     <p
       v-else
@@ -721,24 +713,31 @@ onBeforeUnmount(() => {
   border-left: none;
   border-radius: 0;
 }
-.ws-context {
-  display: flex;
-  align-items: baseline;
-  gap: 0.6rem;
-  padding: 0.2rem 0;
-  border: none;
-  background: none;
-  color: var(--lte-faint) !important;
-  font-family: var(--lte-sans) !important;
-  font-size: 0.9375rem !important;
-  text-align: left;
+.ws-row {
+  display: grid;
+  grid-template-columns: 2rem minmax(0, 1fr);
+  align-items: start;
+  gap: 0.5rem;
+  transition: opacity 160ms ease;
 }
-.ws-context:hover {
-  color: var(--lte-muted) !important;
-}
-.ws-context-num {
-  font-family: var(--lte-mono);
+.ws-row-num {
+  padding-top: 0.55rem;
+  color: var(--lte-accent);
   font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+/* The lines either side: there to see and pick from, not to work on. */
+.ws-row--context {
+  opacity: 0.45;
+}
+.ws-row--context:hover {
+  opacity: 0.8;
+}
+.ws-row--context .ws-row-num {
+  color: var(--lte-faint);
+}
+.ws-row--context .ws-words {
+  gap: 0.55rem;
 }
 .ws-hint {
   margin: 0;
@@ -875,65 +874,27 @@ onBeforeUnmount(() => {
   opacity: 1;
 }
 
-.ws-detail {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: end;
-  gap: 0.75rem;
-  padding: 0.9rem 1rem;
-  border: 1px solid var(--lte-line);
-  border-radius: calc(var(--lte-radius) + 2px);
-  background: var(--lte-panel);
-}
-.ws-split {
-  display: flex;
-  align-items: center;
-  margin: 0 0.5rem 0 0;
-  font-family: var(--lte-sans);
-  font-size: 1.9rem;
-  line-height: 1.1;
-}
+/* Between the characters of a word of the selected line: a click splits it there. */
 .ws-split-at {
   position: relative;
-  width: 0.7rem;
-  height: 2rem;
-  margin: 0 -0.1rem;
-  padding: 0;
-  border: none;
-  background: none;
+  display: inline-block;
+  width: 0.5rem;
+  height: 1.3em;
+  margin: 0 -0.2rem;
+  vertical-align: middle;
+  cursor: col-resize;
 }
 .ws-split-at::before {
   content: '';
   position: absolute;
-  inset: 0.15rem 50%;
+  inset: 0.1em 50%;
   border-left: 1px dashed transparent;
 }
+.ws-word:hover .ws-split-at::before {
+  border-left-color: var(--lte-line-strong);
+}
 .ws-split-at:hover::before {
-  border-left-color: var(--lte-accent);
-}
-.ws-field {
-  display: grid;
-  gap: 0.25rem;
-  color: var(--lte-muted);
-  font-size: 0.6875rem;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-.ws-field input {
-  width: 9rem;
-  padding: 0.4rem 0.5rem;
-  border: 1px solid var(--lte-line-strong);
-  border-radius: var(--lte-radius);
-  background: var(--lte-bg);
-  color: var(--lte-text);
-  font: inherit;
-  font-size: 0.875rem;
-  letter-spacing: 0;
-  text-transform: none;
-  outline: none;
-}
-.ws-field input:focus {
-  border-color: var(--lte-accent);
+  border-left-color: var(--lte-accent) !important;
 }
 .ws-empty {
   grid-column: 2;
