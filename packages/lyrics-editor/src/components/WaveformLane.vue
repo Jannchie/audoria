@@ -357,7 +357,6 @@ function cancelPan(): void {
   align-items: center;
   padding: 0 0.25rem 0 1.5rem;
   background: linear-gradient(90deg, transparent, var(--lte-bg) 1.25rem);
-  font-family: var(--lte-mono);
   cursor: default;
 }
 .wl-zoom button {
@@ -390,6 +389,7 @@ function cancelPan(): void {
   border-left: 1px solid var(--lte-line-strong);
   color: var(--lte-faint);
   font-size: 0.625rem;
+  font-variant-numeric: tabular-nums;
   line-height: 1;
   white-space: nowrap;
 }

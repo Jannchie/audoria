@@ -582,6 +582,7 @@ onBeforeUnmount(() => {
 }
 .ws-filter span {
   color: var(--lte-accent);
+  font-variant-numeric: tabular-nums;
 }
 .ws-filter--on {
   border-color: var(--lte-line-strong);
@@ -637,6 +638,7 @@ onBeforeUnmount(() => {
 .ws-num {
   color: var(--lte-faint);
   font-size: 0.6875rem;
+  font-variant-numeric: tabular-nums;
 }
 .ws-text {
   overflow: hidden;
@@ -675,6 +677,7 @@ onBeforeUnmount(() => {
 .ws-head-num {
   color: var(--lte-accent);
   font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
 }
 .ws-head-text {
   flex: 1;
@@ -806,8 +809,8 @@ onBeforeUnmount(() => {
 }
 .ws-beat small {
   color: var(--lte-faint);
-  font-family: var(--lte-mono);
   font-size: 0.5625rem;
+  font-variant-numeric: tabular-nums;
 }
 .ws-beat--timed {
   border-color: rgba(127, 209, 185, 0.4);

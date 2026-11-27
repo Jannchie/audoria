@@ -276,7 +276,6 @@ const vocalsStore: VocalsStore = {
 }
 
 .editor-kicker {
-  font-family: var(--font-mono);
   font-size: 0.6875rem;
   letter-spacing: 0.08em;
   text-transform: uppercase;

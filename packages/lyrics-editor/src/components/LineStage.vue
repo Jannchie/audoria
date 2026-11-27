@@ -579,7 +579,6 @@ onMounted(() => {
 .ls-review-num,
 .ls-review-delta {
   color: var(--lte-muted);
-  font-family: var(--lte-mono);
   font-size: 0.75rem;
   font-variant-numeric: tabular-nums;
 }
@@ -594,7 +593,6 @@ onMounted(() => {
 }
 .ls-review-low {
   color: var(--lte-whole);
-  font-family: var(--lte-mono);
   font-size: 0.75rem;
 }
 .ls-review-apply {
@@ -611,8 +609,8 @@ onMounted(() => {
 }
 
 .ls-count {
-  font-family: var(--lte-mono);
   font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
 }
 
 .ls-lane {
@@ -765,7 +763,6 @@ onMounted(() => {
   border: 1px solid var(--lte-line-strong);
   border-radius: 999px;
   color: var(--lte-muted);
-  font-family: var(--lte-mono);
   font-size: 0.625rem;
   font-weight: 400;
   vertical-align: middle;

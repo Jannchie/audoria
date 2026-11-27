@@ -293,7 +293,7 @@ onBeforeUnmount(() => {
   min-height: 0;
   background: var(--lte-bg);
   color: var(--lte-text);
-  font-family: var(--lte-mono);
+  font-family: var(--lte-sans);
   font-size: 13px;
 }
 

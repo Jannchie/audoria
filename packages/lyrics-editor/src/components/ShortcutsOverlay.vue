@@ -179,6 +179,7 @@ kbd {
   border: 1px solid var(--lte-line-strong);
   border-bottom-width: 2px;
   border-radius: 4px;
+  font-family: var(--lte-mono);
   font-size: 0.6875rem;
   text-align: center;
 }

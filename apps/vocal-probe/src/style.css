@@ -29,6 +29,7 @@
 
 :root {
   --font-mono: 'Berkeley Mono', 'Sarasa Mono SC', 'Noto Sans Mono CJK SC', 'Source Han Mono SC', ui-monospace, Menlo, Consolas, monospace;
+  --font-sans: system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', sans-serif;
   --bg-base: #0c0c0e;
   --bg-primary: #121214;
   --bg-surface: #18181b;
@@ -59,7 +60,7 @@ body {
 body {
   background: var(--bg-base);
   color: var(--text-primary);
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-size: 13px;
   -webkit-font-smoothing: antialiased;
 }
@@ -114,6 +115,7 @@ body {
 }
 .vp-field--num input {
   width: 96px;
+  font-variant-numeric: tabular-nums;
 }
 
 input,
@@ -194,6 +196,7 @@ input[type='file']::file-selector-button {
 }
 .vp-status {
   color: var(--text-tertiary);
+  font-variant-numeric: tabular-nums;
   white-space: pre-wrap;
 }
 
@@ -271,6 +274,7 @@ input[type='file']::file-selector-button {
   font-weight: 400;
 }
 .vp-metrics td {
+  font-variant-numeric: tabular-nums;
   word-break: break-word;
 }
 
