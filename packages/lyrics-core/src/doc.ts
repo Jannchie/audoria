@@ -126,17 +126,33 @@ const HAN_RE = /\p{Script=Han}/u
 
 /** Guesses the language of some lyric text from its script; undefined when it can't tell. */
 export function detectLang(texts: string[]): string | undefined {
-  const joined = texts.join('')
-  if (KANA_RE.test(joined)) {
-    return 'ja'
+  // By share rather than presence: Chinese often keeps a name in kana (ちいかわ), while
+  // Japanese is kana through and through.
+  let kana = 0
+  let hangul = 0
+  let han = 0
+  for (const char of texts.join('')) {
+    if (KANA_RE.test(char)) {
+      kana++
+    }
+    else if (HANGUL_RE.test(char)) {
+      hangul++
+    }
+    else if (HAN_RE.test(char)) {
+      han++
+    }
   }
-  if (HANGUL_RE.test(joined)) {
+  const total = kana + hangul + han
+  if (total === 0) {
+    return undefined
+  }
+  if (hangul / total >= 0.3) {
     return 'ko'
   }
-  if (HAN_RE.test(joined)) {
-    return 'zh'
+  if (kana / total >= 0.25) {
+    return 'ja'
   }
-  return undefined
+  return han > 0 ? 'zh' : kana > 0 ? 'ja' : 'ko'
 }
 
 /**

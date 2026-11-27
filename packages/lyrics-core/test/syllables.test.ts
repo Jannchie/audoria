@@ -2,7 +2,7 @@ import type { LyricsWord } from '../src/index.js'
 import assert from 'node:assert/strict'
 // eslint-disable-next-line test/no-import-node-test
 import { describe, it } from 'node:test'
-import { layoutLine, shiftCue, splitMorae, wordTimeAt } from '../src/index.js'
+import { detectLang, layoutLine, shiftCue, splitMorae, wordTimeAt } from '../src/index.js'
 
 // 運命 sung う・ん・め・い, the last beat held longer.
 const unmei: LyricsWord = {
@@ -38,5 +38,14 @@ describe('words timed beat by beat', () => {
   it('moves the beats with the line', () => {
     const moved = shiftCue({ id: 'a', words: [unmei] }, 500)
     assert.deepEqual(moved.words[0].syllables?.map(syllable => syllable.begin), [1500, 1600, 1700, 1800])
+  })
+})
+
+describe('detectLang', () => {
+  it('goes by the share of each script, not a stray kana', () => {
+    assert.equal(detectLang(['往窗外看，天已经亮了', 'ちいかわ在擦桌子', '我一直在想着你', '明天也会是晴天']), 'zh')
+    assert.equal(detectLang(['外を見るともう明るいよね']), 'ja')
+    assert.equal(detectLang(['사랑해요 너를']), 'ko')
+    assert.equal(detectLang(['hello']), undefined)
   })
 })
