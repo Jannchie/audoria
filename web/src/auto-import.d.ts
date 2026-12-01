@@ -342,6 +342,7 @@ declare global {
   const useTimeoutPoll: typeof import('@vueuse/core').useTimeoutPoll
   const useTimestamp: typeof import('@vueuse/core').useTimestamp
   const useTitle: typeof import('@vueuse/core').useTitle
+  const useTitleBarOverlay: typeof import('./composables/useTitleBarOverlay').useTitleBarOverlay
   const useToNumber: typeof import('@vueuse/core').useToNumber
   const useToString: typeof import('@vueuse/core').useToString
   const useToast: typeof import('./composables/useToast').useToast
