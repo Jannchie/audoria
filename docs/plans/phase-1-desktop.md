@@ -107,9 +107,9 @@ renderer 加载 audoria://app/  ──────────┘
 | M2 | `AUTH_MODE=desktop` 认证、`Host` 校验、关闭 CORS；新增对应测试（已完成） | 测试覆盖：缺少或带错令牌时返回 401，`Host` 不符时被拒绝 |
 | M3 | `apps/desktop` 开发模式：utilityProcess、`audoria://` 协议、preload、按功能开关隐藏“探索”、停用 service worker（已完成） | `pnpm desktop:dev` 能导入本地文件、播放、拖动进度条；重启后 localStorage 还在 |
 | M4 | Windows 安装包，包含 ffmpeg 和原生依赖（已完成） | 干净机器上从安装到播放全流程可用 |
-| M5 | 自动更新 | 先装 v0.10.0，再发布 v0.10.1，应用能自动下载并在重启后完成更新 |
+| M5 | 自动更新（已完成，本地更新源验证） | 先装 v0.10.0，再发布 v0.10.1，应用能自动下载并在重启后完成更新 |
 | M6 | Windows CI（首发只做 Windows），处理签名 | 推送 tag 后，Windows 安装包和 `latest.yml` 出现在 draft Release 中 |
-| M7 | 桌面细节：托盘、窗口状态、数据目录入口、应用图标（单实例在 M3 已完成，一体化标题栏已完成） | 手工检查清单 |
+| M7 | 桌面细节：托盘、窗口状态、数据目录入口（单实例在 M3、一体化标题栏和应用图标在 M5 前后已完成） | 手工检查清单 |
 
 ### M0 结论（2026-12-01，已完成）
 
@@ -235,6 +235,29 @@ pnpm -C apps/desktop dist          # 打出 release/ 下的 NSIS 安装包和 wi
 - 拖动区域是一层固定在顶部的透明元素，宽度取 `env(titlebar-area-width)`，即窗口按钮左侧的全部空间。品牌链接设为 `no-drag`，保持可以点击。
 - 浏览器里没有 overlay，这些规则都不生效。已确认 Web 版布局不变（主面板仍从 8px 处开始）。
 - 验证：在宽布局（音乐库、播放器）和 440px 窄布局下都截图检查过。没有手动实测拖动窗口；被其他窗口遮挡时截不到窗口按钮和页面合成后的整体画面，宽布局下的整体截图是在窗口未被遮挡时拍的。
+
+### M5 结论（2026-12-01，已完成）
+
+**行为**
+- electron-updater 读取打包时写入的 `app-update.yml`，正式版的更新源是 GitHub Releases。启动 15 秒后检查一次更新，之后每 6 小时检查一次；发现新版本就在后台下载。
+- 下载完成后，标题栏里窗口按钮左侧会出现“重启以更新”按钮，按钮的 title 里写着新版本号。点击后静默安装，装完自动启动新版本。不点的话，会在下次正常退出时安装。应用不会自己重启，所以不会打断正在播放的音乐。
+- 检查或下载失败（比如离线）只写入 `%APPDATA%/Audoria/logs/updater.log`，不打扰用户。
+- 开发模式（未打包）不检查更新。
+
+**应用图标**：`scripts/make-icon.mjs` 用 `web/public/icon-512x512.png` 生成 `build/icon.ico`，包含 16–256px 共 9 个尺寸。安装包、exe 和窗口都用这个图标；开发模式下窗口也显式设置成它。
+
+**踩到的坑**：`electron-updater` 用 getter 在 CommonJS 的 exports 上定义 `autoUpdater`，`import()` 走 ESM 互操作时看不到这个 getter，拿到的是 `undefined`。所以改成静态导入，打包后变成 `require`。
+
+**验证**：用 `-c.extraMetadata.version` 打了 0.9.90 和 0.9.91 两个测试包，更新源用一份临时配置改成本机的 generic 服务器（`http://127.0.0.1:8765/`），没有发布到 GitHub。
+- 静默安装 0.9.90 并上传一首歌。15 秒后它发现了 0.9.91，1 秒左右下载完，标题栏出现按钮。
+- 点击按钮后，约 16 秒完成静默安装并自动启动 0.9.91。曲库、localStorage 都保留，按钮消失。
+- 安装后 exe 的图标是 Audoria 图标。
+- 测试结束后已卸载，测试曲库、更新缓存和测试安装包都已删除。
+
+**没有验证的**
+- 正式的 GitHub Releases 更新源：要等 M6 的 CI 发布第一个 release 后才能验证。
+- 增量下载：测试源上没有旧版本的 blockmap，所以回退成了全量下载。GitHub Releases 上每个版本都带有 blockmap，正式更新时应该能走增量下载。
+- 安装包没有签名，electron-updater 不做签名校验（没有配置 `publisherName`）。以后签名时要一起配上。
 
 ## 需要你决定
 
