@@ -6,6 +6,7 @@ import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import AudoriaLogo from './components/AudoriaLogo.vue'
 import ConfirmDialog from './components/ConfirmDialog.vue'
 import ContextMenu from './components/ContextMenu.vue'
+import DesktopUpdateButton from './components/DesktopUpdateButton.vue'
 import InputPromptDialog from './components/InputPromptDialog.vue'
 import PlayerBar from './components/PlayerBar.vue'
 import PlaylistCover from './components/PlaylistCover.vue'
@@ -186,6 +187,7 @@ watchEffect(() => {
     class="titlebar-drag"
     aria-hidden="true"
   />
+  <DesktopUpdateButton v-if="hasTitleBarOverlay" />
 
   <!-- A bare page (login) stands in place of the shell. -->
   <RouterView v-else-if="isBarePage" />

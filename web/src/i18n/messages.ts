@@ -17,6 +17,10 @@ export const messages = {
       tokenLabel: 'Access token',
       goBack: 'Go back',
     },
+    desktop: {
+      restartToUpdate: 'Restart to update',
+      updateReady: 'Version {version} has been downloaded',
+    },
     nav: {
       library: 'Library',
       playlists: 'Playlists',
@@ -523,6 +527,10 @@ export const messages = {
       tokenLabel: 'アクセストークン',
       goBack: '戻る',
     },
+    desktop: {
+      restartToUpdate: '再起動して更新',
+      updateReady: 'バージョン {version} をダウンロードしました',
+    },
     nav: {
       library: 'ライブラリ',
       playlists: 'プレイリスト',
@@ -1028,6 +1036,10 @@ export const messages = {
       tokenPlaceholder: '访问令牌',
       tokenLabel: '访问令牌',
       goBack: '返回',
+    },
+    desktop: {
+      restartToUpdate: '重启以更新',
+      updateReady: '新版本 {version} 已下载',
     },
     nav: {
       library: '音乐库',

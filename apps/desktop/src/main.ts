@@ -8,6 +8,7 @@ import { app, BrowserWindow, dialog, ipcMain, net, protocol, shell, utilityProce
 import ffmpegPath from 'ffmpeg-static'
 import { path as ffprobePath } from 'ffprobe-static'
 import { runSelfCheckApp } from './selfcheckMain'
+import { installUpdateNow, readyUpdate, startUpdater } from './updater'
 
 // The page is served from this origin. Its requests are forwarded to the
 // embedded API by the main process, which adds the launch token; the page
@@ -215,6 +216,18 @@ function registerIpc(): void {
     }
     await shell.openPath(libraryDir())
   })
+  ipcMain.handle('desktop:get-ready-update', (event) => {
+    if (!isAppFrame(event)) {
+      throw new Error('Not allowed')
+    }
+    return readyUpdate()
+  })
+  ipcMain.handle('desktop:install-update', (event) => {
+    if (!isAppFrame(event)) {
+      throw new Error('Not allowed')
+    }
+    installUpdateNow()
+  })
 }
 
 function openExternally(url: string): void {
@@ -235,6 +248,9 @@ function createWindow(): BrowserWindow {
     show: false,
     backgroundColor: '#161618',
     autoHideMenuBar: true,
+    // A packaged app shows its executable's icon; a development run would
+    // otherwise show Electron's.
+    ...(app.isPackaged ? {} : { icon: path.resolve(distDir, '../../build/icon.ico') }),
     // No title bar: the page reaches the top edge and the window controls are
     // drawn over it (web/src/composables/useTitleBarOverlay.ts). The colours
     // are the shell's: --bg under the controls, --text-2 for their glyphs.
@@ -248,9 +264,6 @@ function createWindow(): BrowserWindow {
   })
   win.once('ready-to-show', () => win.show())
   // Links out of the app open in the browser; the window stays on the app.
-    // A packaged app shows its executable's icon; a development run would
-    // otherwise show Electron's.
-    ...(app.isPackaged ? {} : { icon: path.resolve(distDir, '../../build/icon.ico') }),
   win.webContents.setWindowOpenHandler(({ url }) => {
     openExternally(url)
     return { action: 'deny' }
@@ -279,6 +292,9 @@ async function startApp(): Promise<void> {
   mainWindow = createWindow()
   mainWindow.on('closed', () => {
     mainWindow = null
+  })
+  startUpdater((update) => {
+    mainWindow?.webContents.send('desktop:update-ready', update)
   })
 }
 

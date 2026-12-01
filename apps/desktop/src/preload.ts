@@ -6,4 +6,13 @@ import { contextBridge, ipcRenderer } from 'electron'
 contextBridge.exposeInMainWorld('audoriaDesktop', {
   getInfo: () => ipcRenderer.invoke('desktop:get-info'),
   openDataDir: () => ipcRenderer.invoke('desktop:open-data-dir'),
+  getReadyUpdate: () => ipcRenderer.invoke('desktop:get-ready-update'),
+  onUpdateReady: (listener: (update: { version: string }) => void) => {
+    const handler = (_event: unknown, update: { version: string }) => listener(update)
+    ipcRenderer.on('desktop:update-ready', handler)
+    return () => {
+      ipcRenderer.removeListener('desktop:update-ready', handler)
+    }
+  },
+  installUpdate: () => ipcRenderer.invoke('desktop:install-update'),
 })

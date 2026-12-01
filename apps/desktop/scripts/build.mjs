@@ -14,6 +14,8 @@ const external = [
   'onnxruntime-node',
   'ffmpeg-static',
   'ffprobe-static',
+  // Reads the packaged app-update.yml relative to itself; kept as installed.
+  'electron-updater',
   // Found through require.resolve to read its dictionary files.
   'kuromoji',
   // Only the cover mask loads it, and the desktop app leaves masks out.
