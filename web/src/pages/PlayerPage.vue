@@ -294,7 +294,12 @@ const wordProgressLoop = useRafFn(updateWordProgress, { immediate: false })
 watch(isPlaying, playing => playing ? wordProgressLoop.resume() : wordProgressLoop.pause(), { immediate: true })
 watch([currentLineIndex, lineLayouts, currentTime], updateWordProgress, { flush: 'post' })
 
-watch(currentLineIndex, async (idx) => {
+// Centers the active line. The page is mounted afresh each time it is opened and the lyrics
+// arrive after it, so besides following line changes this runs, without animation, whenever
+// a lyrics container appears or the lines are replaced; otherwise the lyrics would sit at the
+// top until the next line starts.
+async function scrollToActiveLine(behavior: ScrollBehavior): Promise<void> {
+  const idx = currentLineIndex.value
   if (idx < 0) {
     return
   }
@@ -317,8 +322,11 @@ watch(currentLineIndex, async (idx) => {
   const activeRect = activeLine.getBoundingClientRect()
   const lineOffset = activeRect.top - containerRect.top + container.scrollTop
   const targetScroll = lineOffset - containerRect.height / 2 + activeRect.height / 2
-  container.scrollTo({ top: targetScroll, behavior: 'smooth' })
-})
+  container.scrollTo({ top: targetScroll, behavior })
+}
+
+watch(currentLineIndex, () => scrollToActiveLine('smooth'))
+watch([lyricsContainer, parsed], () => scrollToActiveLine('instant'))
 
 watch([resolvedCurrentTrackId, isTimeSynced], () => {
   lyricError.value = ''
