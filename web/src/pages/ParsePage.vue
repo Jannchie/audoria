@@ -213,46 +213,50 @@ watch(
 
 <template>
   <div class="page">
-    <AddPageHeader :title="t('nav.parse')" />
+    <!-- Header and link field stick together, as on the other list pages; on
+         its own the stuck header would paint over the field's focus ring. -->
+    <div class="page-top">
+      <AddPageHeader :title="t('nav.parse')" />
 
-    <div class="page-toolbar">
-      <label class="search-field url-field">
-        <span
-          class="i-jannchie-link"
-          aria-hidden="true"
-        />
-        <input
-          v-model="url"
-          class="search-field__input"
-          type="url"
-          enterkeyhint="go"
-          :placeholder="t('parse.urlPlaceholder')"
-          :aria-label="t('parse.urlLabel')"
-          @keydown.enter.prevent="handleParse"
+      <div class="page-toolbar">
+        <label class="search-field url-field">
+          <span
+            class="i-jannchie-link"
+            aria-hidden="true"
+          />
+          <input
+            v-model="url"
+            class="search-field__input"
+            type="url"
+            enterkeyhint="go"
+            :placeholder="t('parse.urlPlaceholder')"
+            :aria-label="t('parse.urlLabel')"
+            @keydown.enter.prevent="handleParse"
+          >
+          <span
+            v-if="detectedSource"
+            class="url-field__source"
+            :class="[sourceDisplay(detectedSource).icon]"
+            role="img"
+            :aria-label="sourceDisplay(detectedSource).label"
+          />
+        </label>
+        <!-- Once there is a result, downloading it is the main action. -->
+        <button
+          type="button"
+          class="btn"
+          :class="{ 'btn--primary': !parsedResult }"
+          :disabled="!canParse"
+          @click="handleParse"
         >
-        <span
-          v-if="detectedSource"
-          class="url-field__source"
-          :class="[sourceDisplay(detectedSource).icon]"
-          role="img"
-          :aria-label="sourceDisplay(detectedSource).label"
-        />
-      </label>
-      <!-- Once there is a result, downloading it is the main action. -->
-      <button
-        type="button"
-        class="btn"
-        :class="{ 'btn--primary': !parsedResult }"
-        :disabled="!canParse"
-        @click="handleParse"
-      >
-        <span
-          v-if="isParsing"
-          class="i-jannchie-loading-spinner"
-          aria-hidden="true"
-        />
-        {{ isParsing ? t('common.actions.parsing') : t('common.actions.parseUrl') }}
-      </button>
+          <span
+            v-if="isParsing"
+            class="i-jannchie-loading-spinner"
+            aria-hidden="true"
+          />
+          {{ isParsing ? t('common.actions.parsing') : t('common.actions.parseUrl') }}
+        </button>
+      </div>
     </div>
 
     <div class="page-body parse-body">
