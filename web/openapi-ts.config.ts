@@ -1,6 +1,6 @@
 import { defineConfig } from '@hey-api/openapi-ts'
 
-const OPENAPI_URL = process.env.OPENAPI_URL ?? 'http://localhost:8787/openapi.json'
+const OPENAPI_URL = process.env.OPENAPI_URL ?? 'http://localhost:8787/api/v1/openapi.json'
 const API_BASE_URL = process.env.API_BASE_URL ?? 'http://localhost:8787'
 
 export default defineConfig({

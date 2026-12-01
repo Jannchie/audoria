@@ -10,6 +10,33 @@ import { api, config } from './routes.js'
 
 initRuntimeDb()
 
+// ── OpenAPI document and reference page ──
+// Registered before the mount below: app.route() copies the routes `api` has
+// at that moment, so anything added to `api` afterwards is never served.
+api.doc31('/openapi.json', {
+  openapi: '3.1.0',
+  info: {
+    title: 'Audoria API',
+    version: '1.0.0',
+  },
+})
+
+type ScalarDocsConfig = Partial<ApiReferenceConfiguration> & {
+  spec?: {
+    url?: string
+    content?: string
+  }
+}
+
+const docsMiddleware = Scalar({
+  spec: {
+    url: '/api/v1/openapi.json',
+  },
+  pageTitle: 'Audoria API Reference',
+} as ScalarDocsConfig)
+
+api.get('/docs', docsMiddleware)
+
 // ── Mount API under /api/v1, then serve frontend SPA ──
 const app = new OpenAPIHono()
 app.route('/api/v1', api)
@@ -68,30 +95,6 @@ if (existsSync(frontendDistPath)) {
 else {
   app.get('/', c => c.json({ status: 'ok' }))
 }
-
-api.doc('/openapi.json', {
-  openapi: '3.1.0',
-  info: {
-    title: 'Audoria API',
-    version: '1.0.0',
-  },
-})
-
-type ScalarDocsConfig = Partial<ApiReferenceConfiguration> & {
-  spec?: {
-    url?: string
-    content?: string
-  }
-}
-
-const docsMiddleware = Scalar({
-  spec: {
-    url: '/openapi.json',
-  },
-  pageTitle: 'Audoria API Reference',
-} as ScalarDocsConfig)
-
-api.get('/docs', docsMiddleware)
 
 serve(
   {
