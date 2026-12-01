@@ -6,6 +6,3 @@ packages:
   - web
   - packages/*
   - apps/*
-
-onlyBuiltDependencies:
-  - better-sqlite3
