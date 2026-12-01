@@ -18,6 +18,7 @@ import { useInputPrompt } from './composables/useInputPrompt'
 import { useKeyboardDetect } from './composables/useKeyboardDetect'
 import { useKeyboardShortcuts } from './composables/useKeyboardShortcuts'
 import { useCreatePlaylist, usePlaylistsQuery } from './composables/usePlaylists'
+import { useTitleBarOverlay } from './composables/useTitleBarOverlay'
 import { MEDIA } from './utils/breakpoints'
 
 interface NavItem {
@@ -31,6 +32,7 @@ const route = useRoute()
 const router = useRouter()
 const { status, isGuest, check } = useAuth()
 const features = useFeatures()
+const { visible: hasTitleBarOverlay } = useTitleBarOverlay()
 const { scroller } = useAppScroll()
 
 // The panel the pages scroll in, shared so the router can restore positions.
@@ -177,6 +179,14 @@ watchEffect(() => {
     />
   </div>
 
+  <!-- The desktop window's title bar: an empty strip along the top edge to
+       drag the window by, left of the window controls drawn over the page. -->
+  <div
+    v-if="hasTitleBarOverlay"
+    class="titlebar-drag"
+    aria-hidden="true"
+  />
+
   <!-- A bare page (login) stands in place of the shell. -->
   <RouterView v-else-if="isBarePage" />
 
@@ -186,7 +196,7 @@ watchEffect(() => {
     v-if="authReady"
     v-show="!isBarePage"
     class="shell"
-    :class="{ 'shell--bleed': isFullBleedPage, 'shell--no-bottom': hidesBottom }"
+    :class="{ 'shell--bleed': isFullBleedPage, 'shell--no-bottom': hidesBottom, 'shell--titlebar': hasTitleBarOverlay }"
   >
     <!-- Sidebar: full, an icon rail, or absent on a phone (see utils/breakpoints.ts). -->
     <aside class="sidebar">
@@ -705,5 +715,53 @@ watchEffect(() => {
 
 .tab:focus-visible {
   outline-offset: -4px;
+}
+
+/* ---- Desktop title bar (see useTitleBarOverlay) ---- */
+.titlebar-drag {
+  position: fixed;
+  z-index: 0;
+  top: 0;
+  left: 0;
+  width: env(titlebar-area-width, 100%);
+  height: env(titlebar-area-height, 0px);
+  -webkit-app-region: drag;
+  app-region: drag;
+}
+
+/* The brand sits in the strip, level with the window controls, and stays a link. */
+.shell--titlebar .sidebar-brand {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+
+/* On a phone-width window the page starts below the strip, which keeps the
+   app base colour that the window controls are drawn on. */
+.shell--titlebar,
+.shell--titlebar.shell--bleed {
+  padding-top: env(titlebar-area-height, 0px);
+  background: linear-gradient(var(--bg) env(titlebar-area-height, 0px), var(--surface) 0);
+}
+
+@media (--wide) {
+  /* The sidebar starts at the top edge with the brand in the strip; the panel
+     starts below the strip, clear of the window controls. */
+  .shell--titlebar,
+  .shell--titlebar.shell--bleed {
+    padding-top: 0;
+    background: var(--bg);
+  }
+
+  .shell--titlebar .sidebar {
+    padding-top: 0;
+  }
+
+  .shell--titlebar .sidebar-brand {
+    height: env(titlebar-area-height, 2.5rem);
+  }
+
+  .shell--titlebar .shell-main {
+    margin-top: env(titlebar-area-height, 0.5rem);
+  }
 }
 </style>

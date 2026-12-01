@@ -223,6 +223,9 @@ function openExternally(url: string): void {
   }
 }
 
+// Level with the sidebar's brand row (2.5rem) in the web app.
+const titleBarHeight = 40
+
 function createWindow(): BrowserWindow {
   const win = new BrowserWindow({
     width: 1280,
@@ -232,6 +235,11 @@ function createWindow(): BrowserWindow {
     show: false,
     backgroundColor: '#161618',
     autoHideMenuBar: true,
+    // No title bar: the page reaches the top edge and the window controls are
+    // drawn over it (web/src/composables/useTitleBarOverlay.ts). The colours
+    // are the shell's: --bg under the controls, --text-2 for their glyphs.
+    titleBarStyle: 'hidden',
+    titleBarOverlay: { color: '#161618', symbolColor: '#a1a1aa', height: titleBarHeight },
     webPreferences: {
       preload: path.join(distDir, 'preload.cjs'),
       sandbox: true,
