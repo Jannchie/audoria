@@ -1,22 +1,19 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRoute, useRouter } from 'vue-router'
 import { useLyrics, useLyricsDoc } from '../composables/useLyrics'
 import { buildDownloadUrl, resolveApiUrl, useMusicQuery } from '../composables/useMusic'
 import { attachPlaybackOutput, usePlaybackControls } from '../composables/usePlaybackControls'
-import { usePlayerSeek } from '../composables/usePlayerSeek'
+import { usePlayerPage } from '../composables/usePlayerPage'
 import { usePlayerState } from '../composables/usePlayerState'
 import { usePlayTracker } from '../composables/usePlayTracker'
 import { useQueuePanel } from '../composables/useQueuePanel'
 import { syncTrackLight } from '../composables/useTrackLight'
-import { formatPlaybackTime } from '../utils/audio'
 import { getSourceDisplay } from '../utils/source'
 import IconButton from './IconButton.vue'
 import LazyCoverImage from './LazyCoverImage.vue'
-import WaveformProgress from './WaveformProgress.vue'
+import SeekRow from './SeekRow.vue'
 
-const router = useRouter()
 const { t } = useI18n()
 const audioRef = ref<HTMLAudioElement | null>(null)
 const volumeSlider = ref<HTMLInputElement | null>(null)
@@ -46,6 +43,9 @@ const {
   finalizeSeek,
 } = usePlayerState()
 const { toggle: toggleQueuePanel, isOpen: isQueueOpen } = useQueuePanel()
+// The bar stays put on the player page (in the wide shell), so its expand key
+// doubles as the way back instead of jumping to a second set of controls.
+const { isOpen: isOnPlayerPage, open: openPlayerPage, toggle: togglePlayerPage } = usePlayerPage()
 const {
   currentTrack,
   resolvedCurrentTrackId,
@@ -75,8 +75,8 @@ const currentTrackCoverUrl = computed(() => {
 // The one place that knows the current track, so it feeds the shared track colour.
 syncTrackLight(currentTrackCoverUrl, () => currentTrack.value?.coverThumbhash)
 const lyricsDoc = useLyricsDoc(() => currentTrack.value)
-const { parsed } = useLyrics(() => lyricsDoc.value)
-const { displayedCurrentTime, lyricAt, scrubTime } = usePlayerSeek(() => parsed.value)
+// Only for the seek bar's tooltip: the lyric sung under the pointer.
+const { parsed: lyricLines } = useLyrics(() => lyricsDoc.value)
 
 const volumeIcon = computed(() => {
   if (muted.value || volume.value === 0) {
@@ -98,7 +98,7 @@ const actualAudioVolume = computed(() => muted.value ? 0 : volume.value)
 const volumeSliderStyle = computed(() => {
   const percent = Math.round(displayedVolume.value * 100)
   return {
-    background: `linear-gradient(to right, var(--volume-fill) 0%, var(--volume-fill) ${percent}%, var(--surface-4) ${percent}%, var(--surface-4) 100%)`,
+    background: `linear-gradient(to right, var(--volume-fill) 0%, var(--volume-fill) ${percent}%, var(--groove) ${percent}%, var(--groove) 100%)`,
   }
 })
 
@@ -163,20 +163,6 @@ function handleLoaded(): void {
   }
 }
 
-function handleSeek(seconds: number): void {
-  const audio = audioRef.value
-  if (!audio) {
-    return
-  }
-  const total = audio.duration || duration.value || 0
-  if (!total) {
-    return
-  }
-  const next = Math.min(total, Math.max(0, seconds))
-  audio.currentTime = next
-  updateProgress(next, total)
-}
-
 function handleEnded(): void {
   const nextId = getAutoAdvanceTrackId(tracks.value ?? [])
   const audio = audioRef.value
@@ -192,29 +178,6 @@ function handleEnded(): void {
   const isUpNext = upNextQueue.value[0] === nextId
   selectTrack(nextId, { contextTracks: tracks.value ?? [], consumeUpNext: isUpNext })
   setPlaying(true)
-}
-
-function goToPlayer(): void {
-  router.push('/player')
-}
-
-// The bar stays put on the player page (in the wide shell), so its expand key
-// doubles as the way back instead of jumping to a second set of controls.
-const route = useRoute()
-const isOnPlayerPage = computed(() => route.meta.expandedPlayer === true)
-
-function togglePlayerPage(): void {
-  if (isOnPlayerPage.value) {
-    // Opened straight from a link there is nothing to go back to.
-    if (globalThis.history.state?.back) {
-      router.back()
-    }
-    else {
-      router.push('/')
-    }
-    return
-  }
-  goToPlayer()
 }
 
 function handleVolumeInput(event: Event): void {
@@ -295,7 +258,9 @@ watch(isPlaying, (playing) => {
   }
 })
 
-// Level 1: consume seekTarget — PlayerPage requests, PlayerBar executes
+// Level 1: consume seekTarget. Every seek (either seek row, a lyric line, a
+// key, the Media Session) is requested through the player state; this is the
+// one place that moves the element.
 watch(seekTarget, (target) => {
   if (target === null) {
     return
@@ -326,7 +291,7 @@ watch([tracks, isTracksPending], ([items, pending]) => {
       type="button"
       class="playerbar-track"
       :aria-label="currentTrack ? t('player.openPlayerTrack', { title: currentTrack.title ?? currentTrack.filename }) : t('player.openPlayer')"
-      @click="goToPlayer"
+      @click="openPlayerPage"
     >
       <span class="playerbar-cover">
         <LazyCoverImage
@@ -393,19 +358,11 @@ watch([tracks, isTracksPending], ([items, pending]) => {
       />
     </div>
 
-    <div class="playerbar-seek">
-      <span class="playerbar-time playerbar-wide">{{ formatPlaybackTime(displayedCurrentTime) }}</span>
-      <WaveformProgress
-        class="playerbar-wave"
-        :track-id="resolvedCurrentTrackId"
-        :current-time="currentTime"
-        :duration="duration"
-        :lyric-at="lyricAt"
-        @seek="handleSeek"
-        @scrub="scrubTime = $event"
-      />
-      <span class="playerbar-time playerbar-time--total playerbar-wide">{{ formatPlaybackTime(duration) }}</span>
-    </div>
+    <SeekRow
+      class="playerbar-seek"
+      times="beside"
+      :lines="lyricLines"
+    />
 
     <div class="playerbar-side playerbar-wide">
       <IconButton
@@ -522,7 +479,9 @@ watch([tracks, isTracksPending], ([items, pending]) => {
   height: 2.5rem;
   overflow: hidden;
   border-radius: var(--radius-sm);
-  background: var(--surface-3);
+  /* The sheet behind it is a raised fill (--pop), which the page's placeholder
+     would sink into: one step up, like the art of a hovered .cover-card. */
+  background: var(--fill-hover);
   font-size: 1.125rem;
   color: var(--text-3);
 }
@@ -574,7 +533,8 @@ watch([tracks, isTracksPending], ([items, pending]) => {
   gap: 0.125rem;
 }
 
-/* On the card the play key is as quiet as the one beside it. */
+/* On the card the play key is as quiet as the one beside it. It has no hover
+   step of its own: under the pointer it already takes the pressed fill. */
 .playerbar-play {
   background: transparent;
   font-size: 1.25rem;
@@ -583,7 +543,7 @@ watch([tracks, isTracksPending], ([items, pending]) => {
 
 .playerbar-play:hover,
 .playerbar-play:active {
-  background: var(--surface-4);
+  background: var(--fill-active);
   color: var(--text);
 }
 
@@ -594,29 +554,10 @@ watch([tracks, isTracksPending], ([items, pending]) => {
 
 /* ── Seek ── */
 .playerbar-seek {
-  grid-area: seek;
-  display: flex;
-  align-items: center;
-  gap: 0.625rem;
-  min-width: 0;
-}
-
-.playerbar-wave {
   --wave-h: 0.875rem;
 
-  flex: 1;
-}
-
-.playerbar-time {
-  flex: 0 0 2.5rem;
-  font-size: 0.75rem;
-  font-variant-numeric: tabular-nums;
-  color: var(--text-3);
-  text-align: right;
-}
-
-.playerbar-time--total {
-  text-align: left;
+  grid-area: seek;
+  min-width: 0;
 }
 
 /* ── Desktop: one row across the window, under the sidebar and the page.
@@ -634,10 +575,6 @@ watch([tracks, isTracksPending], ([items, pending]) => {
     display: inline-flex;
   }
 
-  .playerbar-time {
-    display: block;
-  }
-
   .playerbar-track {
     justify-self: start;
     max-width: 100%;
@@ -648,7 +585,7 @@ watch([tracks, isTracksPending], ([items, pending]) => {
     width: 3rem;
     height: 3rem;
     border-radius: var(--radius-md);
-    background: var(--surface-2);
+    background: var(--placeholder);
   }
 
   .playerbar-track:hover .playerbar-title {
@@ -685,16 +622,14 @@ watch([tracks, isTracksPending], ([items, pending]) => {
     color: var(--accent-contrast);
   }
 
+  /* As .icon-btn--primary:disabled has it; restated because the phone's rule
+     above took it away. */
   .playerbar-play:disabled {
-    background: var(--surface-3);
+    background: var(--fill-hover);
     color: var(--text-3);
   }
 
   .playerbar-seek {
-    gap: 0.75rem;
-  }
-
-  .playerbar-wave {
     --wave-h: 1.75rem;
   }
 

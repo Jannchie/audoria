@@ -479,8 +479,11 @@ watch(isOpen, (open) => {
   transition: background-color var(--duration-fast) var(--ease);
 }
 
+/* The drawer keeps the page's ladder (see the roles in style.css), whose
+   hover step is all but lost on --pop: a row under the pointer takes the
+   top step. */
 .queue-row:hover {
-  background: var(--surface-4);
+  background: var(--fill-active);
 }
 
 .queue-row--active,
@@ -541,7 +544,9 @@ watch(isOpen, (open) => {
   width: 2.5rem;
   height: 2.5rem;
   border-radius: var(--radius-sm);
-  background: var(--surface-4);
+  /* A box on top of a fill (the drawer's --pop): the step the roles keep for
+     that, where the page's placeholder would sink in. */
+  background: var(--fill-active);
   overflow: hidden;
 }
 

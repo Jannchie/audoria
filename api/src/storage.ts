@@ -1,5 +1,5 @@
 import type { StorageBackend } from './config.js'
-import type { Track } from './db/schema.js'
+import type { Track, TrackRow } from './db/schema.js'
 import { randomUUID } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { mkdir, mkdtemp, open, rename, rm, stat, unlink } from 'node:fs/promises'
@@ -411,7 +411,10 @@ async function prepareTrackFile(filePath: string, filename: string, contentType:
   }
 }
 
-function getTrackObjectRef(record: Track): ObjectRef {
+/** The columns that say where a track's audio is stored. */
+type TrackFileLocation = Pick<Track, 'storageBackend' | 'storageKey'>
+
+function getTrackObjectRef(record: TrackFileLocation): ObjectRef {
   return {
     backend: record.storageBackend as StorageBackend,
     key: record.storageKey,
@@ -516,7 +519,7 @@ export async function storeTrack({
   size?: number | null
   body: Readable
   onProgress?: (transferredBytes: number) => void
-}): Promise<Track> {
+}): Promise<TrackRow> {
   const tempFile = await writeTrackBodyToTempFile(body, onProgress)
   try {
     const record = await storeTrackFile({ filePath: tempFile.filePath, filename, contentType })
@@ -540,26 +543,40 @@ export async function storeTrackFile({
   filePath: string
   filename: string
   contentType: string | null
-}): Promise<Track> {
+}): Promise<TrackRow> {
   const id = randomUUID()
   const createdAt = Date.now()
 
   const prepared = await prepareTrackFile(filePath, filename || 'audio', contentType)
   const storageKey = `music/${id}-${prepared.filename}`
-
-  const [{ durationSeconds, durationText }, embedded, waveform] = await Promise.all([
-    probeAudioDuration(filePath),
-    readEmbeddedMetadata(filePath),
-    measureWaveform(filePath),
-  ])
-
   const storageBackend = getActiveStorageBackend()
-  await getStorageDriver(storageBackend).putObject({
-    key: storageKey,
-    body: createReadStream(prepared.filePath),
-    contentType: prepared.contentType,
-    contentLength: prepared.size,
-  })
+  const driver = getStorageDriver(storageBackend)
+
+  // Reading the file and uploading it do not wait for each other; the record
+  // is written once both are done. Both are seen to their end even when one
+  // fails, because the caller removes the file as soon as this returns.
+  const [reading, uploading] = await Promise.allSettled([
+    Promise.all([
+      probeAudioDuration(filePath),
+      readEmbeddedMetadata(filePath),
+      measureWaveform(filePath),
+    ]),
+    driver.putObject({
+      key: storageKey,
+      body: createReadStream(prepared.filePath),
+      contentType: prepared.contentType,
+      contentLength: prepared.size,
+    }),
+  ])
+  if (uploading.status === 'rejected') {
+    throw uploading.reason
+  }
+  if (reading.status === 'rejected') {
+    // No record will point at the object that was just uploaded.
+    await driver.deleteObject(storageKey).catch(() => {})
+    throw reading.reason
+  }
+  const [{ durationSeconds, durationText }, embedded, waveform] = reading.value
 
   let embeddedCover: StoredCover | null = null
   if (embedded.cover) {
@@ -571,7 +588,7 @@ export async function storeTrackFile({
     }
   }
 
-  const record: Track = {
+  const record: TrackRow = {
     id,
     filename: prepared.filename,
     storageBackend,
@@ -870,7 +887,7 @@ export async function migrateFlacTracksToMp4(): Promise<number> {
  * before waveforms were kept. ffmpeg needs a seekable file (an MP4 may keep
  * its index at the end), so the object is copied to disk first.
  */
-export async function measureStoredTrackWaveform(record: Track): Promise<string | null> {
+export async function measureStoredTrackWaveform(record: TrackFileLocation): Promise<string | null> {
   const object = await getStoredTrack(record)
   const tempFile = await writeTrackBodyToTempFile(object.body)
   try {
@@ -886,7 +903,7 @@ export async function readStoredTrackBuffer(record: Track): Promise<Buffer> {
   return readReadableToBuffer(object.body)
 }
 
-export async function getStoredTrack(record: Track, range?: ByteRange): Promise<StoredObject> {
+export async function getStoredTrack(record: TrackFileLocation, range?: ByteRange): Promise<StoredObject> {
   const ref = getTrackObjectRef(record)
   return getStorageDriver(ref.backend).getObject({
     key: ref.key,

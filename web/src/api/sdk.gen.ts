@@ -270,7 +270,7 @@ export const putMusicByIdVocals = <ThrowOnError extends boolean = false>(options
 /**
  * Get a track's waveform
  *
- * The track's loudness along its length for drawing a progress bar: 512 bytes, one level each from 0 (silent) to 255 (the track's loud passages), evenly spaced in time. Measured once when the track is stored and never changed, so the response may be cached for good.
+ * The track's loudness along its length for drawing a progress bar: one byte per level (currently 512 of them), each from 0 (silent) to 255 (the track's loud passages), evenly spaced in time. The levels of a track only change when the way they are measured does, which the version counts: a response to `v=1` may be cached for good, any other is to be revalidated.
  */
 export const getMusicByIdWaveform = <ThrowOnError extends boolean = false>(options: Options<GetMusicByIdWaveformData, ThrowOnError>) => (options.client ?? client).get<GetMusicByIdWaveformResponses, GetMusicByIdWaveformErrors, ThrowOnError>({ url: '/music/{id}/waveform', ...options });
 

@@ -11,6 +11,7 @@ export type {
   PlaylistSummary,
   Track,
   Track as TrackLike,
+  TrackRow,
 } from './schema.js'
 
 let db: any
@@ -78,14 +79,23 @@ async function reindexPlaylistTracksWithinTransaction(playlistId: string): Promi
 export async function listTracks(order?: 'manual' | 'default'): Promise<schema.Track[]> {
   if (order === 'manual') {
     return await queryAll<schema.Track[]>(
-      db.select().from(schema.tracks).orderBy(asc(schema.tracks.sortOrder), desc(schema.tracks.createdAt)),
+      db.select(schema.trackColumns).from(schema.tracks).orderBy(asc(schema.tracks.sortOrder), desc(schema.tracks.createdAt)),
     )
   }
-  return await queryAll<schema.Track[]>(db.select().from(schema.tracks).orderBy(desc(schema.tracks.createdAt)))
+  return await queryAll<schema.Track[]>(db.select(schema.trackColumns).from(schema.tracks).orderBy(desc(schema.tracks.createdAt)))
 }
 
 export async function getTrackById(id: string): Promise<schema.Track | undefined> {
-  return await queryGet<schema.Track | undefined>(db.select().from(schema.tracks).where(eq(schema.tracks.id, id)))
+  return await queryGet<schema.Track | undefined>(db.select(schema.trackColumns).from(schema.tracks).where(eq(schema.tracks.id, id)))
+}
+
+/** The stored waveform of a track, null while it has none; undefined when there is no such track. */
+export async function getTrackWaveform(id: string): Promise<string | null | undefined> {
+  const row = await queryGet<{ waveform: string | null } | undefined>(db
+    .select({ waveform: schema.tracks.waveform })
+    .from(schema.tracks)
+    .where(eq(schema.tracks.id, id)))
+  return row?.waveform
 }
 
 export async function updateTrackEditableMetadata(id: string, metadata: {
@@ -234,7 +244,7 @@ export async function updateTrackImportedMetadata(id: string, metadata: {
 }
 
 export async function getNextTrackAwaitingCoverMask(): Promise<schema.Track | undefined> {
-  return await queryGet<schema.Track | undefined>(db.select()
+  return await queryGet<schema.Track | undefined>(db.select(schema.trackColumns)
     .from(schema.tracks)
     .where(isNotNull(schema.tracks.coverMaskRequestedAt))
     .orderBy(asc(schema.tracks.coverMaskRequestedAt))
@@ -352,7 +362,7 @@ export async function deletePlaylist(id: string): Promise<void> {
 export async function getPlaylistTracks(playlistId: string): Promise<schema.Track[]> {
   const rows = await queryAll<Array<{ track: schema.Track }>>(db
     .select({
-      track: schema.tracks,
+      track: schema.trackColumns,
     })
     .from(schema.playlistTracks)
     .innerJoin(schema.tracks, eq(schema.playlistTracks.trackId, schema.tracks.id))

@@ -12,7 +12,7 @@ import { expandCustomMedia } from './src/utils/breakpoints'
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
 
-// The shell's breakpoints are named once, in src/utils/breakpoints.ts, and
+// The layout's breakpoints are named once, in src/utils/breakpoints.ts, and
 // stylesheets refer to them as `@media (--wide)`. Browsers do not resolve such
 // names, so they are expanded here. PostCSS sees every stylesheet Vite serves,
 // scoped SFC blocks included, which is why this is not left to UnoCSS (its
@@ -107,6 +107,8 @@ export default defineConfig({
         skipWaiting: true,
         clientsClaim: true,
         globPatterns: ['**/*.{js,css,html,svg,png,woff2,json}'],
+        // The API (its reference page included) is served by the server, not the SPA shell.
+        navigateFallbackDenylist: [/^\/api\//],
         runtimeCaching: [
           {
             urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,

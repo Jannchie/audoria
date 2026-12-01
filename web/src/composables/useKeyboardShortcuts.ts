@@ -1,12 +1,13 @@
 import type { ShortcutDefinition } from '../utils/shortcuts'
 import { nextTick, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRoute, useRouter } from 'vue-router'
+import { useRouter } from 'vue-router'
 import { createShortcutRegistry, isEditableTarget } from '../utils/shortcuts'
 import { useConfirm } from './useConfirm'
 import { useContextMenu } from './useContextMenu'
 import { useInputPrompt } from './useInputPrompt'
 import { getPlayModeIcon, getPlayModeLabel, usePlaybackControls } from './usePlaybackControls'
+import { usePlayerPage } from './usePlayerPage'
 import { useQueuePanel } from './useQueuePanel'
 import { useToast } from './useToast'
 
@@ -73,9 +74,9 @@ function blurActiveElement(): boolean {
  */
 export function useKeyboardShortcuts(): void {
   const { t } = useI18n()
-  const route = useRoute()
   const router = useRouter()
   const controls = usePlaybackControls()
+  const playerPage = usePlayerPage()
   const queuePanel = useQueuePanel()
   const help = useShortcutHelp()
   const toast = useToast()
@@ -100,24 +101,6 @@ export function useKeyboardShortcuts(): void {
     if (input) {
       input.focus()
       input.select()
-    }
-  }
-
-  function togglePlayerPage(): void {
-    if (route.meta.expandedPlayer) {
-      leavePlayerPage()
-      return
-    }
-    router.push('/player')
-  }
-
-  function leavePlayerPage(): void {
-    const back = (globalThis.history?.state as { back?: string | null } | null)?.back
-    if (back) {
-      router.back()
-    }
-    else {
-      router.push('/library')
     }
   }
 
@@ -149,8 +132,8 @@ export function useKeyboardShortcuts(): void {
     if (isEditableTarget(event.target) && blurActiveElement()) {
       return true
     }
-    if (route.meta.expandedPlayer) {
-      leavePlayerPage()
+    if (playerPage.isOpen.value) {
+      playerPage.leave()
       return true
     }
     return false
@@ -280,7 +263,7 @@ export function useKeyboardShortcuts(): void {
       group: 'navigation',
       labelKey: 'shortcuts.actions.togglePlayer',
       combos: ['l'],
-      handler: togglePlayerPage,
+      handler: playerPage.toggle,
     },
     {
       id: 'toggle-queue',

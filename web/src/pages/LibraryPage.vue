@@ -8,14 +8,16 @@ import MetadataEditDialog from '../components/MetadataEditDialog.vue'
 import SelectionBar from '../components/SelectionBar.vue'
 import TrackList from '../components/TrackList.vue'
 import TrackRow from '../components/TrackRow.vue'
+import TrackRowSkeleton from '../components/TrackRowSkeleton.vue'
 import { useAuth } from '../composables/useAuth'
 import { useContextMenu } from '../composables/useContextMenu'
+import { useDragReorder } from '../composables/useDragReorder'
 import { useListSelection } from '../composables/useListSelection'
 import { useDeleteMusic, useMusicQuery, useReorderMusic } from '../composables/useMusic'
 import { usePlayerState } from '../composables/usePlayerState'
 import { usePlaylistsQuery } from '../composables/usePlaylists'
 import { useTrackContextMenu } from '../composables/useTrackContextMenu'
-import { sortTracks } from '../composables/useTrackSort'
+import { sortTracks, TRACK_SORT_KEYS } from '../composables/useTrackSort'
 
 const librarySearchStateKey = 'audoria.library-search'
 const librarySortStateKey = 'audoria.library-sort'
@@ -33,15 +35,9 @@ const { currentTrackId, isPlaying, selectTrack, setPlaying } = usePlayerState()
 const { buildItems } = useTrackContextMenu()
 const { openFromEvent, openFromAnchor } = useContextMenu()
 
-const librarySortKeys: TrackSortKey[] = ['manual', 'addedDesc', 'nameAsc', 'nameDesc', 'artistAsc', 'durationDesc', 'durationAsc', 'playsDesc', 'lastPlayedDesc']
-const sortOptions = computed(() => librarySortKeys.map(key => ({ value: key, label: t(`library.sort.${key}`) })))
+const sortOptions = computed(() => TRACK_SORT_KEYS.map(key => ({ value: key, label: t(`library.sort.${key}`) })))
 
 const search = ref(globalThis.sessionStorage.getItem(librarySearchStateKey) ?? '')
-
-// Drag-and-drop state for manual ordering
-const dragTrackId = ref<string | null>(null)
-const dragOverTrackId = ref<string | null>(null)
-const pendingOrder = ref<string[] | null>(null)
 
 watch(search, (value) => {
   globalThis.sessionStorage.setItem(librarySearchStateKey, value)
@@ -49,9 +45,6 @@ watch(search, (value) => {
 
 watch(sortKey, (value) => {
   globalThis.sessionStorage.setItem(librarySortStateKey, value)
-  if (value !== 'manual') {
-    pendingOrder.value = null
-  }
 })
 
 const playlistNameMap = computed(() => {
@@ -74,18 +67,20 @@ function playlistNamesFor(track: Music): string[] {
   return names
 }
 
+const isManualOrder = computed(() => sortKey.value === 'manual')
+// Reordering is a write, so guests only get the manual order to read.
+const canReorder = computed(() => isManualOrder.value && !isGuest.value)
+
+// A drop rearranges the whole library, also while a search shows only part of it.
+const { draggingId, dropPosition, withPendingOrder, onDragStart, onDragOver, onDrop, onDragEnd } = useDragReorder(
+  () => (tracks.value ?? []).map(item => item.id),
+  orderedIds => reorderMutation.mutateAsync(orderedIds),
+  { enabled: canReorder },
+)
+
 const filteredTracks = computed(() => {
   const keyword = search.value.trim().toLowerCase()
-  const list = tracks.value ?? []
-  const override = pendingOrder.value
-  const base = override
-    ? (() => {
-        const map = new Map(list.map(t => [t.id, t]))
-        const ordered = override.map(id => map.get(id)).filter(Boolean) as Music[]
-        const remaining = list.filter(t => !override.includes(t.id))
-        return [...ordered, ...remaining]
-      })()
-    : list
+  const base = withPendingOrder(tracks.value ?? [])
   const searched = keyword
     ? base.filter((item: Music) => {
         const searchable = [item.filename, item.title, item.artists, item.album]
@@ -100,10 +95,6 @@ const filteredTracks = computed(() => {
 
 const totalCount = computed(() => tracks.value?.length ?? 0)
 const isSearching = computed(() => search.value.trim().length > 0)
-
-const isManualOrder = computed(() => sortKey.value === 'manual')
-// Reordering is a write, so guests only get the manual order to read.
-const canReorder = computed(() => isManualOrder.value && !isGuest.value)
 
 const selection = useListSelection(() => filteredTracks.value.map(item => item.id))
 
@@ -213,81 +204,6 @@ function openBatchMenu(anchor: HTMLElement): void {
     },
   }))
 }
-
-// ── Drag-and-drop reorder ──
-
-function handleDragStart(trackId: string, event: DragEvent): void {
-  if (!canReorder.value) {
-    return
-  }
-  if (event.dataTransfer) {
-    event.dataTransfer.effectAllowed = 'move'
-  }
-  dragTrackId.value = trackId
-}
-
-function handleDragOver(targetTrackId: string, event: DragEvent): void {
-  if (!dragTrackId.value || dragTrackId.value === targetTrackId) {
-    return
-  }
-  event.preventDefault()
-  if (event.dataTransfer) {
-    event.dataTransfer.dropEffect = 'move'
-  }
-  dragOverTrackId.value = targetTrackId
-}
-
-async function handleDrop(targetTrackId: string, event: DragEvent): Promise<void> {
-  event.preventDefault()
-  const sourceId = dragTrackId.value
-  dragTrackId.value = null
-  dragOverTrackId.value = null
-
-  if (!sourceId || sourceId === targetTrackId) {
-    return
-  }
-
-  const list = (tracks.value ?? []).map(t => t.id)
-  const sourceIndex = list.indexOf(sourceId)
-  const targetIndex = list.indexOf(targetTrackId)
-  if (sourceIndex === -1 || targetIndex === -1) {
-    return
-  }
-
-  const nextOrder = [...list]
-  nextOrder.splice(sourceIndex, 1)
-  nextOrder.splice(targetIndex, 0, sourceId)
-
-  pendingOrder.value = nextOrder
-  try {
-    await reorderMutation.mutateAsync(nextOrder)
-    pendingOrder.value = null
-  }
-  catch {
-    pendingOrder.value = null
-  }
-}
-
-function handleDragEnd(): void {
-  dragTrackId.value = null
-  dragOverTrackId.value = null
-}
-
-// Which edge of the hovered row the dragged one will land on: dropping moves
-// it past the target when dragging down, in front of it when dragging up.
-const dropEdge = computed<'before' | 'after' | null>(() => {
-  const sourceId = dragTrackId.value
-  const targetId = dragOverTrackId.value
-  if (!sourceId || !targetId || sourceId === targetId) {
-    return null
-  }
-  const ids = filteredTracks.value.map(item => item.id)
-  return ids.indexOf(sourceId) < ids.indexOf(targetId) ? 'after' : 'before'
-})
-
-function dropPosition(trackId: string): 'before' | 'after' | null {
-  return dragOverTrackId.value === trackId ? dropEdge.value : null
-}
 </script>
 
 <template>
@@ -370,7 +286,7 @@ function dropPosition(trackId: string): 'before' | 'after' | null {
       aria-busy="true"
     >
       <TrackList>
-        <TrackRow
+        <TrackRowSkeleton
           v-for="i in 8"
           :key="i"
           :index="i"
@@ -424,7 +340,7 @@ function dropPosition(trackId: string): 'before' | 'after' | null {
           :current="currentTrackId === track.id"
           :playing="currentTrackId === track.id && isPlaying"
           :selected="selection.isSelected(track.id)"
-          :dragging="dragTrackId === track.id"
+          :dragging="draggingId === track.id"
           :drop-position="dropPosition(track.id)"
           :busy="isDeleting(track.id)"
           :playlist-names="playlistNamesFor(track)"
@@ -434,10 +350,10 @@ function dropPosition(trackId: string): 'before' | 'after' | null {
           @activate="activateTrack(track.id)"
           @contextmenu="handleContextMenu(track, $event)"
           @more="openMoreMenu(track, $event)"
-          @dragstart="handleDragStart(track.id, $event)"
-          @dragover="handleDragOver(track.id, $event)"
-          @drop="handleDrop(track.id, $event)"
-          @dragend="handleDragEnd"
+          @dragstart="onDragStart(track.id, $event)"
+          @dragover="onDragOver(track.id, $event)"
+          @drop="onDrop(track.id, $event)"
+          @dragend="onDragEnd"
         />
       </TrackList>
     </div>

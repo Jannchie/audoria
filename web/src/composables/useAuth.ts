@@ -1,11 +1,20 @@
+import { until } from '@vueuse/core'
 import { computed, ref } from 'vue'
 import { client } from '../api/client.gen'
 
 export type AuthStatus = 'loading' | 'authenticated' | 'guest'
 
-export const GUEST_RESTRICTED_PATHS = ['/upload', '/import', '/parse', '/lyrics-editor'] as const
-
 export const authStatus = ref<AuthStatus>('loading')
+
+/**
+ * Resolves once the first auth check has answered. Until then nobody knows
+ * whether the visitor is a guest, so a decision that depends on it (the
+ * router's guard on a page opened straight from a link) waits here instead of
+ * being made twice.
+ */
+export async function whenAuthResolved(): Promise<void> {
+  await until(authStatus).not.toBe('loading')
+}
 
 const GUEST_STORAGE_KEY = 'audoria.guest-mode'
 

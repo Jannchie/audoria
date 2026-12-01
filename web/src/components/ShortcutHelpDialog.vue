@@ -162,7 +162,7 @@ function handleBackdropClick(event: MouseEvent): void {
   gap: 1.25rem;
 }
 
-@media (min-width: 640px) {
+@media (--roomy) {
   .shortcut-help-body {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     grid-template-rows: auto 1fr;

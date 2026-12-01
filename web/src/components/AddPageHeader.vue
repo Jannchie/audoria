@@ -13,7 +13,9 @@ const { t } = useI18n()
 
 <template>
   <header class="page-header">
-    <div class="page-header__title add-title">
+    <!-- On a phone the switch below already names the page, so the title is
+         left to screen readers. -->
+    <div class="page-header__title phone:sr-only">
       <h1 class="page-title">
         {{ title }}
       </h1>
@@ -53,16 +55,6 @@ const { t } = useI18n()
   .add-nav {
     display: flex;
     flex: 1;
-  }
-
-  /* The switch already names the page. */
-  .add-title {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
   }
 }
 </style>

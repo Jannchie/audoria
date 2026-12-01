@@ -1,5 +1,5 @@
 import { Buffer } from 'node:buffer'
-import { spawn } from 'node:child_process'
+import { runMediaTool } from './ffmpeg.js'
 
 /*
  * A track's loudness along its length, as WAVEFORM_BUCKETS values in 0–1: the
@@ -12,6 +12,17 @@ import { spawn } from 'node:child_process'
  * about where it gets loud.
  */
 export const WAVEFORM_BUCKETS = 512
+
+/*
+ * Which measurement the stored levels come from. A client asks for a waveform
+ * under this number (`?v=`), and only an answer to the current one may be
+ * cached for good, so raising it is what gets re-measured levels past the
+ * caches. Raise it with any change here that gives a track different levels
+ * (the web client asks under its own copy, in web/src/utils/waveform.ts), and
+ * run `backfill:waveforms --all` right after the deploy: until a track has
+ * been measured again, its old levels are served under the new number.
+ */
+export const WAVEFORM_VERSION = 1
 
 // Levels are stored as one byte each.
 const BYTE_MAX = 255
@@ -35,6 +46,22 @@ const SAMPLE_SCALE = 32_768
 // of sums instead of all of its samples.
 const WINDOW_SAMPLES = 64 * DECODE_CHANNELS
 
+// Samples are read through an Int16Array, which has the byte order of the host.
+const HOST_IS_LITTLE_ENDIAN = new Uint8Array(Uint16Array.of(1).buffer)[0] === 1
+
+/** Whole 16-bit little-endian samples as numbers, without copying them where that is possible. */
+function toSamples(bytes: Uint8Array): Int16Array {
+  const count = bytes.byteLength / BYTES_PER_SAMPLE
+  if (!HOST_IS_LITTLE_ENDIAN) {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+    return Int16Array.from({ length: count }, (_, index) => view.getInt16(index * BYTES_PER_SAMPLE, true))
+  }
+  // A view of samples has to start on a sample boundary of the underlying
+  // buffer, which a chunk taken up after an odd byte does not.
+  const aligned = bytes.byteOffset % BYTES_PER_SAMPLE === 0 ? bytes : new Uint8Array(bytes)
+  return new Int16Array(aligned.buffer, aligned.byteOffset, count)
+}
+
 /**
  * Folds 16-bit little-endian PCM, fed in chunks of any size, into loudness
  * levels. Channels are read interleaved and all count towards a level.
@@ -48,34 +75,48 @@ export class LoudnessMeter {
   // A sample cut in half by a chunk boundary.
   private pendingByte: number | null = null
 
-  private add(sample: number): void {
-    if (this.fill === 0) {
-      if (this.windows === this.sums.length) {
-        const grown = new Float64Array(this.sums.length * 2)
-        grown.set(this.sums)
-        this.sums = grown
+  // This loop sees every sample of every track, so it works a window at a
+  // time on plain integers. Nothing is lost by that: the squares of a window
+  // add up to far less than 2^53, and the scale is a power of two, so the
+  // result is exactly the sum of the scaled squares.
+  private add(samples: Int16Array): void {
+    const count = samples.length
+    let index = 0
+    while (index < count) {
+      if (this.fill === 0) {
+        if (this.windows === this.sums.length) {
+          const grown = new Float64Array(this.sums.length * 2)
+          grown.set(this.sums)
+          this.sums = grown
+        }
+        this.windows += 1
       }
-      this.windows += 1
+      const end = Math.min(count, index + WINDOW_SAMPLES - this.fill)
+      this.fill = (this.fill + end - index) % WINDOW_SAMPLES
+      let energy = 0
+      for (; index < end; index++) {
+        energy += samples[index] * samples[index]
+      }
+      this.sums[this.windows - 1] += energy / (SAMPLE_SCALE * SAMPLE_SCALE)
     }
-    const value = sample / SAMPLE_SCALE
-    this.sums[this.windows - 1] += value * value
-    this.fill = (this.fill + 1) % WINDOW_SAMPLES
-    this.total += 1
+    this.total += count
   }
 
   push(chunk: Uint8Array): void {
-    const bytes = Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength)
+    if (chunk.length === 0) {
+      return
+    }
     let offset = 0
-    if (this.pendingByte !== null && bytes.length > 0) {
-      this.add(Buffer.from([this.pendingByte, bytes[0]]).readInt16LE(0))
+    if (this.pendingByte !== null) {
+      // Int16Array wraps the 16 bits into a signed sample.
+      this.add(Int16Array.of(this.pendingByte | (chunk[0] << 8)))
       this.pendingByte = null
       offset = 1
     }
-    for (; offset + BYTES_PER_SAMPLE <= bytes.length; offset += BYTES_PER_SAMPLE) {
-      this.add(bytes.readInt16LE(offset))
-    }
-    if (offset < bytes.length) {
-      this.pendingByte = bytes[offset]
+    const end = chunk.length - ((chunk.length - offset) % BYTES_PER_SAMPLE)
+    this.add(toSamples(chunk.subarray(offset, end)))
+    if (end < chunk.length) {
+      this.pendingByte = chunk[end]
     }
   }
 
@@ -152,40 +193,22 @@ export function decodeWaveform(stored: string | null): Uint8Array<ArrayBuffer> |
 export async function measureWaveform(filePath: string): Promise<string | null> {
   try {
     const meter = new LoudnessMeter()
-    await new Promise<void>((resolve, reject) => {
-      const proc = spawn('ffmpeg', [
-        '-v',
-        'error',
-        '-nostdin',
-        '-i',
-        filePath,
-        '-map',
-        '0:a:0',
-        '-ac',
-        `${DECODE_CHANNELS}`,
-        '-ar',
-        `${DECODE_SAMPLE_RATE}`,
-        '-f',
-        's16le',
-        '-',
-      ], { stdio: ['ignore', 'pipe', 'pipe'] })
-      let stderr = ''
-      proc.stdout.on('data', (chunk: Buffer) => {
-        meter.push(chunk)
-      })
-      proc.stderr.on('data', (chunk: Buffer) => {
-        stderr += chunk.toString()
-      })
-      proc.on('error', reject)
-      proc.on('close', (code) => {
-        if (code === 0) {
-          resolve()
-        }
-        else {
-          reject(new Error(stderr.trim() || `ffmpeg exited with code ${code}`))
-        }
-      })
-    })
+    await runMediaTool('ffmpeg', [
+      '-v',
+      'error',
+      '-nostdin',
+      '-i',
+      filePath,
+      '-map',
+      '0:a:0',
+      '-ac',
+      `${DECODE_CHANNELS}`,
+      '-ar',
+      `${DECODE_SAMPLE_RATE}`,
+      '-f',
+      's16le',
+      '-',
+    ], chunk => meter.push(chunk))
     return meter.sampleCount > 0 ? encodeWaveform(meter.levels()) : null
   }
   catch (error) {

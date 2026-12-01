@@ -1,5 +1,7 @@
+import type { MediaName } from './src/utils/breakpoints'
 import presetIcons from '@unocss/preset-icons'
 import { defineConfig, presetWind4 } from 'unocss'
+import { MEDIA } from './src/utils/breakpoints'
 
 interface IconSet {
   icons: Record<string, object>
@@ -51,6 +53,22 @@ export default defineConfig({
       },
     }),
     presetWind4(),
+  ],
+  variants: [
+    // `phone:sr-only`, `roomy:grid`: the widths named in src/utils/breakpoints.ts
+    // as utility prefixes. The preset's own `md:` / `max-md:` end a hair away
+    // from them (`calc(48rem - 0.1px)`), so a utility written with those would
+    // disagree with the stylesheets about where a phone stops.
+    (matcher) => {
+      const name = Object.keys(MEDIA).find(key => matcher.startsWith(`${key}:`))
+      if (!name) {
+        return matcher
+      }
+      return {
+        matcher: matcher.slice(name.length + 1),
+        parent: `@media ${MEDIA[name as MediaName]}`,
+      }
+    },
   ],
   // No shortcuts: shared component classes (.btn, .input, .list-row, ...) are
   // plain CSS in src/styles/components.css. The tokens in src/style.css also

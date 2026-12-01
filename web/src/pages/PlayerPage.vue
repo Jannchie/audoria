@@ -5,11 +5,10 @@ import { shiftLyricsDoc } from '@audoria/lyrics-core'
 import { usePreferredReducedMotion, useRafFn } from '@vueuse/core'
 import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRouter } from 'vue-router'
 import HoloCoverArt from '../components/HoloCoverArt.vue'
 import IconButton from '../components/IconButton.vue'
 import MetadataEditDialog from '../components/MetadataEditDialog.vue'
-import WaveformProgress from '../components/WaveformProgress.vue'
+import SeekRow from '../components/SeekRow.vue'
 import { useAuth } from '../composables/useAuth'
 import { useCoverPalette } from '../composables/useCoverPalette'
 import { useDragScroll } from '../composables/useDragScroll'
@@ -18,7 +17,7 @@ import { layoutLyricLine, useLyrics, useLyricsDoc } from '../composables/useLyri
 import { resolveApiUrl, useUpdateLyrics } from '../composables/useMusic'
 import { usePlaybackClock } from '../composables/usePlaybackClock'
 import { usePlaybackControls } from '../composables/usePlaybackControls'
-import { usePlayerSeek } from '../composables/usePlayerSeek'
+import { usePlayerPage } from '../composables/usePlayerPage'
 import { usePlayerState } from '../composables/usePlayerState'
 import { useQueuePanel } from '../composables/useQueuePanel'
 import { useSettings } from '../composables/useSettings'
@@ -31,7 +30,7 @@ const ShaderGradientCanvas = defineAsyncComponent(() => import('@shader-gradient
 
 const { t } = useI18n()
 const { coverEffect, coverEffectEnabled } = useSettings()
-const router = useRouter()
+const { leave: leavePlayerPage } = usePlayerPage()
 const { toggle: toggleQueuePanel, isOpen: isQueueOpen } = useQueuePanel()
 const lyricShiftMs = ref(100)
 const lyricError = ref('')
@@ -40,11 +39,9 @@ const updateLyricsMutation = useUpdateLyrics()
 const {
   isPlaying,
   currentTime,
-  duration,
   playMode,
   setPlaying,
   cyclePlayMode,
-  requestSeek,
 } = usePlayerState()
 // The same track and transport as the player bar: one implementation for both.
 const {
@@ -54,6 +51,7 @@ const {
   playModeLabel,
   next,
   previous,
+  seekTo,
   togglePlay,
 } = usePlaybackControls()
 
@@ -143,7 +141,6 @@ const isSavingLyrics = computed(() => updateLyricsMutation.isPending.value)
 const lyricsDoc = useLyricsDoc(() => currentTrack.value)
 const ttmlExportUrl = computed(() => currentTrack.value ? resolveApiUrl(`/music/${encodeURIComponent(currentTrack.value.id)}/lyrics/ttml`) : undefined)
 const { parsed, isTimeSynced, plainText, currentLineIndex } = useLyrics(() => lyricsDoc.value)
-const { displayedCurrentTime, lyricAt, scrubTime } = usePlayerSeek(() => parsed.value)
 
 const hasLyrics = computed(() => Boolean(currentLyrics.value?.trim()))
 
@@ -248,7 +245,7 @@ function toggleLyricsToolbar(): void {
 }
 
 function handleLyricClick(line: { time: number }): void {
-  requestSeek(line.time)
+  seekTo(line.time)
   if (!isPlaying.value) {
     setPlaying(true)
   }
@@ -364,7 +361,7 @@ watch([resolvedCurrentTrackId, isTimeSynced], () => {
         icon="i-jannchie-chevron-down"
         :aria-label="t('common.actions.close')"
         :title="t('common.actions.close')"
-        @click="router.back()"
+        @click="leavePlayerPage"
       />
       <!-- Lyric tools open beside their toggle; on their own row where the strip is too narrow -->
       <div
@@ -668,19 +665,11 @@ watch([resolvedCurrentTrackId, isTimeSynced], () => {
 
     <!-- The same keys as the player bar, with a taller waveform -->
     <footer class="player-controls">
-      <div class="seek">
-        <WaveformProgress
-          class="seek__wave"
-          :track-id="resolvedCurrentTrackId"
-          :current-time="currentTime"
-          :duration="duration"
-          :lyric-at="lyricAt"
-          @seek="requestSeek"
-          @scrub="scrubTime = $event"
-        />
-        <span class="seek__time seek__time--now">{{ formatPlaybackTime(displayedCurrentTime) }}</span>
-        <span class="seek__time seek__time--total">{{ formatPlaybackTime(duration) }}</span>
-      </div>
+      <SeekRow
+        class="player-seek"
+        times="below"
+        :lines="parsed"
+      />
 
       <div class="controls-row">
         <div class="transport">
@@ -1339,34 +1328,9 @@ watch([resolvedCurrentTrackId, isTimeSynced], () => {
   padding: 0.5rem var(--player-pad) calc(0.75rem + var(--player-safe-bottom));
 }
 
-/* The waveform with the times under its ends; beside it in the wide shell. */
-.seek {
-  display: grid;
-  grid-template:
-    'wave wave' auto
-    'now total' auto / 1fr 1fr;
-  row-gap: 0.375rem;
-}
-
-.seek__wave {
+/* A taller waveform than the bar's, with the times under its ends. */
+.player-seek {
   --wave-h: 2.5rem;
-
-  grid-area: wave;
-}
-
-.seek__time {
-  font-size: 0.75rem;
-  font-variant-numeric: tabular-nums;
-  color: var(--text-3);
-}
-
-.seek__time--now {
-  grid-area: now;
-}
-
-.seek__time--total {
-  grid-area: total;
-  text-align: right;
 }
 
 .controls-row {

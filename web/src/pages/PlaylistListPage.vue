@@ -492,8 +492,8 @@ async function playPlaylist(playlist: Playlist, event: MouseEvent): Promise<void
 </template>
 
 <style scoped>
-/* On a phone the create button is just its plus, so it stays beside the title. */
-@media (max-width: 479px) {
+/* On a narrow phone the create button is just its plus, so it stays beside the title. */
+@media (--narrow) {
   .playlists__create-text {
     display: none;
   }
@@ -557,7 +557,7 @@ async function playPlaylist(playlist: Playlist, event: MouseEvent): Promise<void
 }
 
 .playlist-card:has(.playlist-card__main:focus-visible) {
-  background: var(--surface-2);
+  background: var(--fill);
   outline: 2px solid var(--focus);
   outline-offset: -2px;
 }

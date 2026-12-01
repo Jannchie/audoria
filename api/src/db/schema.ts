@@ -1,4 +1,5 @@
 import type { InferSelectModel } from 'drizzle-orm'
+import { getTableColumns } from 'drizzle-orm'
 import { index, integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core'
 
 export const tracks = sqliteTable('tracks', {
@@ -119,7 +120,19 @@ export const playlistTracks = sqliteTable('playlist_tracks', {
   index('playlist_tracks_track_idx').on(table.trackId),
 ])
 
-export type Track = InferSelectModel<typeof tracks>
+/** A whole row of `tracks`, as it is written. */
+export type TrackRow = InferSelectModel<typeof tracks>
+/**
+ * A track as it is read and handed around: every column but the waveform,
+ * which only its own route serves and which would otherwise add some 700
+ * bytes to every track of every list.
+ */
+export type Track = Omit<TrackRow, 'waveform'>
+
+const { waveform: _waveform, ...trackColumns } = getTableColumns(tracks)
+/** What to select for a `Track`. */
+export { trackColumns }
+
 export type MusicImportCandidate = InferSelectModel<typeof musicImportCandidates>
 export type MusicImportJob = InferSelectModel<typeof musicImportJobs>
 export type MusicImportJobStatus = 'queued' | 'running' | 'succeeded' | 'failed'

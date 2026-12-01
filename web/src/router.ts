@@ -1,7 +1,7 @@
 import { nextTick } from 'vue'
 import { createRouter, createWebHistory } from 'vue-router'
 import { useAppScroll } from './composables/useAppScroll'
-import { authStatus, GUEST_RESTRICTED_PATHS } from './composables/useAuth'
+import { authStatus, whenAuthResolved } from './composables/useAuth'
 import LoginPage from './pages/LoginPage.vue'
 
 // A route says how the app shell should stand around its page; App.vue and
@@ -27,6 +27,12 @@ declare module 'vue-router' {
      * and the document gives up overscroll to the page's own gestures.
      */
     expandedPlayer?: boolean
+    /**
+     * The page changes the library (adding music, editing lyrics), which a
+     * guest cannot do: a guest is sent to the library instead, and the shell
+     * leaves the page out of its navigation.
+     */
+    requiresAccount?: boolean
   }
 }
 
@@ -67,16 +73,19 @@ const router = createRouter({
       path: '/upload',
       name: 'upload',
       component: () => import('./pages/UploadPage.vue'),
+      meta: { requiresAccount: true },
     },
     {
       path: '/import',
       name: 'import',
       component: () => import('./pages/ImportPage.vue'),
+      meta: { requiresAccount: true },
     },
     {
       path: '/parse',
       name: 'parse',
       component: () => import('./pages/ParsePage.vue'),
+      meta: { requiresAccount: true },
     },
     {
       path: '/player',
@@ -88,7 +97,7 @@ const router = createRouter({
       path: '/lyrics-editor/:id',
       name: 'lyrics-editor',
       component: () => import('./pages/LyricsEditorPage.vue'),
-      meta: { shell: 'bleed', bottomBar: 'never' },
+      meta: { shell: 'bleed', bottomBar: 'never', requiresAccount: true },
     },
     // The statistics page is hidden for now; StatsPage.vue is kept to bring it back.
     {
@@ -105,12 +114,18 @@ const router = createRouter({
 
 const { scroller } = useAppScroll()
 
-router.beforeEach((to, from) => {
+router.beforeEach(async (to, from) => {
   if (scroller.value && from.matched.length > 0) {
     scrollPositions.set(from.fullPath, scroller.value.scrollTop)
   }
-  if (authStatus.value === 'guest' && GUEST_RESTRICTED_PATHS.some(path => to.path.startsWith(path))) {
-    return '/library'
+  if (to.meta.requiresAccount) {
+    // Opened straight from a link, the page is asked for before the auth check
+    // (App.vue starts it) has come back. Only these pages wait for it: every
+    // other one keeps loading alongside the check.
+    await whenAuthResolved()
+    if (authStatus.value === 'guest') {
+      return '/library'
+    }
   }
   if (authStatus.value === 'authenticated' && to.name === 'login') {
     return '/library'

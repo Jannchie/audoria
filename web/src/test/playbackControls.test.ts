@@ -62,7 +62,7 @@ describe('playback controls', () => {
     // A selected track that left the library is not replaced by a stand-in.
     player.selectTrack('track-gone')
     expect(controls.currentTrack.value).toBeNull()
-    expect(controls.hasTrack.value).toBe(false)
+    expect(controls.resolvedCurrentTrackId.value).toBeNull()
   })
 
   it('falls back to the first library track, and to nothing while the library is empty', async () => {
@@ -184,6 +184,26 @@ describe('playback controls', () => {
     detach()
   })
 
+  it('keeps a seek inside the track and hands it to the audio output', async () => {
+    const { createPlaybackControls, player } = await loadControls({ currentTrackId: 'track-a' })
+    const controls = createPlaybackControls(() => library)
+
+    // No duration yet: there is nothing to seek in.
+    expect(controls.seekTo(10)).toBe(false)
+    expect(player.seekTarget.value).toBeNull()
+
+    player.updateProgress(30, 200)
+    expect(controls.seekTo(120)).toBe(true)
+    expect(player.seekTarget.value).toBe(120)
+    expect(player.currentTime.value).toBe(120)
+
+    // Short of the very end, so a seek never ends the track by itself.
+    controls.seekTo(500)
+    expect(player.seekTarget.value).toBe(199.75)
+    controls.seekTo(-5)
+    expect(player.seekTarget.value).toBe(0)
+  })
+
   it('maps every play mode to its icon', async () => {
     const { getPlayModeIcon } = await loadControls()
 
@@ -194,33 +214,9 @@ describe('playback controls', () => {
   })
 })
 
-describe('player seek', () => {
-  beforeEach(() => {
-    vi.stubGlobal('localStorage', new MemoryStorage())
-  })
-
-  it('shows the dragged position while scrubbing and the playback time otherwise', async () => {
-    vi.resetModules()
-    const { usePlayerState } = await import('../composables/usePlayerState')
-    const { usePlayerSeek } = await import('../composables/usePlayerSeek')
-    const player = usePlayerState()
-    const seek = usePlayerSeek(() => null)
-
-    player.updateProgress(30, 200)
-    expect(seek.displayedCurrentTime.value).toBe(30)
-
-    seek.scrubTime.value = 120
-    player.updateProgress(31, 200)
-    expect(seek.displayedCurrentTime.value).toBe(120)
-
-    seek.scrubTime.value = null
-    expect(seek.displayedCurrentTime.value).toBe(31)
-  })
-
-  it('finds the lyric sung at a position', async () => {
-    vi.resetModules()
-    const { linesFromDoc } = await import('../composables/useLyrics')
-    const { usePlayerSeek } = await import('../composables/usePlayerSeek')
+describe('the lyric under a seek position', () => {
+  it('finds the line sung at a position', async () => {
+    const { findLyricLineAtTime, linesFromDoc } = await import('../composables/useLyrics')
     const lines = linesFromDoc({
       version: 1,
       timing: 'line',
@@ -228,9 +224,9 @@ describe('player seek', () => {
       tracks: [],
     })
 
-    expect(usePlayerSeek(() => lines).lyricAt(12.5)).toBe('Second')
-    // Before the first line starts, the tooltip already shows it.
-    expect(usePlayerSeek(() => lines).lyricAt(1)).toBe('First')
-    expect(usePlayerSeek(() => null).lyricAt(12.5)).toBeNull()
+    expect(findLyricLineAtTime(lines, 12.5)?.text).toBe('Second')
+    // Before the first line starts, the seek tooltip already shows it.
+    expect(findLyricLineAtTime(lines, 1)?.text).toBe('First')
+    expect(findLyricLineAtTime(null, 12.5)).toBeNull()
   })
 })

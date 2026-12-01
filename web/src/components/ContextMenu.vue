@@ -317,7 +317,7 @@ useEventListener('resize', close)
       >
         <ul
           ref="rootRef"
-          class="ctx-menu"
+          class="ctx-menu popover"
           role="menu"
           tabindex="-1"
           :aria-activedescendant="hoverPath[0] !== undefined && subActiveIndex === null ? `ctx-menu-item-${hoverPath[0]}` : undefined"
@@ -372,7 +372,7 @@ useEventListener('resize', close)
         <ul
           v-if="hoveredRoot?.submenu"
           ref="submenuRef"
-          class="ctx-menu ctx-menu--submenu"
+          class="ctx-menu ctx-menu--submenu popover"
           role="menu"
           :style="{ left: `${submenuPosition.left}px`, top: `${submenuPosition.top}px` }"
         >
@@ -441,6 +441,8 @@ useEventListener('resize', close)
   pointer-events: none;
 }
 
+/* The box itself (fill, border, radius) and the roles its items read are
+   .popover's: the element carries both classes. */
 .ctx-menu {
   pointer-events: auto;
   position: fixed;
@@ -451,10 +453,6 @@ useEventListener('resize', close)
   max-width: 20rem;
   max-height: calc(100dvh - 1rem);
   overflow-y: auto;
-  border: 1px solid var(--line-2);
-  border-radius: 10px;
-  background: var(--pop);
-  box-shadow: var(--shadow-pop);
   font-size: 0.875rem;
   color: var(--text);
 }
@@ -476,14 +474,16 @@ useEventListener('resize', close)
   color: var(--text);
 }
 
+/* The item under the pointer (or the arrow keys) takes the popover's resting
+   fill: its first step above the layer, as a hovered .cover-card does. */
 .ctx-menu-item:hover,
 .ctx-menu-item--active {
-  background: var(--surface-4);
+  background: var(--fill);
 }
 
 /* The parent of an open submenu stays marked, but quieter than the item under the pointer. */
 .ctx-menu-item--parent {
-  background: color-mix(in srgb, var(--surface-4) 60%, transparent);
+  background: color-mix(in srgb, var(--fill) 60%, transparent);
 }
 
 .ctx-menu-item--disabled {

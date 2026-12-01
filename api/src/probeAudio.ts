@@ -1,10 +1,10 @@
 import type { ILyricsTag } from 'music-metadata'
 import type { Buffer } from 'node:buffer'
-import { spawn } from 'node:child_process'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { parseFile, selectCover } from 'music-metadata'
+import { runMediaTool } from './ffmpeg.js'
 
 export function formatDurationText(seconds: number): string {
   const total = Math.max(0, Math.floor(seconds))
@@ -18,33 +18,17 @@ export function formatDurationText(seconds: number): string {
 
 export async function probeDurationSecondsFromFile(filePath: string): Promise<number | null> {
   try {
-    const output = await new Promise<string>((resolve, reject) => {
-      const proc = spawn('ffprobe', [
-        '-v',
-        'error',
-        '-show_entries',
-        'format=duration',
-        '-of',
-        'default=noprint_wrappers=1:nokey=1',
-        filePath,
-      ])
-      let stdout = ''
-      let stderr = ''
-      proc.stdout.on('data', (chunk: Buffer) => {
-        stdout += chunk.toString()
-      })
-      proc.stderr.on('data', (chunk: Buffer) => {
-        stderr += chunk.toString()
-      })
-      proc.on('error', reject)
-      proc.on('close', (code) => {
-        if (code === 0) {
-          resolve(stdout)
-        }
-        else {
-          reject(new Error(stderr.trim() || `ffprobe exited with code ${code}`))
-        }
-      })
+    let output = ''
+    await runMediaTool('ffprobe', [
+      '-v',
+      'error',
+      '-show_entries',
+      'format=duration',
+      '-of',
+      'default=noprint_wrappers=1:nokey=1',
+      filePath,
+    ], (chunk) => {
+      output += chunk.toString()
     })
     const value = Number.parseFloat(output.trim())
     if (Number.isFinite(value) && value > 0) {
@@ -65,42 +49,27 @@ export async function probeDurationSecondsFromFile(filePath: string): Promise<nu
  */
 export async function remuxFlacToMp4(inputPath: string, outputPath: string): Promise<boolean> {
   try {
-    await new Promise<void>((resolve, reject) => {
-      const proc = spawn('ffmpeg', [
-        '-v',
-        'error',
-        '-y',
-        '-i',
-        inputPath,
-        '-map',
-        '0:a:0',
-        '-map_metadata',
-        '0',
-        '-c:a',
-        'copy',
-        '-f',
-        'mp4',
-        '-movflags',
-        '+faststart',
-        // ffmpeg before 6.1 (Debian bookworm ships 5.1) gates FLAC-in-MP4 behind this flag.
-        '-strict',
-        'experimental',
-        outputPath,
-      ])
-      let stderr = ''
-      proc.stderr.on('data', (chunk: Buffer) => {
-        stderr += chunk.toString()
-      })
-      proc.on('error', reject)
-      proc.on('close', (code) => {
-        if (code === 0) {
-          resolve()
-        }
-        else {
-          reject(new Error(stderr.trim() || `ffmpeg exited with code ${code}`))
-        }
-      })
-    })
+    await runMediaTool('ffmpeg', [
+      '-v',
+      'error',
+      '-y',
+      '-i',
+      inputPath,
+      '-map',
+      '0:a:0',
+      '-map_metadata',
+      '0',
+      '-c:a',
+      'copy',
+      '-f',
+      'mp4',
+      '-movflags',
+      '+faststart',
+      // ffmpeg before 6.1 (Debian bookworm ships 5.1) gates FLAC-in-MP4 behind this flag.
+      '-strict',
+      'experimental',
+      outputPath,
+    ])
     return true
   }
   catch (error) {

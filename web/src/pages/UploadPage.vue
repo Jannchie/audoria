@@ -204,7 +204,10 @@ function handleUpload(): void {
   background: var(--fill-hover);
 }
 
+/* Lit up, the zone is the very grey a groove is drawn in, so the groove of
+   what lies on it (the progress bar) steps up too. */
 .drop-zone.is-over {
+  --groove: var(--line-3);
   background: var(--fill-active);
   box-shadow: var(--focus-ring);
 }
@@ -276,10 +279,6 @@ function handleUpload(): void {
 
 .drop-zone__progress {
   width: min(100%, 16rem);
-}
-
-.drop-zone.is-over .drop-zone__progress {
-  background: var(--line-3);
 }
 
 /* ---- Status ---- */

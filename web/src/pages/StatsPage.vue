@@ -377,7 +377,7 @@ function rowLight(track: Music): Record<`--${string}`, string | undefined> | und
   margin: 0;
   padding: 0.5rem 0.75rem;
   border-radius: var(--radius-md);
-  background: var(--surface-2);
+  background: var(--fill);
   font-size: 0.8125rem;
   color: var(--text-2);
 }

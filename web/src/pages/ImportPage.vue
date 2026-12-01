@@ -8,8 +8,9 @@ import { useRoute } from 'vue-router'
 import AddPageHeader from '../components/AddPageHeader.vue'
 import JobStatus from '../components/JobStatus.vue'
 import { useAppConfigQuery } from '../composables/useAppConfig'
-import { useImportJobQuery, useImportMusic, useMusicQuery, useSearchMusicImport } from '../composables/useMusic'
+import { importJobStatus, useImportJobQuery, useImportMusic, useMusicQuery, useSearchMusicImport } from '../composables/useMusic'
 import { formatBytes, formatTrackSpecs } from '../utils/audio'
+import { skeletonLineWidths } from '../utils/skeleton'
 import { getSourceDisplay, isKnownSource } from '../utils/source'
 
 const importPageStateKey = 'audoria.import-page-state'
@@ -33,8 +34,6 @@ const fallbackSources: MusicDlSource[] = [
   'MiguMusicClient',
   'JamendoMusicClient',
 ]
-const skeletonTitleWidths = [70, 55, 80, 48, 66, 60]
-const skeletonMetaWidths = [38, 30, 44, 26, 40, 34]
 
 function loadPersistedImportPageState(): PersistedImportPageState | null {
   try {
@@ -274,28 +273,8 @@ function extractErrorMessage(error: unknown, fallback: string): string {
   return fallback
 }
 
-const importProgress = computed(() => {
-  const job = currentImportJob.value
-  if (!job || job.status !== 'running') {
-    return null
-  }
-
-  return {
-    progressBytes: typeof job.progressBytes === 'number' ? job.progressBytes : 0,
-    totalBytes: typeof job.totalBytes === 'number' ? job.totalBytes : null,
-    percent: typeof job.progressPercent === 'number' ? job.progressPercent : null,
-  }
-})
-
-// How much has arrived, beside the status text.
-const importProgressMeta = computed(() => {
-  const progress = importProgress.value
-  if (!progress) {
-    return
-  }
-  const received = formatBytes(progress.progressBytes)
-  return progress.totalBytes ? `${received} / ${formatBytes(progress.totalBytes)}` : received
-})
+// The tone, the bar and the byte count of the import under way.
+const jobStatus = computed(() => currentImportJob.value ? importJobStatus(currentImportJob.value) : null)
 
 const importJobMessage = computed(() => {
   const job = currentImportJob.value
@@ -306,11 +285,12 @@ const importJobMessage = computed(() => {
     return t('import.status.queued', { song: job.songName })
   }
   if (job.status === 'running') {
-    if (importProgress.value?.percent !== null && importProgress.value) {
-      return t('import.status.importingPercent', { song: job.songName, percent: importProgress.value.percent })
+    const progress = jobStatus.value?.progress
+    if (progress && progress.percent !== null) {
+      return t('import.status.importingPercent', { song: job.songName, percent: progress.percent })
     }
-    if (importProgress.value && importProgress.value.progressBytes > 0) {
-      return t('import.status.importingBytes', { song: job.songName, bytes: formatBytes(importProgress.value.progressBytes) })
+    if (progress && progress.progressBytes > 0) {
+      return t('import.status.importingBytes', { song: job.songName, bytes: formatBytes(progress.progressBytes) })
     }
     return t('import.status.importing', { song: job.songName })
   }
@@ -323,25 +303,21 @@ const importJobMessage = computed(() => {
   return job.errorMessage || t('import.status.failed', { song: job.songName })
 })
 
-const statusMessage = computed<{ text: string, type: JobStatusTone } | null>(() => {
+const statusMessage = computed<{ text: string, tone: JobStatusTone } | null>(() => {
   if (importFormError.value) {
-    return { text: importFormError.value, type: 'error' }
+    return { text: importFormError.value, tone: 'error' }
   }
   if (searchErrorMessage.value) {
-    return { text: searchErrorMessage.value, type: 'error' }
+    return { text: searchErrorMessage.value, tone: 'error' }
   }
   if (importErrorMessage.value) {
-    return { text: importErrorMessage.value, type: 'error' }
+    return { text: importErrorMessage.value, tone: 'error' }
   }
   if (pendingImports.value.size > 1) {
-    return { text: t('import.status.multiple', { count: pendingImports.value.size }), type: 'info' }
+    return { text: t('import.status.multiple', { count: pendingImports.value.size }), tone: 'info' }
   }
-  if (currentImportJob.value) {
-    const s = currentImportJob.value.status
-    return {
-      text: importJobMessage.value,
-      type: s === 'failed' ? 'error' : s === 'succeeded' ? 'success' : 'info',
-    }
+  if (jobStatus.value) {
+    return { text: importJobMessage.value, tone: jobStatus.value.tone }
   }
   return null
 })
@@ -602,10 +578,10 @@ const resultRows = computed(() => filteredSearchResults.value.map((result) => {
       >
         <JobStatus
           class="import-status"
-          :tone="statusMessage.type"
+          :tone="statusMessage.tone"
           :text="statusMessage.text"
-          :meta="importProgressMeta"
-          :progress="importProgress"
+          :meta="jobStatus?.meta"
+          :progress="jobStatus?.progress"
         />
       </div>
     </div>
@@ -642,11 +618,11 @@ const resultRows = computed(() => filteredSearchResults.value.map((result) => {
           <div class="list-row__main gap-2 grid">
             <div
               class="skeleton h-3"
-              :style="{ width: `${skeletonTitleWidths[i % skeletonTitleWidths.length]}%` }"
+              :style="{ width: skeletonLineWidths(i).title }"
             />
             <div
               class="skeleton h-2.5"
-              :style="{ width: `${skeletonMetaWidths[i % skeletonMetaWidths.length]}%` }"
+              :style="{ width: skeletonLineWidths(i).sub }"
             />
           </div>
         </li>
@@ -922,7 +898,7 @@ const resultRows = computed(() => filteredSearchResults.value.map((result) => {
   }
 }
 
-@media (min-width: 640px) {
+@media (--roomy) {
   .result-duration {
     display: block;
     min-width: 3rem;

@@ -1,15 +1,23 @@
 import type { Music } from '../api/types.gen'
 
-export type TrackSortKey
-  = | 'manual'
-    | 'addedDesc'
-    | 'nameAsc'
-    | 'nameDesc'
-    | 'artistAsc'
-    | 'durationDesc'
-    | 'durationAsc'
-    | 'playsDesc'
-    | 'lastPlayedDesc'
+/**
+ * Every order a track list can be put in, as its sort menu lists them. The
+ * library and a playlist offer the same ones, `manual` included: both keep an
+ * order made by hand. Each page brings its own labels.
+ */
+export const TRACK_SORT_KEYS = [
+  'manual',
+  'addedDesc',
+  'nameAsc',
+  'nameDesc',
+  'artistAsc',
+  'durationDesc',
+  'durationAsc',
+  'playsDesc',
+  'lastPlayedDesc',
+] as const
+
+export type TrackSortKey = (typeof TRACK_SORT_KEYS)[number]
 
 export function sortTracks(tracks: Music[], key: TrackSortKey): Music[] {
   if (key === 'manual') {

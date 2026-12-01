@@ -366,7 +366,7 @@ const vocalsStore: VocalsStore = {
 }
 
 /* A phone has room for the song and the draft's state, not the rest. */
-@media (max-width: 639px) {
+@media (--compact) {
   .editor-crumb,
   .editor-artist {
     display: none;

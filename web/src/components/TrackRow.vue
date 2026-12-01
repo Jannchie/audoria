@@ -20,10 +20,10 @@ import TrackPlayMeta from './TrackPlayMeta.vue'
 //
 // The row is the root element, so `draggable` and the native listeners a page
 // puts on it (click, contextmenu, the drag events) land on the row itself.
+// While the tracks load, the list holds <TrackRowSkeleton>s instead.
 
 const props = defineProps<{
-  /** Leave it out for the placeholder of a row that is still loading. */
-  track?: Music
+  track: Music
   /** Position in the list, from 1. */
   index: number
   /** The track the player holds. */
@@ -50,20 +50,16 @@ const emit = defineEmits<{
   more: [anchor: HTMLElement]
 }>()
 
-// The placeholder's lines differ in length from row to row, like real titles.
-const skeletonTitleWidths = [72, 56, 80, 48, 68, 60, 76, 52]
-const skeletonMetaWidths = [38, 30, 44, 26, 40, 34, 48, 32]
-
 const { t } = useI18n()
 
-const title = computed(() => props.track?.title || props.track?.filename || '')
+const title = computed(() => props.track.title || props.track.filename || '')
 
 const coverUrl = computed(() => {
-  const url = props.track?.coverThumbUrl ?? props.track?.coverUrl
+  const url = props.track.coverThumbUrl ?? props.track.coverUrl
   return url ? resolveApiUrl(url) : ''
 })
 
-const source = computed(() => props.showSource && props.track?.source ? getSourceDisplay(props.track.source) : null)
+const source = computed(() => props.showSource && props.track.source ? getSourceDisplay(props.track.source) : null)
 
 // Two names fit the column; the rest become a count.
 const playlistSummary = computed(() => {
@@ -79,25 +75,6 @@ function openMore(event: MouseEvent): void {
 
 <template>
   <div
-    v-if="!track"
-    class="track-row track-row--skeleton list-row"
-  >
-    <span class="track-row__index list-row__index" />
-    <div class="track-row__skel-cover skeleton" />
-    <div class="list-row__main">
-      <div
-        class="track-row__skel-line skeleton"
-        :style="{ width: `${skeletonTitleWidths[index % skeletonTitleWidths.length]}%` }"
-      />
-      <div
-        class="track-row__skel-line track-row__skel-line--sub skeleton"
-        :style="{ width: `${skeletonMetaWidths[index % skeletonMetaWidths.length]}%` }"
-      />
-    </div>
-  </div>
-
-  <div
-    v-else
     class="track-row list-row"
     :class="{
       'is-current': current,
@@ -202,8 +179,9 @@ function openMore(event: MouseEvent): void {
 </template>
 
 <style scoped>
-/* Builds on the shared .list-row. The `tracks` container, the width of the
-   index column (--index-ch) and .track-list--numbered come from <TrackList>. */
+/* Builds on the shared .list-row. The `tracks` container, the position column
+   (--track-index, --track-index-basis) and .track-list--numbered come from
+   <TrackList>. */
 
 /* The row is a button, and a shift-click that extends the selection must not
    select text. */
@@ -256,14 +234,9 @@ function openMore(event: MouseEvent): void {
   bottom: -1.5px;
 }
 
-/* Wide enough for the longest number of this list. */
 .track-row__index {
-  display: none;
-  flex-basis: max(1.5rem, calc(var(--index-ch, 2) * 1ch + 0.25rem));
-}
-
-.track-list--numbered .track-row__index {
-  display: flex;
+  display: var(--track-index, none);
+  flex-basis: var(--track-index-basis);
 }
 
 .track-row.is-selected .track-row__index {
@@ -338,10 +311,6 @@ function openMore(event: MouseEvent): void {
 }
 
 @container tracks (min-width: 560px) {
-  .track-row__index {
-    display: flex;
-  }
-
   .track-row__cover-mark {
     display: none;
   }
@@ -393,25 +362,5 @@ function openMore(event: MouseEvent): void {
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-}
-
-/* ---- Loading ---- */
-.track-row--skeleton {
-  cursor: default;
-  pointer-events: none;
-}
-
-.track-row__skel-cover {
-  flex: 0 0 2.5rem;
-  height: 2.5rem;
-}
-
-.track-row__skel-line {
-  height: 0.625rem;
-  border-radius: 3px;
-}
-
-.track-row__skel-line--sub {
-  margin-top: 0.5rem;
 }
 </style>

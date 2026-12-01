@@ -6,7 +6,7 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AddPageHeader from '../components/AddPageHeader.vue'
 import JobStatus from '../components/JobStatus.vue'
-import { useImportJobQuery, useImportMusic, useMusicQuery, useParseMusicUrl } from '../composables/useMusic'
+import { importJobStatus, useImportJobQuery, useImportMusic, useMusicQuery, useParseMusicUrl } from '../composables/useMusic'
 import { formatBytes, formatTrackSpecs } from '../utils/audio'
 
 interface PersistedState {
@@ -100,26 +100,8 @@ const detectedSource = computed<'Bilibili' | 'Youtube' | null>(() => {
 
 const canParse = computed(() => Boolean(url.value.trim()) && !isParsing.value)
 
-const importProgress = computed(() => {
-  const job = currentJob.value
-  if (!job || job.status !== 'running') {
-    return null
-  }
-  return {
-    progressBytes: job.progressBytes ?? 0,
-    totalBytes: job.totalBytes,
-    percent: job.progressPercent,
-  }
-})
-
-// How much has arrived, beside the status text, once the total is known.
-const importProgressMeta = computed(() => {
-  const progress = importProgress.value
-  if (!progress?.totalBytes) {
-    return
-  }
-  return `${formatBytes(progress.progressBytes)} / ${formatBytes(progress.totalBytes)}`
-})
+// The tone, the bar and the byte count of the import under way.
+const jobStatus = computed(() => currentJob.value ? importJobStatus(currentJob.value) : null)
 
 const importStatusText = computed(() => {
   const job = currentJob.value
@@ -130,11 +112,12 @@ const importStatusText = computed(() => {
     return t('parse.status.queued', { song: job.songName })
   }
   if (job.status === 'running') {
-    if (importProgress.value?.percent != null) {
-      return t('parse.status.downloadingPercent', { percent: importProgress.value.percent })
+    const progress = jobStatus.value?.progress
+    if (progress && progress.percent !== null) {
+      return t('parse.status.downloadingPercent', { percent: progress.percent })
     }
-    if (importProgress.value && importProgress.value.progressBytes > 0) {
-      return t('parse.status.downloadingBytes', { bytes: formatBytes(importProgress.value.progressBytes) })
+    if (progress && progress.progressBytes > 0) {
+      return t('parse.status.downloadingBytes', { bytes: formatBytes(progress.progressBytes) })
     }
     return t('parse.status.downloading')
   }
@@ -147,21 +130,17 @@ const importStatusText = computed(() => {
   return job.errorMessage || t('parse.status.failed')
 })
 
-const statusMessage = computed<{ text: string, type: JobStatusTone } | null>(() => {
+const statusMessage = computed<{ text: string, tone: JobStatusTone } | null>(() => {
   if (parseError.value) {
-    return { text: parseError.value, type: 'error' }
+    return { text: parseError.value, tone: 'error' }
   }
   if (importError.value) {
-    return { text: importError.value, type: 'error' }
+    return { text: importError.value, tone: 'error' }
   }
-  if (!currentJob.value) {
+  if (!jobStatus.value) {
     return null
   }
-  const s = currentJob.value.status
-  return {
-    text: importStatusText.value,
-    type: s === 'failed' ? 'error' : s === 'succeeded' ? 'success' : 'info',
-  }
+  return { text: importStatusText.value, tone: jobStatus.value.tone }
 })
 
 function handleParse(): void {
@@ -280,10 +259,10 @@ watch(
       <JobStatus
         v-if="statusMessage"
         class="parse-status"
-        :tone="statusMessage.type"
+        :tone="statusMessage.tone"
         :text="statusMessage.text"
-        :meta="importProgressMeta"
-        :progress="importProgress"
+        :meta="jobStatus?.meta"
+        :progress="jobStatus?.progress"
       />
 
       <!-- Parsed result -->
@@ -507,7 +486,7 @@ watch(
   gap: 0.5rem;
 }
 
-@media (min-width: 640px) {
+@media (--roomy) {
   .preview {
     grid-template-columns: 5rem minmax(0, 1fr) auto;
     gap: 1rem;

@@ -7,11 +7,11 @@ import path from 'node:path'
 // The api package has no vitest dependency; it runs on the built-in runner.
 // eslint-disable-next-line test/no-import-node-test
 import { before, describe, it } from 'node:test'
-import { getTrackById } from '../src/db/index.js'
+import { getTrackById, getTrackWaveform, listTracks } from '../src/db/index.js'
 import { initSqlite } from '../src/db/sqlite.js'
 import { api, config } from '../src/routes.js'
 import { measureStoredTrackWaveform, storeTrackFile } from '../src/storage.js'
-import { decodeWaveform, encodeWaveform, LoudnessMeter, measureWaveform, normalizeLevels, WAVEFORM_BUCKETS } from '../src/waveform.js'
+import { decodeWaveform, encodeWaveform, LoudnessMeter, measureWaveform, normalizeLevels, WAVEFORM_BUCKETS, WAVEFORM_VERSION } from '../src/waveform.js'
 
 const CHANNELS = 2
 
@@ -73,6 +73,48 @@ function toWav(samples: Float32Array, sampleRate: number): Buffer {
   return Buffer.concat([header, pcm])
 }
 
+/**
+ * What the meter has to give, bit for bit, read the slow way: one sample at a
+ * time, each scaled and squared into the energy of its window.
+ */
+function sampleBySample(pcm: Buffer, count: number): Float32Array {
+  const windowSamples = 64 * CHANNELS
+  const samples = Math.floor(pcm.length / 2)
+  const sums = new Float64Array(Math.ceil(samples / windowSamples))
+  for (let index = 0; index < samples; index++) {
+    const value = pcm.readInt16LE(index * 2) / 32_768
+    sums[Math.floor(index / windowSamples)] += value * value
+  }
+  const out = new Float32Array(count)
+  const windows = sums.length
+  const lastWindowSamples = samples - (windows - 1) * windowSamples
+  for (let bucket = 0; bucket < count; bucket++) {
+    const start = Math.min(windows - 1, Math.floor(bucket * windows / count))
+    const end = Math.max(start + 1, Math.min(windows, Math.floor((bucket + 1) * windows / count)))
+    let sum = 0
+    let covered = 0
+    for (let i = start; i < end; i++) {
+      sum += sums[i]
+      covered += i === windows - 1 ? lastWindowSamples : windowSamples
+    }
+    out[bucket] = Math.sqrt(sum / covered)
+  }
+  return normalizeLevels(out)
+}
+
+/** Samples over the whole 16-bit range in a fixed shuffle, both signs and the extremes among them. */
+function noisePcm(samples: number): Buffer {
+  const pcm = Buffer.alloc(samples * 2)
+  let state = 1
+  for (let index = 0; index < samples; index++) {
+    state = (Math.imul(state, 1_664_525) + 1_013_904_223) >>> 0
+    pcm.writeUInt16LE(state >>> 16, index * 2)
+  }
+  pcm.writeInt16LE(-32_768, 0)
+  pcm.writeInt16LE(32_767, 2)
+  return pcm
+}
+
 describe('LoudnessMeter', () => {
   it('measures the RMS of each slice over all channels, relative to the loud passages', () => {
     // 64 frames per window, so every bucket here covers whole windows.
@@ -103,6 +145,26 @@ describe('LoudnessMeter', () => {
 
     assert.equal(pieces.sampleCount, whole.sampleCount)
     assert.deepEqual([...pieces.levels()], [...whole.levels()])
+  })
+
+  it('reads samples exactly as one at a time would, wherever the chunks fall in memory', () => {
+    const pcm = noisePcm(64 * CHANNELS * 300 + 17)
+    // One byte into its buffer, where samples cannot be read in place.
+    const shifted = Buffer.concat([Buffer.alloc(1), pcm]).subarray(1)
+    const expected = [...sampleBySample(pcm, 64)]
+
+    for (const source of [pcm, shifted]) {
+      for (const sizes of [[source.length], [4096], [1, 2, 3, 0, 4095, 127]]) {
+        const meter = new LoudnessMeter()
+        for (let offset = 0, turn = 0; offset < source.length; turn++) {
+          const size = sizes[turn % sizes.length]
+          meter.push(source.subarray(offset, offset + size))
+          offset += size
+        }
+        assert.equal(meter.sampleCount, pcm.length / 2)
+        assert.deepEqual([...meter.levels(64)], expected)
+      }
+    }
   })
 
   it('scales a quiet recording up to full height', () => {
@@ -200,14 +262,34 @@ describe('track waveform', () => {
   it('is measured when a track is stored, and served to be cached for good', needsFfmpeg, async () => {
     const track = await storeTrackFile({ filePath: quietThenLoudWav(), filename: 'tone.wav', contentType: 'audio/wav' })
     assertQuietThenLoud(decodeWaveform(track.waveform))
-    const saved = await getTrackById(track.id)
-    assert.equal(saved?.waveform, track.waveform)
+    assert.equal(await getTrackWaveform(track.id), track.waveform)
 
-    const response = await api.request(`/music/${track.id}/waveform`)
+    const response = await api.request(`/music/${track.id}/waveform?v=${WAVEFORM_VERSION}`)
     assert.equal(response.status, 200)
     assert.equal(response.headers.get('content-type'), 'application/octet-stream')
     assert.match(response.headers.get('cache-control') ?? '', /immutable/)
     assert.deepEqual(new Uint8Array(await response.arrayBuffer()), decodeWaveform(track.waveform))
+  })
+
+  it('is not to be kept by a cache when asked for under another version, or none', needsFfmpeg, async () => {
+    const track = await storeTrackFile({ filePath: quietThenLoudWav(), filename: 'tone.wav', contentType: 'audio/wav' })
+
+    for (const query of ['', `?v=${WAVEFORM_VERSION + 1}`, `?v=${WAVEFORM_VERSION - 1}`]) {
+      const response = await api.request(`/music/${track.id}/waveform${query}`)
+      assert.equal(response.status, 200)
+      assert.equal(response.headers.get('cache-control'), 'no-cache')
+      assert.deepEqual(new Uint8Array(await response.arrayBuffer()), decodeWaveform(track.waveform))
+    }
+  })
+
+  it('stays out of the tracks that are read for lists and lookups', needsFfmpeg, async () => {
+    const track = await storeTrackFile({ filePath: quietThenLoudWav(), filename: 'tone.wav', contentType: 'audio/wav' })
+    const { waveform, ...columns } = track
+    assert.ok(waveform)
+
+    assert.deepEqual(await getTrackById(track.id), columns)
+    const listed = await listTracks()
+    assert.deepEqual(listed.find(row => row.id === track.id), columns)
   })
 
   it('can be measured again from the stored file', needsFfmpeg, async () => {
@@ -220,8 +302,11 @@ describe('track waveform', () => {
     const track = await storeTrackFile({ filePath: tempFile('noise.bin', 'not audio'), filename: 'noise.bin', contentType: null })
     assert.equal(track.waveform, null)
 
+    assert.equal(await getTrackWaveform(track.id), null)
+    assert.equal(await getTrackWaveform('missing'), undefined)
+
     for (const id of [track.id, 'missing']) {
-      const response = await api.request(`/music/${id}/waveform`)
+      const response = await api.request(`/music/${id}/waveform?v=${WAVEFORM_VERSION}`)
       assert.equal(response.status, 404)
       assert.equal(response.headers.get('cache-control'), 'no-store')
     }

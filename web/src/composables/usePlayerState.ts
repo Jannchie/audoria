@@ -308,11 +308,6 @@ export function usePlayerState() {
     persistState()
   }
 
-  const seekTo = (time: number) => {
-    currentTime.value = normalizeTime(time)
-    persistState()
-  }
-
   const requestSeek = (time: number) => {
     const normalized = normalizeTime(time)
     currentTime.value = normalized
@@ -557,7 +552,6 @@ export function usePlayerState() {
     removeFromQueueAt,
     requestSeek,
     seekTarget,
-    seekTo,
     selectTrack,
     setPlayMode,
     setPlaying,

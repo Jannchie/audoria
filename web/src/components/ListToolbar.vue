@@ -1,12 +1,12 @@
 <script setup lang="ts" generic="K extends string">
-import { computed, ref } from 'vue'
+import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useContextMenu } from '../composables/useContextMenu'
+import SortMenuButton from './SortMenuButton.vue'
 
 // The toolbar of a list page: a search field with its shortcut hint and clear
 // button, and the sort menu button at the far end.
 
-const props = defineProps<{
+defineProps<{
   /** Also names the search field for screen readers. */
   placeholder: string
   /** Names the sort button: its text is only the order in use. */
@@ -18,30 +18,12 @@ const search = defineModel<string>({ required: true })
 const sort = defineModel<K>('sort', { required: true })
 
 const { t } = useI18n()
-const { openFromAnchor } = useContextMenu()
 const searchInput = ref<HTMLInputElement | null>(null)
-
-const sortText = computed(() => props.sortOptions.find(option => option.value === sort.value)?.label ?? '')
 
 // Clearing is a step in typing something else, so the field keeps the focus.
 function clearSearch(): void {
   search.value = ''
   searchInput.value?.focus()
-}
-
-function openSortMenu(event: MouseEvent): void {
-  const anchor = event.currentTarget as HTMLElement | null
-  if (!anchor) {
-    return
-  }
-  openFromAnchor(anchor, props.sortOptions.map(option => ({
-    id: `sort:${option.value}`,
-    label: option.label,
-    icon: sort.value === option.value ? 'i-jannchie-check' : 'i-jannchie-dot',
-    onSelect: () => {
-      sort.value = option.value
-    },
-  })))
 }
 </script>
 
@@ -65,7 +47,7 @@ function openSortMenu(event: MouseEvent): void {
       <button
         v-if="search"
         type="button"
-        class="list-search__clear"
+        class="icon-btn icon-btn--sm list-search__clear"
         :aria-label="t('common.actions.clear')"
         @click="clearSearch"
       >
@@ -80,24 +62,17 @@ function openSortMenu(event: MouseEvent): void {
         aria-hidden="true"
       >/</kbd>
     </label>
-    <button
-      type="button"
-      class="btn btn--ghost list-sort"
-      :aria-label="sortLabel"
-      :title="sortLabel"
-      @click.stop="openSortMenu"
-    >
-      <span
-        class="i-jannchie-arrows-up-down"
-        aria-hidden="true"
-      />
-      <span class="list-sort__text">{{ sortText }}</span>
-    </button>
+    <SortMenuButton
+      v-model="sort"
+      class="list-sort"
+      :label="sortLabel"
+      :options="sortOptions"
+    />
   </div>
 </template>
 
 <style scoped>
-/* Builds on the shared .page-toolbar, .search-field and .btn. */
+/* Builds on the shared .page-toolbar, .search-field and .icon-btn. */
 
 /* ---- Search on the left, sort at the far end ---- */
 .list-toolbar {
@@ -128,27 +103,17 @@ function openSortMenu(event: MouseEvent): void {
   }
 }
 
+/* The shared icon button, at a size that fits inside the field. */
 .list-search__clear {
-  display: grid;
-  flex-shrink: 0;
-  place-items: center;
   width: 1.375rem;
   height: 1.375rem;
-  padding: 0;
-  border: none;
-  border-radius: var(--radius-sm);
-  background: transparent;
   font-size: 0.875rem;
-  color: var(--text-3);
-  cursor: pointer;
-  transition:
-    background-color var(--duration-fast) var(--ease),
-    color var(--duration-fast) var(--ease);
 }
 
+/* Under the pointer the field has itself taken the hover fill, so the button
+   goes one step further. */
 .list-search__clear:hover {
   background: var(--fill-active);
-  color: var(--text);
 }
 
 @media (pointer: coarse) {
@@ -164,10 +129,10 @@ function openSortMenu(event: MouseEvent): void {
   margin-left: auto;
 }
 
-/* On a phone the sort is just its icon. */
-@media (max-width: 479px) {
-  .list-sort__text {
-    display: none;
+/* On a narrow phone the sort is just its icon. */
+@media (--narrow) {
+  .list-sort {
+    --sort-menu-text: none;
   }
 }
 </style>

@@ -1,13 +1,18 @@
 /**
- * The widths (CSS px) at which the shell changes shape. Everything that asks
+ * The widths (CSS px) at which the layout changes shape. Everything that asks
  * "how wide is the window" goes through the names in `MEDIA`, so the numbers
  * are written once:
  * - JS: `useMediaQuery(MEDIA.wide)`
  * - CSS, in .css files and SFC style blocks alike: `@media (--wide) { ... }`
+ * - Utility classes: `phone:sr-only` (uno.config.ts turns each name into a variant)
  * - index.html: `media="(--phone)"`
  * The `(--name)` form is expanded at build time by vite.config.ts.
  */
 const BREAKPOINTS = {
+  /** A button has room for its text beside its icon. */
+  narrow: 480,
+  /** A page's content has room for a second column. */
+  compact: 640,
   /** The sidebar appears, as an icon rail, and the player bar becomes one row. */
   wide: 768,
   /** The sidebar shows its labels. */
@@ -28,6 +33,7 @@ function below(px: number): string {
 }
 
 export const MEDIA = {
+  // ---- The shell ----
   /** A phone: no sidebar, tabs under a compact player bar. */
   phone: below(BREAKPOINTS.wide),
   /** The wide shell: sidebar beside the page, player bar across the window. */
@@ -36,6 +42,16 @@ export const MEDIA = {
   rail: `${from(BREAKPOINTS.wide)} and ${below(BREAKPOINTS.full)}`,
   /** The wide shell with the full sidebar. */
   full: from(BREAKPOINTS.full),
+
+  // ---- A page's own content ----
+  // These fall inside the phone shell: a large phone or a small window still
+  // has room a narrow phone does not.
+  /** Too narrow for a labelled button beside a title or a field: it is just its icon. */
+  narrow: below(BREAKPOINTS.narrow),
+  /** One column: details that a wider page shows beside the main thing are dropped or stacked. */
+  compact: below(BREAKPOINTS.compact),
+  /** Room for a second column; the complement of `compact`. */
+  roomy: from(BREAKPOINTS.compact),
 } as const
 
 export type MediaName = keyof typeof MEDIA

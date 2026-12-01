@@ -512,7 +512,7 @@ function applySourcePreset(value: string): void {
   grid-template-columns: minmax(0, 1fr);
 }
 
-@media (min-width: 640px) {
+@media (--roomy) {
   .metadata-body {
     grid-template-columns: 180px minmax(0, 1fr);
   }
@@ -525,7 +525,7 @@ function applySourcePreset(value: string): void {
   align-items: center;
 }
 
-@media (min-width: 640px) {
+@media (--roomy) {
   .metadata-cover-section {
     align-items: stretch;
   }
@@ -606,16 +606,5 @@ function applySourcePreset(value: string): void {
   justify-content: flex-end;
   gap: 0.5rem;
   margin-left: auto;
-}
-
-.sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  border: 0;
 }
 </style>

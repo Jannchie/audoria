@@ -5,11 +5,14 @@ import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import PlaylistCover from '../components/PlaylistCover.vue'
 import SelectionBar from '../components/SelectionBar.vue'
+import SortMenuButton from '../components/SortMenuButton.vue'
 import TrackList from '../components/TrackList.vue'
 import TrackRow from '../components/TrackRow.vue'
+import TrackRowSkeleton from '../components/TrackRowSkeleton.vue'
 import { useAuth } from '../composables/useAuth'
 import { useConfirm } from '../composables/useConfirm'
 import { useContextMenu } from '../composables/useContextMenu'
+import { useDragReorder } from '../composables/useDragReorder'
 import { useListSelection } from '../composables/useListSelection'
 import { usePlayerState } from '../composables/usePlayerState'
 import {
@@ -20,7 +23,7 @@ import {
 } from '../composables/usePlaylists'
 import { useToast } from '../composables/useToast'
 import { useTrackContextMenu } from '../composables/useTrackContextMenu'
-import { sortTracks } from '../composables/useTrackSort'
+import { sortTracks, TRACK_SORT_KEYS } from '../composables/useTrackSort'
 import { formatTotalDuration } from '../utils/audio'
 
 const { t } = useI18n()
@@ -55,29 +58,20 @@ const description = ref('')
 const formError = ref('')
 const isEditing = ref(false)
 const nameInput = ref<HTMLInputElement | null>(null)
-const dragTrackId = ref<string | null>(null)
-const dragOverTrackId = ref<string | null>(null)
-const pendingOrder = ref<string[] | null>(null)
 const sortKey = ref<TrackSortKey>('manual')
-const playlistSortKeys: TrackSortKey[] = ['manual', 'addedDesc', 'nameAsc', 'nameDesc', 'artistAsc', 'durationDesc', 'durationAsc', 'playsDesc', 'lastPlayedDesc']
+const sortOptions = computed(() => TRACK_SORT_KEYS.map(key => ({ value: key, label: t(`playlist.trackSort.${key}`) })))
 
 const playlist = computed(() => playlistQuery.data.value ?? null)
-const baseTracks = computed(() => {
-  const base = playlist.value?.tracks ?? []
-  const override = pendingOrder.value
-  if (!override) {
-    return base
-  }
-  const map = new Map(base.map(track => [track.id, track]))
-  const ordered = override.map(id => map.get(id)).filter(Boolean) as typeof base
-  const remaining = base.filter(track => !override.includes(track.id))
-  return [...ordered, ...remaining]
-})
-
-const tracks = computed(() => sortTracks(baseTracks.value, sortKey.value))
 const isManualOrder = computed(() => sortKey.value === 'manual')
 // Reordering is a write, so guests only get the manual order to read.
 const canReorder = computed(() => isManualOrder.value && !isGuest.value)
+
+const { draggingId, dropPosition, withPendingOrder, onDragStart, onDragOver, onDrop, onDragEnd } = useDragReorder(
+  () => (playlist.value?.tracks ?? []).map(track => track.id),
+  reorderTracks,
+  { enabled: canReorder },
+)
+const tracks = computed(() => sortTracks(withPendingOrder(playlist.value?.tracks ?? []), sortKey.value))
 
 const selection = useListSelection(() => tracks.value.map(track => track.id))
 
@@ -326,93 +320,6 @@ function openSelectionMenu(anchor: HTMLElement): void {
     playlistContext: playlistId.value ? { playlistId: playlistId.value } : undefined,
   }))
 }
-
-function openSortMenu(event: MouseEvent): void {
-  event.stopPropagation()
-  const anchor = event.currentTarget as HTMLElement | null
-  if (!anchor) {
-    return
-  }
-  openFromAnchor(anchor, playlistSortKeys.map(key => ({
-    id: `sort:${key}`,
-    label: t(`playlist.trackSort.${key}`),
-    icon: sortKey.value === key ? 'i-jannchie-check' : 'i-jannchie-dot',
-    onSelect: () => {
-      sortKey.value = key
-    },
-  })))
-}
-
-function handleDragStart(trackId: string, event: DragEvent): void {
-  if (!canReorder.value) {
-    event.preventDefault()
-    return
-  }
-  if (!event.dataTransfer) {
-    return
-  }
-  dragTrackId.value = trackId
-  event.dataTransfer.effectAllowed = 'move'
-  event.dataTransfer.setData('text/plain', trackId)
-}
-
-function handleDragOver(targetTrackId: string, event: DragEvent): void {
-  if (!dragTrackId.value || dragTrackId.value === targetTrackId) {
-    return
-  }
-  event.preventDefault()
-  if (event.dataTransfer) {
-    event.dataTransfer.dropEffect = 'move'
-  }
-  dragOverTrackId.value = targetTrackId
-}
-
-async function handleDrop(targetTrackId: string, event: DragEvent): Promise<void> {
-  event.preventDefault()
-  const sourceId = dragTrackId.value
-  dragTrackId.value = null
-  dragOverTrackId.value = null
-  if (!sourceId || sourceId === targetTrackId) {
-    return
-  }
-  const ids = tracks.value.map(track => track.id)
-  const fromIndex = ids.indexOf(sourceId)
-  const toIndex = ids.indexOf(targetTrackId)
-  if (fromIndex === -1 || toIndex === -1) {
-    return
-  }
-  const nextOrder = [...ids]
-  const [moved] = nextOrder.splice(fromIndex, 1)
-  nextOrder.splice(toIndex, 0, moved)
-  pendingOrder.value = nextOrder
-  try {
-    await reorderTracks(nextOrder)
-  }
-  finally {
-    pendingOrder.value = null
-  }
-}
-
-function handleDragEnd(): void {
-  dragTrackId.value = null
-  dragOverTrackId.value = null
-}
-
-// Which edge of the hovered row the dragged one will land on: dropping moves
-// it past the target when dragging down, in front of it when dragging up.
-const dropEdge = computed<'before' | 'after' | null>(() => {
-  const sourceId = dragTrackId.value
-  const targetId = dragOverTrackId.value
-  if (!sourceId || !targetId || sourceId === targetId) {
-    return null
-  }
-  const ids = tracks.value.map(track => track.id)
-  return ids.indexOf(sourceId) < ids.indexOf(targetId) ? 'after' : 'before'
-})
-
-function dropPosition(trackId: string): 'before' | 'after' | null {
-  return dragOverTrackId.value === trackId ? dropEdge.value : null
-}
 </script>
 
 <template>
@@ -574,20 +481,13 @@ function dropPosition(trackId: string): 'before' | 'after' | null {
                 />
                 {{ t('playlist.shuffle') }}
               </button>
-              <button
+              <SortMenuButton
                 v-if="tracks.length > 0"
-                type="button"
-                class="btn btn--ghost"
-                :aria-label="t('library.sort.label')"
-                :title="t('library.sort.label')"
-                @click="openSortMenu($event)"
-              >
-                <span
-                  class="i-jannchie-arrows-up-down"
-                  aria-hidden="true"
-                />
-                <span class="detail-head__sort-text">{{ t(`playlist.trackSort.${sortKey}`) }}</span>
-              </button>
+                v-model="sortKey"
+                class="detail-head__sort"
+                :label="t('library.sort.label')"
+                :options="sortOptions"
+              />
               <button
                 v-if="!isGuest"
                 type="button"
@@ -651,17 +551,17 @@ function dropPosition(trackId: string): 'before' | 'after' | null {
             :current="isTrackActive(track.id)"
             :playing="isTrackActive(track.id) && isPlaying"
             :selected="selection.isSelected(track.id)"
-            :dragging="dragTrackId === track.id"
+            :dragging="draggingId === track.id"
             :drop-position="dropPosition(track.id)"
             :draggable="canReorder"
             @click="playTrack(track.id, $event)"
             @activate="playTrack(track.id)"
             @contextmenu="handleTrackContextMenu(track.id, $event)"
             @more="openTrackMoreMenu(track.id, $event)"
-            @dragstart="handleDragStart(track.id, $event)"
-            @dragover="handleDragOver(track.id, $event)"
-            @drop="handleDrop(track.id, $event)"
-            @dragend="handleDragEnd"
+            @dragstart="onDragStart(track.id, $event)"
+            @dragover="onDragOver(track.id, $event)"
+            @drop="onDrop(track.id, $event)"
+            @dragend="onDragEnd"
           />
         </TrackList>
       </div>
@@ -687,7 +587,7 @@ function dropPosition(trackId: string): 'before' | 'after' | null {
       </div>
       <div class="page-body">
         <TrackList numbered>
-          <TrackRow
+          <TrackRowSkeleton
             v-for="i in 6"
             :key="i"
             :index="i"
@@ -724,7 +624,7 @@ function dropPosition(trackId: string): 'before' | 'after' | null {
   overflow: hidden;
   aspect-ratio: 1;
   border-radius: var(--radius-md);
-  background: var(--surface-2);
+  background: var(--placeholder);
 }
 
 .detail-head__text {
@@ -771,8 +671,9 @@ function dropPosition(trackId: string): 'before' | 'after' | null {
   min-width: 0;
 }
 
-.detail-head__sort-text {
-  display: none;
+/* The sort is just its icon until the full sidebar leaves the head room. */
+.detail-head__sort {
+  --sort-menu-text: none;
 }
 
 /* Edit mode: the name and description fields take the text column. */
@@ -832,8 +733,8 @@ function dropPosition(trackId: string): 'before' | 'after' | null {
 }
 
 @media (--full) {
-  .detail-head__sort-text {
-    display: inline;
+  .detail-head__sort {
+    --sort-menu-text: inline;
   }
 }
 </style>

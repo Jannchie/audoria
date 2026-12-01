@@ -1,41 +1,12 @@
-import type { ApiReferenceConfiguration } from '@scalar/hono-api-reference'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { serve } from '@hono/node-server'
 import { OpenAPIHono } from '@hono/zod-openapi'
-import { Scalar } from '@scalar/hono-api-reference'
 import { initRuntimeDb } from './db/runtime.js'
 import { api, config } from './routes.js'
 
 initRuntimeDb()
-
-// ── OpenAPI document and reference page ──
-// Registered before the mount below: app.route() copies the routes `api` has
-// at that moment, so anything added to `api` afterwards is never served.
-api.doc31('/openapi.json', {
-  openapi: '3.1.0',
-  info: {
-    title: 'Audoria API',
-    version: '1.0.0',
-  },
-})
-
-type ScalarDocsConfig = Partial<ApiReferenceConfiguration> & {
-  spec?: {
-    url?: string
-    content?: string
-  }
-}
-
-const docsMiddleware = Scalar({
-  spec: {
-    url: '/api/v1/openapi.json',
-  },
-  pageTitle: 'Audoria API Reference',
-} as ScalarDocsConfig)
-
-api.get('/docs', docsMiddleware)
 
 // ── Mount API under /api/v1, then serve frontend SPA ──
 const app = new OpenAPIHono()

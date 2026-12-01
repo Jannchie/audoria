@@ -1,4 +1,4 @@
-import type { Track } from '../src/db/schema.js'
+import type { TrackRow } from '../src/db/schema.js'
 import assert from 'node:assert/strict'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { existsSync, mkdtempSync } from 'node:fs'
@@ -14,9 +14,9 @@ import { tracks } from '../src/db/schema.js'
 import { initSqlite } from '../src/db/sqlite.js'
 import { api, config } from '../src/routes.js'
 
-function insertTrack(): Track {
+function insertTrack(): TrackRow {
   const id = randomUUID()
-  const record: Track = {
+  const record: TrackRow = {
     id,
     filename: `${id}.mp3`,
     storageBackend: 'fs',

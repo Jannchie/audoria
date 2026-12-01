@@ -1,11 +1,13 @@
 import type { LyricsDoc } from '@audoria/lyrics-core'
 import type { Ref } from 'vue'
 import type { Music, MusicDlSearchResult, MusicDlSource, MusicImportJob } from '../api/types.gen'
+import type { JobStatusTone } from '../components/JobStatus.vue'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { computed, ref } from 'vue'
 import { client } from '../api/client.gen'
 import { deleteMusicById, getMusicByIdVocals, getMusicImportsById, postMusicImports, postMusicImportsSearch, putMusicByIdLyrics, putMusicByIdVocals } from '../api/sdk.gen'
 import { translate } from '../i18n'
+import { formatBytes } from '../utils/audio'
 import { lyricsDocQueryKey } from './useLyrics'
 
 export const musicQueryKey = ['music'] as const
@@ -403,4 +405,48 @@ export function useImportJobQuery(jobId: Ref<string | null>) {
       return false
     },
   })
+}
+
+export interface ImportJobProgress {
+  progressBytes: number
+  /** `null` when the source does not say how large the file is. */
+  totalBytes: number | null
+  /** 0 to 100; `null` without a total to measure against. */
+  percent: number | null
+}
+
+/** How far the download of a running import has got; `null` for a job in any other state. */
+export function jobProgress(job: MusicImportJob | null | undefined): ImportJobProgress | null {
+  if (job?.status !== 'running') {
+    return null
+  }
+  return {
+    progressBytes: job.progressBytes ?? 0,
+    totalBytes: job.totalBytes ?? null,
+    percent: job.progressPercent ?? null,
+  }
+}
+
+export interface ImportJobStatus {
+  /** What <JobStatus> paints the line as: under way, done or failed. */
+  tone: JobStatusTone
+  /** For the bar under the line. */
+  progress: ImportJobProgress | null
+  /** How much has arrived, for beside the line: "1.5 MB / 4 MB"; nothing without a total. */
+  meta: string | undefined
+}
+
+/**
+ * What the pages that start an import show of it besides their own sentence,
+ * which each of them words itself.
+ */
+export function importJobStatus(job: MusicImportJob): ImportJobStatus {
+  const progress = jobProgress(job)
+  const received = progress ? formatBytes(progress.progressBytes) : undefined
+  return {
+    tone: job.status === 'failed' ? 'error' : job.status === 'succeeded' ? 'success' : 'info',
+    progress,
+    // Without a total the pages' own sentence already carries the byte count.
+    meta: progress?.totalBytes ? `${received} / ${formatBytes(progress.totalBytes)}` : undefined,
+  }
 }

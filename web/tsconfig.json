@@ -29,8 +29,6 @@
     "src/**/*.ts",
     "src/**/*.d.ts",
     "src/**/*.tsx",
-    "src/**/*.vue",
-    "vite.config.ts",
-    "uno.config.ts"
+    "src/**/*.vue"
   ]
 }

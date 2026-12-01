@@ -46,10 +46,10 @@ const { isKeyboardOpen } = useKeyboardDetect()
 
 const authReady = computed(() => status.value !== 'loading')
 
-const restrictedPaths: Set<string> = new Set(GUEST_RESTRICTED_PATHS)
-
+// A guest is not shown the way to a page the router would turn them away
+// from. The route says which ones those are (meta.requiresAccount).
 function withoutRestricted(items: NavItem[]): NavItem[] {
-  return isGuest.value ? items.filter(item => !restrictedPaths.has(item.path)) : items
+  return isGuest.value ? items.filter(item => !router.resolve(item.path).meta.requiresAccount) : items
 }
 
 // Labels are computed so they follow runtime locale changes.
@@ -151,16 +151,6 @@ function hideRailTip(): void {
 }
 
 watch([isRail, currentPath], hideRailTip)
-
-// Redirect guest users away from restricted routes once auth resolves
-watch(
-  [authReady, isGuest, () => route.path],
-  ([ready, guest, path]) => {
-    if (ready && guest && restrictedPaths.has(path)) {
-      router.replace('/library')
-    }
-  },
-)
 
 watchEffect(() => {
   document.documentElement.classList.toggle('player-page-open', route.meta.expandedPlayer === true)
@@ -513,12 +503,12 @@ watchEffect(() => {
 }
 
 .nav-item:hover {
-  background: var(--surface-3);
+  background: var(--fill-hover);
   color: var(--text);
 }
 
 .nav-item.is-active {
-  background: var(--surface-4);
+  background: var(--fill-active);
   color: var(--text);
 }
 
@@ -702,7 +692,7 @@ watchEffect(() => {
 }
 
 .tab.is-active .tab__icon {
-  background: var(--surface-4);
+  background: var(--fill-active);
 }
 
 .tab:focus-visible {

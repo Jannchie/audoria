@@ -1,9 +1,23 @@
-/**
- * A track's loudness along its length, as `WAVEFORM_BUCKETS` values in 0–1.
+/*
+ * A track's loudness along its length, as values in 0–1 evenly spaced in time.
  * The progress bar draws it as a row of bars. The real values are measured by
- * the API (api/src/waveform.ts) and fetched in composables/useWaveform.ts.
+ * the API (api/src/waveform.ts) and fetched in composables/useWaveform.ts; how
+ * many there are is the API's to decide, and whatever it sends is fitted to
+ * the bars by `resampleLevels`.
  */
-export const WAVEFORM_BUCKETS = 512
+
+/**
+ * The measurement the levels are asked for under: the API's WAVEFORM_VERSION,
+ * to be raised along with it. Should the two ever differ, the API still
+ * answers, only without letting the browser cache the response for good.
+ */
+export const WAVEFORM_VERSION = 1
+
+/** More bytes than this are not a waveform, whatever the API measures in future. */
+export const MAX_WAVEFORM_LEVELS = 8192
+
+// As many as a bar some two thousand pixels wide has room to show.
+const PLACEHOLDER_LEVELS = 512
 
 // The API sends levels as one byte each.
 const BYTE_MAX = 255
@@ -50,7 +64,7 @@ function valueNoise(random: () => number, points: number, count: number): Float3
  * track always gets the same shape. Shown until the real levels are known, and
  * instead of them for a track that has none.
  */
-export function placeholderLevels(seed: string, count = WAVEFORM_BUCKETS): Float32Array {
+export function placeholderLevels(seed: string, count = PLACEHOLDER_LEVELS): Float32Array {
   const random = createRandom(hashSeed(seed))
   // Sections of a song, phrases within them, and a little grain on top.
   const sections = valueNoise(random, 6, count)

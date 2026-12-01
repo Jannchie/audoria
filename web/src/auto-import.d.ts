@@ -8,6 +8,7 @@ export {}
 declare global {
   const EffectScope: typeof import('vue').EffectScope
   const GUEST_RESTRICTED_PATHS: typeof import('./composables/useAuth').GUEST_RESTRICTED_PATHS
+  const TRACK_SORT_KEYS: typeof import('./composables/useTrackSort').TRACK_SORT_KEYS
   const applyReadingCorrection: typeof import('./composables/useFurigana').applyReadingCorrection
   const asyncComputed: typeof import('@vueuse/core').asyncComputed
   const attachPlaybackOutput: typeof import('./composables/usePlaybackControls').attachPlaybackOutput
@@ -52,6 +53,7 @@ declare global {
   const getPlayModeLabel: typeof import('./composables/usePlaybackControls').getPlayModeLabel
   const h: typeof import('vue').h
   const ignorableWatch: typeof import('@vueuse/core').ignorableWatch
+  const importJobStatus: typeof import('./composables/useMusic').importJobStatus
   const inject: typeof import('vue').inject
   const injectLocal: typeof import('@vueuse/core').injectLocal
   const isDefined: typeof import('@vueuse/core').isDefined
@@ -61,6 +63,7 @@ declare global {
   const isReadonly: typeof import('vue').isReadonly
   const isRef: typeof import('vue').isRef
   const isShallow: typeof import('vue').isShallow
+  const jobProgress: typeof import('./composables/useMusic').jobProgress
   const layoutLyricLine: typeof import('./composables/useLyrics').layoutLyricLine
   const linesFromDoc: typeof import('./composables/useLyrics').linesFromDoc
   const looksLikeTtml: typeof import('./composables/useLyrics').looksLikeTtml
@@ -205,6 +208,7 @@ declare global {
   const useDialogFocus: typeof import('./composables/useDialogFocus').useDialogFocus
   const useDisplayMedia: typeof import('@vueuse/core').useDisplayMedia
   const useDocumentVisibility: typeof import('@vueuse/core').useDocumentVisibility
+  const useDragReorder: typeof import('./composables/useDragReorder').useDragReorder
   const useDragScroll: typeof import('./composables/useDragScroll').useDragScroll
   const useDraggable: typeof import('@vueuse/core').useDraggable
   const useDropZone: typeof import('@vueuse/core').useDropZone
@@ -276,6 +280,7 @@ declare global {
   const usePlayTracker: typeof import('./composables/usePlayTracker').usePlayTracker
   const usePlaybackClock: typeof import('./composables/usePlaybackClock').usePlaybackClock
   const usePlaybackControls: typeof import('./composables/usePlaybackControls').usePlaybackControls
+  const usePlayerPage: typeof import('./composables/usePlayerPage').usePlayerPage
   const usePlayerSeek: typeof import('./composables/usePlayerSeek').usePlayerSeek
   const usePlayerState: typeof import('./composables/usePlayerState').usePlayerState
   const usePlaylistDetailFetcher: typeof import('./composables/usePlaylists').usePlaylistDetailFetcher
@@ -379,6 +384,7 @@ declare global {
   const watchThrottled: typeof import('@vueuse/core').watchThrottled
   const watchTriggerable: typeof import('@vueuse/core').watchTriggerable
   const watchWithFilter: typeof import('@vueuse/core').watchWithFilter
+  const whenAuthResolved: typeof import('./composables/useAuth').whenAuthResolved
   const whenever: typeof import('@vueuse/core').whenever
 }
 // for type re-export
@@ -402,13 +408,16 @@ declare global {
   export type { ContextMenuItem, ContextMenuTrigger } from './composables/useContextMenu'
   import('./composables/useContextMenu')
   // @ts-ignore
+  export type { DropEdge } from './composables/useDragReorder'
+  import('./composables/useDragReorder')
+  // @ts-ignore
   export type { InputPromptOptions } from './composables/useInputPrompt'
   import('./composables/useInputPrompt')
   // @ts-ignore
   export type { LyricLine, LyricChunk } from './composables/useLyrics'
   import('./composables/useLyrics')
   // @ts-ignore
-  export type { UploadProgress, UpdateMusicPayload } from './composables/useMusic'
+  export type { UploadProgress, UpdateMusicPayload, ImportJobProgress, ImportJobStatus } from './composables/useMusic'
   import('./composables/useMusic')
   // @ts-ignore
   export type { PlaybackOutput } from './composables/usePlaybackControls'

@@ -1,5 +1,5 @@
 import type { PlayMode, TrackLike } from './usePlayerState'
-import { computed } from 'vue'
+import { computed, effectScope } from 'vue'
 import { translate } from '../i18n'
 import { useMusicQuery } from './useMusic'
 import { usePlayerState } from './usePlayerState'
@@ -74,6 +74,9 @@ export function createPlaybackControls<T extends TrackLike>(tracks: () => T[] | 
   } = usePlayerState()
 
   const allTracks = computed(() => tracks() ?? [])
+  // Looked up on every track change and for each id of a context, so by id
+  // rather than by walking the library.
+  const tracksById = computed(() => new Map(allTracks.value.map(track => [track.id, track])))
 
   // With nothing selected yet, the first track of the current context (or of
   // the library) stands in: it is what the player shows and what "play" starts.
@@ -84,10 +87,10 @@ export function createPlaybackControls<T extends TrackLike>(tracks: () => T[] | 
       return null
     }
     if (currentTrackId.value) {
-      return items.find(item => item.id === currentTrackId.value) ?? null
+      return tracksById.value.get(currentTrackId.value) ?? null
     }
     for (const trackId of playbackContext.value?.trackIds ?? []) {
-      const track = items.find(item => item.id === trackId)
+      const track = tracksById.value.get(trackId)
       if (track) {
         return track
       }
@@ -96,8 +99,6 @@ export function createPlaybackControls<T extends TrackLike>(tracks: () => T[] | 
   })
 
   const resolvedCurrentTrackId = computed(() => currentTrack.value?.id ?? null)
-
-  const hasTrack = computed(() => resolvedCurrentTrackId.value !== null)
 
   function togglePlay(): boolean {
     const trackId = resolvedCurrentTrackId.value
@@ -198,7 +199,6 @@ export function createPlaybackControls<T extends TrackLike>(tracks: () => T[] | 
     adjustVolume,
     currentTrack,
     cycleRepeat,
-    hasTrack,
     isPlaying,
     muted,
     next,
@@ -217,14 +217,28 @@ export function createPlaybackControls<T extends TrackLike>(tracks: () => T[] | 
   }
 }
 
+type SharedPlaybackControls = ReturnType<typeof createSharedPlaybackControls>
+
+function createSharedPlaybackControls() {
+  const { data: tracks } = useMusicQuery()
+  return createPlaybackControls(() => tracks.value)
+}
+
+let sharedControls: SharedPlaybackControls | undefined
+
 /**
  * The one implementation of "what is playing" and of the transport actions,
  * shared by the player bar, the player page, keyboard shortcuts and the Media
  * Session. PlayerBar owns the `<audio>` element: everything here drives it
  * through the player state (isPlaying, seekTarget, volume), except play/pause,
  * which uses the output PlayerBar attaches.
+ *
+ * One instance for the app: every caller reads the same computeds instead of
+ * each resolving the current track again. It is built on first use, which has
+ * to be inside a component's setup (the library query needs the app's
+ * injections), in a scope of its own so it outlives that component.
  */
-export function usePlaybackControls() {
-  const { data: tracks } = useMusicQuery()
-  return createPlaybackControls(() => tracks.value)
+export function usePlaybackControls(): SharedPlaybackControls {
+  sharedControls ??= effectScope(true).run(createSharedPlaybackControls)!
+  return sharedControls
 }

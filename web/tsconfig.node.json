@@ -1,0 +1,35 @@
+// The build configuration: Node code, checked without the DOM and kept out of
+// the app's program so the app is checked without Node's types and globals.
+//
+// A project of its own rather than a `references` entry of tsconfig.json:
+// src/utils/breakpoints.ts is used on both sides (vite.config.ts expands the
+// media names, the app reads them), and a file that belongs to a referenced
+// project is read from that project's built output. Without a `tsc -b` step
+// there is none, so `vue-tsc` would stop with TS6305. `pnpm build` checks this
+// project next to the app instead.
+{
+  "compilerOptions": {
+    "target": "ESNext",
+    "lib": [
+      "ESNext"
+    ],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "resolveJsonModule": true,
+    "types": [
+      "node"
+    ],
+    "strict": true,
+    "noFallthroughCasesInSwitch": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noEmit": true,
+    "isolatedModules": true,
+    "skipLibCheck": true
+  },
+  "include": [
+    "vite.config.ts",
+    "uno.config.ts",
+    "src/utils/breakpoints.ts"
+  ]
+}

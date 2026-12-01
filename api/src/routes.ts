@@ -8,6 +8,7 @@ import { env } from 'node:process'
 import { Readable } from 'node:stream'
 import { lyricsDocToTtml, TtmlParseError, validateLyricsDoc } from '@audoria/lyrics-core'
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi'
+import { Scalar } from '@scalar/hono-api-reference'
 import { getCookie, setCookie } from 'hono/cookie'
 import { cors } from 'hono/cors'
 import { abortUploadSession, completeUploadSession, createUploadSession, UploadSessionError, writeUploadChunk } from './chunkedUpload.js'
@@ -26,6 +27,7 @@ import {
   getPlaylistTrackIds,
   getPlaylistTracks,
   getTrackById,
+  getTrackWaveform,
   insertMusicImportCandidates,
   listAllTrackPlaylistPairs,
   listPlaylists,
@@ -61,7 +63,7 @@ import {
   storeTrackCover,
   storeTrackVocals,
 } from './storage.js'
-import { decodeWaveform, WAVEFORM_BUCKETS } from './waveform.js'
+import { decodeWaveform, WAVEFORM_BUCKETS, WAVEFORM_VERSION } from './waveform.js'
 
 function buildCoverPath(id: string, variant: 'cover' | 'thumb' = 'cover'): string {
   if (variant === 'thumb') {
@@ -2252,9 +2254,15 @@ const getWaveformRoute = createRoute({
   method: 'get',
   path: '/music/{id}/waveform',
   summary: 'Get a track\'s waveform',
-  description: `The track's loudness along its length for drawing a progress bar: ${WAVEFORM_BUCKETS} bytes, one level each from 0 (silent) to 255 (the track's loud passages), evenly spaced in time. Measured once when the track is stored and never changed, so the response may be cached for good.`,
+  description: `The track's loudness along its length for drawing a progress bar: one byte per level (currently ${WAVEFORM_BUCKETS} of them), each from 0 (silent) to 255 (the track's loud passages), evenly spaced in time. The levels of a track only change when the way they are measured does, which the version counts: a response to \`v=${WAVEFORM_VERSION}\` may be cached for good, any other is to be revalidated.`,
   request: {
     params: trackParamsSchema,
+    query: z.object({
+      v: z.coerce.number().int().optional().openapi({
+        example: WAVEFORM_VERSION,
+        description: 'The measurement version the client expects. It does not select the levels; it only makes the response cacheable when it is the current one.',
+      }),
+    }),
   },
   responses: {
     200: {
@@ -2278,20 +2286,23 @@ const getWaveformRoute = createRoute({
 
 api.openapi(getWaveformRoute, async (c) => {
   const { id } = c.req.valid('param')
-  const record = await getTrackById(id)
-  const levels = decodeWaveform(record?.waveform ?? null)
+  const { v } = c.req.valid('query')
+  const stored = await getTrackWaveform(id)
+  const levels = decodeWaveform(stored ?? null)
   if (!levels) {
     // A waveform can still be added later (backfill:waveforms), so its absence must not be cached.
-    return c.json({ message: record ? 'Waveform not found' : 'Music not found' }, 404, { 'Cache-Control': 'no-store' })
+    return c.json({ message: stored === undefined ? 'Music not found' : 'Waveform not found' }, 404, { 'Cache-Control': 'no-store' })
   }
   return new Response(levels, {
     status: 200,
     headers: {
       'Content-Type': 'application/octet-stream',
       'Content-Length': `${levels.byteLength}`,
-      // A track's audio is never replaced, so neither are its levels. Should the
-      // measurement itself change, clients have to ask under a new URL.
-      'Cache-Control': 'public, max-age=31536000, immutable',
+      // A track's audio is never replaced, so its levels stay as they are until
+      // the measurement changes, and then clients ask under the next version.
+      // A URL without the current version would outlive that change in a
+      // cache, so it is not to be reused without asking.
+      'Cache-Control': v === WAVEFORM_VERSION ? 'public, max-age=31536000, immutable' : 'no-cache',
     },
   })
 })
@@ -2992,7 +3003,24 @@ api.openapi(listeningStatsRoute, async (c) => {
   }, 200)
 })
 
-// ── Mount API under /api/v1, then serve frontend SPA ──
+// ── OpenAPI document and reference page ──
+// Part of `api` itself, so they are served wherever it is mounted, under the
+// same access rules as its other routes.
+
+api.doc31('/openapi.json', {
+  openapi: '3.1.0',
+  info: {
+    title: 'Audoria API',
+    version: '1.0.0',
+  },
+})
+
+api.get('/docs', Scalar({
+  // Relative to the page, and so to wherever the API is mounted.
+  url: 'openapi.json',
+  pageTitle: 'Audoria API Reference',
+}))
+
 export { api }
 
 export { config } from './config.js'

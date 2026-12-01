@@ -1,60 +1,40 @@
-import type { MaybeRefOrGetter, ShallowRef } from 'vue'
-import { shallowRef, toValue, watch } from 'vue'
+import type { ComputedRef, MaybeRefOrGetter } from 'vue'
+import { useQuery } from '@tanstack/vue-query'
+import { computed, toValue } from 'vue'
 import { getMusicByIdWaveform } from '../api/sdk.gen'
-import { decodeLevels, placeholderLevels, WAVEFORM_BUCKETS } from '../utils/waveform'
+import { decodeLevels, MAX_WAVEFORM_LEVELS, placeholderLevels, WAVEFORM_VERSION } from '../utils/waveform'
 
 /*
  * Real waveforms for the progress bar.
  *
  * The API measures a track's levels once, when it stores the file, and serves
- * them as WAVEFORM_BUCKETS bytes that never change. The response is cached by
- * the browser for good, so all that is kept here is what this page has
- * already asked for. Until the levels arrive, and for a track that has none,
- * the bar shows a placeholder shape derived from the track id.
+ * them as bytes that stay the same for as long as WAVEFORM_VERSION does. So a
+ * waveform is asked for once and never again; the browser's cache, which may
+ * keep the response for good, covers the next visit. Until the levels arrive,
+ * and for a track that has none, the bar shows a placeholder shape derived
+ * from the track id.
  */
 
-const MEMORY_LIMIT = 200
-
-// null: the API has no waveform for this track.
-const memory = new Map<string, Float32Array | null>()
-const pending = new Map<string, Promise<Float32Array | null>>()
-
-function remember(id: string, levels: Float32Array | null): void {
-  memory.delete(id)
-  memory.set(id, levels)
-  if (memory.size > MEMORY_LIMIT) {
-    const oldest = memory.keys().next().value
-    if (oldest !== undefined) {
-      memory.delete(oldest)
-    }
-  }
-}
-
-async function request(id: string): Promise<Float32Array | null> {
-  const { data, response } = await getMusicByIdWaveform({ path: { id }, parseAs: 'arrayBuffer' })
-  if (response.status === 404) {
-    remember(id, null)
+/** A track's measured levels; null when the API has none for it. */
+async function fetchLevels(id: string): Promise<Float32Array | null> {
+  const { data, response } = await getMusicByIdWaveform({
+    path: { id },
+    query: { v: WAVEFORM_VERSION },
+    parseAs: 'arrayBuffer',
+  })
+  // No response at all when the request itself failed, as it does offline.
+  if (response?.status === 404) {
     return null
+  }
+  if (!response?.ok) {
+    throw new Error(`Waveform request failed${response ? ` with ${response.status}` : ''}`)
   }
   // parseAs makes the body an ArrayBuffer; the generated type only knows it is binary.
-  const bytes = response.ok ? new Uint8Array(data as unknown as ArrayBuffer) : null
-  if (bytes?.length !== WAVEFORM_BUCKETS) {
-    // A server error or an unexpected body: not remembered, so it is asked for again.
-    return null
+  const bytes = new Uint8Array(data as unknown as ArrayBuffer)
+  if (bytes.length === 0 || bytes.length > MAX_WAVEFORM_LEVELS) {
+    throw new Error(`Unexpected waveform of ${bytes.length} bytes`)
   }
-  const levels = decodeLevels(bytes)
-  remember(id, levels)
-  return levels
-}
-
-function load(id: string): Promise<Float32Array | null> {
-  let job = pending.get(id)
-  if (!job) {
-    // Offline or interrupted: the placeholder stays.
-    job = request(id).catch(() => null).finally(() => pending.delete(id))
-    pending.set(id, job)
-  }
-  return job
+  return decodeLevels(bytes)
 }
 
 /**
@@ -62,27 +42,26 @@ function load(id: string): Promise<Float32Array | null> {
  * otherwise a placeholder that is replaced once they arrive.
  */
 export function useWaveform(trackId: MaybeRefOrGetter<string | null | undefined>): {
-  levels: ShallowRef<Float32Array>
+  levels: ComputedRef<Float32Array>
 } {
-  const levels = shallowRef<Float32Array>(placeholderLevels(''))
+  const id = computed(() => toValue(trackId) ?? null)
 
-  watch(
-    () => toValue(trackId) ?? null,
-    (id) => {
-      const known = id === null ? null : memory.get(id)
-      levels.value = known ?? placeholderLevels(id ?? '')
-      if (id === null || known !== undefined) {
-        return
-      }
-      void load(id).then((result) => {
-        // The track may have changed while its levels were on the way.
-        if (result && toValue(trackId) === id) {
-          levels.value = result
-        }
-      })
-    },
-    { immediate: true },
-  )
+  const { data } = useQuery({
+    queryKey: computed(() => ['waveform', id.value, WAVEFORM_VERSION] as const),
+    queryFn: ({ queryKey }) => fetchLevels(queryKey[1]!),
+    enabled: computed(() => id.value !== null),
+    staleTime: Infinity,
+    // A couple of kilobytes per track, kept while the page lives: a track that
+    // comes round again then shows its levels at once, not its placeholder first.
+    gcTime: Infinity,
+    // A failed request leaves the placeholder, and is made again the next time
+    // the track is shown. The absence of a waveform is an answer, not a failure.
+    retry: false,
+  })
+
+  // Only worked out when it is needed: not for a track whose levels are already known.
+  const placeholder = computed(() => placeholderLevels(id.value ?? ''))
+  const levels = computed(() => data.value ?? placeholder.value)
 
   return { levels }
 }

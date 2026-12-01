@@ -232,7 +232,7 @@ export async function getListeningStats(options: {
     .limit(options.limit))
 
   const topTrackRecords = topRows.length > 0
-    ? await queryAll<Track[]>(db.select().from(schema.tracks).where(inArray(schema.tracks.id, topRows.map(row => row.trackId))))
+    ? await queryAll<Track[]>(db.select(schema.trackColumns).from(schema.tracks).where(inArray(schema.tracks.id, topRows.map(row => row.trackId))))
     : []
   const topTrackById = new Map(topTrackRecords.map(track => [track.id, track]))
   const topTracks: ListeningStats['topTracks'] = []
@@ -245,7 +245,7 @@ export async function getListeningStats(options: {
 
   const recentRows = await queryAll<Array<{ track: Track, playedAt: number, listenedSeconds: number, completed: number }>>(db
     .select({
-      track: schema.tracks,
+      track: schema.trackColumns,
       playedAt: schema.playEvents.startedAt,
       listenedSeconds: schema.playEvents.listenedSeconds,
       completed: schema.playEvents.completed,

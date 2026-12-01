@@ -1309,7 +1309,12 @@ export type GetMusicByIdWaveformData = {
     path: {
         id: string;
     };
-    query?: never;
+    query?: {
+        /**
+         * The measurement version the client expects. It does not select the levels; it only makes the response cacheable when it is the current one.
+         */
+        v?: number | null;
+    };
     url: '/music/{id}/waveform';
 };
 

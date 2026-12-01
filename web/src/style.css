@@ -12,7 +12,8 @@
  *             floating layers
  *   Roles     what a control is painted with: --fill < --fill-hover <
  *             --fill-active, --groove, --placeholder. Controls read these, not
- *             a --surface-N, and a raised surface redefines them once.
+ *             a --surface-N, and a raised surface redefines them once (which
+ *             surface carries which ladder is listed at the roles below).
  *   Lines     --line (structure) < --line-2 (floating layers) < --line-3
  *   Text      --text / --text-2 / --text-3 / --text-disabled
  *   Accent    --accent (light fill) with --accent-hover / --accent-contrast
@@ -87,7 +88,18 @@
   --pop: #2a2a2f;
   --scrim: rgba(0, 0, 0, 0.5);
 
-  /* ---- Roles: the fills of controls, as they are on the page panel ---- */
+  /* ---- Roles: the fills of controls, as they are on the page panel ----
+     Three kinds of surface, and what a control on each reads:
+     - The page panel and the app base under it (--surface, --bg: the sidebar,
+       the player bar across the window) share the ladder declared here.
+     - A raised box (.panel, .dialog, .popover, the context menu among them)
+       starts two steps higher: see the rule after :root.
+     - The two --pop sheets that hold the page's own controls rather than
+       being a .popover box (the queue drawer, the phone's player-and-tabs
+       sheet) are left on this ladder. Stepping them up would move every
+       icon button and cover inside them, so what they mark themselves (a
+       row under the pointer, the current tab, a cover's box) takes the top
+       steps of this ladder instead. */
   /* A control at rest: secondary button, field, the well of a segmented, a tag. */
   --fill: var(--surface-2);
   /* One step up: a filled control under the pointer, and the hover of a quiet
