@@ -568,15 +568,42 @@ function applyLiveConfig(nextConfig: typeof config): void {
 
 const api = new OpenAPIHono()
 
-api.use(
-  '*',
-  cors({
-    origin: origin => origin,
-    allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowHeaders: ['Content-Type', 'Authorization'],
-    credentials: true,
-  }),
-)
+// ── Desktop guard (AUTH_MODE=desktop, see AuthConfig) ──
+
+const loopbackHostnames = new Set(['127.0.0.1', 'localhost', '[::1]'])
+
+function tokensMatch(presented: string, expected: string): boolean {
+  const presentedBuf = Buffer.from(presented)
+  const expectedBuf = Buffer.from(expected)
+  return presentedBuf.length === expectedBuf.length && timingSafeEqual(presentedBuf, expectedBuf)
+}
+
+api.use('*', async (c, next) => {
+  const { mode, launchToken } = config.auth
+  if (mode !== 'desktop') {
+    return next()
+  }
+  // The request URL is built from the Host header, so a page that reached this
+  // port through a rebound DNS name still names its own host here.
+  if (!loopbackHostnames.has(new URL(c.req.url).hostname)) {
+    return c.json({ message: 'Forbidden' }, 403)
+  }
+  const presented = c.req.header('X-Audoria-Launch')
+  if (!presented || !launchToken || !tokensMatch(presented, launchToken)) {
+    return c.json({ message: 'Unauthorized' }, 401)
+  }
+  return next()
+})
+
+// On the desktop every request is forwarded by the app's main process, never
+// sent cross-origin by a page, so no page is granted CORS access at all.
+const corsMiddleware = cors({
+  origin: origin => origin,
+  allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowHeaders: ['Content-Type', 'Authorization'],
+  credentials: true,
+})
+api.use('*', async (c, next) => config.auth.mode === 'desktop' ? next() : corsMiddleware(c, next))
 
 // ── Session token helpers ──
 

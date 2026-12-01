@@ -133,8 +133,44 @@ export interface AppConfig {
   musicdl: MusicDlRuntimeConfig
   importCandidateTtlMs: number
   importWorkerPollMs: number
+  /** The token that signs in on a server (AUTH_MODE=secret). Always null on the desktop. */
   secretKey: string | null
+  auth: AuthConfig
   features: AppFeatures
+}
+
+/**
+ * How requests prove who they are.
+ *
+ * - `secret`: a self-hosted server. Signing in with SECRET_KEY sets a session
+ *   cookie that writes need; reads are open. Without SECRET_KEY nothing is
+ *   checked.
+ * - `desktop`: the API embedded in the desktop app, listening on loopback.
+ *   Every request must carry the launch token, which only the app's main
+ *   process knows, and be addressed to a loopback host, so neither another
+ *   local program nor a web page (by DNS rebinding) can reach the library.
+ */
+export interface AuthConfig {
+  mode: 'secret' | 'desktop'
+  /** Expected in the X-Audoria-Launch header. Set only in `desktop` mode. */
+  launchToken: string | null
+}
+
+const minLaunchTokenLength = 32
+
+function loadAuthConfig(source: ConfigSource): AuthConfig {
+  const mode = source.AUTH_MODE?.trim() || 'secret'
+  if (mode === 'secret') {
+    return { mode, launchToken: null }
+  }
+  if (mode !== 'desktop') {
+    throw new Error(`Unsupported AUTH_MODE: ${mode}`)
+  }
+  const launchToken = source.AUDORIA_LAUNCH_TOKEN?.trim() ?? ''
+  if (launchToken.length < minLaunchTokenLength) {
+    throw new Error(`AUTH_MODE=desktop needs AUDORIA_LAUNCH_TOKEN of at least ${minLaunchTokenLength} characters`)
+  }
+  return { mode, launchToken }
 }
 
 /**
@@ -372,6 +408,7 @@ export function loadConfig(source: ConfigSource = readEffectiveConfigSource()): 
   const dbType = source.DB_TYPE === 'd1' ? 'd1' : 'sqlite'
   const dbPath = source.DB_PATH ? resolveProjectPath(source.DB_PATH) : path.join(appDataDir, 'audoria.sqlite')
   const d1 = loadD1Config(source)
+  const auth = loadAuthConfig(source)
   if (dbType === 'sqlite') {
     tryMkdirSync(path.dirname(dbPath))
   }
@@ -386,7 +423,8 @@ export function loadConfig(source: ConfigSource = readEffectiveConfigSource()): 
     musicdl: loadMusicDlConfig(source),
     importCandidateTtlMs: Number(source.IMPORT_CANDIDATE_TTL_MS ?? 30 * 60 * 1000),
     importWorkerPollMs: Number(source.IMPORT_WORKER_POLL_MS ?? 3000),
-    secretKey: source.SECRET_KEY?.trim() || null,
+    secretKey: auth.mode === 'secret' ? source.SECRET_KEY?.trim() || null : null,
+    auth,
     features: {
       explore: readFlagEnv(source, 'FEATURE_EXPLORE', true),
       coverMask: readFlagEnv(source, 'FEATURE_COVER_MASK', true),
