@@ -45,15 +45,16 @@ renderer 加载 audoria://app/  ──────────┘
 
 1. **配置可注入**
    - 新增 `AUDORIA_DATA_DIR`，`app-config.json`、`secrets.json`、SQLite、fs 存储目录、模型缓存都放在它下面；不设时仍为 `api/data`。
-   - 只有设置了 `AUDORIA_LOAD_DOTENV` 或处在服务器模式时才读取 `.env`。桌面端只通过环境变量传配置。
+   - 设置 `AUDORIA_LOAD_DOTENV=false` 时不读取 `.env`。桌面端只通过环境变量传配置，避免开发时把仓库 `.env` 里的 S3 凭据带进来。`.env` 在计算路径之前读取，所以它也能设置 `AUDORIA_DATA_DIR`。
    - 新增 `FFMPEG_PATH` 和 `FFPROBE_PATH`，`runMediaTool` 优先使用它们。
 2. **入口拆分**
-   - `createApp({ serveFrontend: string | null })` 返回 Hono app，内容就是现在 `index.ts` 里拼装的部分。
-   - `startWorker({ signal })` 返回 Promise，`signal` 触发后退出循环。
+   - `createApp({ frontendDir: string | null })`（`app.ts`）返回 Hono app，内容就是原来 `index.ts` 里拼装的部分。
+   - `startWorker({ signal })`（`importWorker.ts`）返回 Promise，`signal` 触发后退出循环。
    - `index.ts` 和 `worker.ts` 改为调用上面两个函数的薄包装；Docker 和 `pnpm dev` 不受影响。
    - 新增 `desktop.ts` 入口：在同一进程里启动 API 和 worker，监听随机端口，再通过 `process.parentPort` 把端口报告给主进程。
 3. **功能开关**（环境变量，默认值等于现状）
-   - `FEATURE_EXPLORE`：关闭时不注册 musicdl 相关路由，worker 也不领取导入任务。
+   - `FEATURE_EXPLORE`：关闭时 `/music/imports` 下的所有路由（探索和解析）返回 404，worker 也不领取导入任务。
+   - `FEATURE_COVER_MASK`：关闭时 worker 不生成封面遮罩。遮罩请求（`coverMaskRequestedAt`）照常记录、留在队列里，以后打开开关就会自动补上。
    - `AUTH_MODE=secret|desktop|none`：现在的行为对应 `secret`。
    - `ALLOW_GUEST_READ`：默认 `true`，桌面端设为 `false`。
    - `CORS_ORIGINS`：桌面端不开 CORS。
@@ -133,7 +134,7 @@ pnpm -C apps/desktop dist          # 打出 release/ 下的 NSIS 安装包和 wi
 - **两个 package.json**：`apps/desktop/package.json` 是 workspace 成员，只放构建工具（electron、electron-builder、esbuild）；`apps/desktop/app/package.json` 是被打包的应用，用 npm 平铺安装运行时依赖，electron-builder 的 `directories.app` 指向它。这样就避开了 pnpm 符号链接的问题，不需要 `node-linker=hoisted`。
 - **esbuild**：把 main 和 utility 进程打成 CJS，原生依赖和自带二进制的包作为 external。
 - **asarUnpack**：原生依赖和 ffmpeg/ffprobe 必须解包。`ffmpeg-static` 和 `ffprobe-static` 返回的路径指向 `app.asar` 内部，要换成 `app.asar.unpacked` 才能 spawn。
-- **排除 onnxruntime**：封面遮罩不进 v1。`api/` 已经是在 `storage.ts` 里懒加载 `coverMask.ts` 的，`@huggingface/transformers` 只在生成遮罩时才会被加载；electron-builder 的 `files` 排除 `onnxruntime-node` 和 `onnxruntime-common`，打包版里懒加载会报 `ERR_MODULE_NOT_FOUND`，其他功能不受影响。M1 的功能开关还要让 worker 在桌面端不再领取遮罩任务、也不再设置 `coverMaskRequestedAt`。以后要恢复，把 `electron-builder.yml` 里那两行排除换回注释中的按平台保留即可。
+- **排除 onnxruntime**：封面遮罩不进 v1。`api/` 已经是在 `storage.ts` 里懒加载 `coverMask.ts` 的，`@huggingface/transformers` 只在生成遮罩时才会被加载；electron-builder 的 `files` 排除 `onnxruntime-node` 和 `onnxruntime-common`，打包版里懒加载会报 `ERR_MODULE_NOT_FOUND`，其他功能不受影响。M1 的 `FEATURE_COVER_MASK=false` 让 worker 不再领取遮罩任务。`coverMaskRequestedAt` 仍会设置，等于把请求留到以后。以后要恢复，把 `electron-builder.yml` 里那两行排除换回注释中的按平台保留即可。
 - **按平台裁剪文件**：在 `files` 里用 `${platform}`/`${arch}` 只保留目标平台的二进制。`ffprobe-static` 自带全平台二进制共 336MB，`onnxruntime-node` 211MB，不裁剪的话安装包会大一倍以上。
 
 **遇到的坑**
@@ -150,6 +151,14 @@ pnpm -C apps/desktop dist          # 打出 release/ 下的 NSIS 安装包和 wi
 - 解包的依赖约 163MB：ffmpeg 80MB、ffprobe 61MB、sharp/libvips 20MB、better-sqlite3 2MB。
 
 **后续可以减重**：ffmpeg 和 ffprobe 改用只包含所需编解码器的精简构建，有望省掉 100MB 以上。
+
+### M1 结论（2026-12-01，已完成）
+
+- `api/` 的 better-sqlite3 已升到 13.2.0。drizzle 和全部测试正常。
+- 配置、入口、ffmpeg 路径、功能开关都按上文实现。新增 `test/features.test.ts`，覆盖开关的解析、`/app/config` 上报开关状态、关闭探索后 musicdl 路由返回 404，以及默认数据目录。
+- 服务器的行为不变：`pnpm dev` 的数据库路径、曲库和页面导航都和以前一样。**Docker 镜像还没有在本地构建验证**（当时 Docker Desktop 没在运行），以推送后 CI 的构建结果为准。
+- M0 引入 `apps/desktop` 后，Dockerfile 的 `pnpm install --frozen-lockfile` 需要它的 `package.json`，已补上对应的 `COPY`。
+- **留给 M3**：`config.ts` 有顶层 `await`（用来按需加载 `node:fs` 和 dotenv），还用了 `import.meta.url`。所以桌面端打包内嵌 API 时要输出 ESM（utilityProcess 支持 `.mjs` 入口），不能沿用 M0 自检用的 CJS。
 
 ## 需要你决定
 
