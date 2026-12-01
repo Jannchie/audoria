@@ -54,3 +54,6 @@ publish:
   provider: github
   owner: Jannchie
   repo: audoria
+  # A tagged build is published at once: installed apps pick it up on their
+  # next check. Use `draft` to look a build over before it goes out.
+  releaseType: release

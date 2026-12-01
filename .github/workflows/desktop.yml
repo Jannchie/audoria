@@ -1,0 +1,87 @@
+name: Build and Release Desktop App
+
+# A version tag (v1.2.3) builds the Windows installer and publishes it as that
+# version's GitHub release, which installed apps update from (see
+# apps/desktop/src/updater.ts). The version comes from the tag. Run by hand, the
+# workflow only builds and keeps the installer as an artifact.
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+
+      # Electron's npm package no longer downloads its binary on install.
+      - name: Download Electron
+        run: pnpm -C apps/desktop exec install-electron
+
+      # The packaged app's runtime dependencies, installed flat with npm so
+      # electron-builder never meets pnpm's symlinks.
+      - name: Install the packaged app's dependencies
+        run: npm ci --prefix apps/desktop/app --no-audit --no-fund
+
+      - name: Cache Electron downloads
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~\AppData\Local\electron\Cache
+            ~\AppData\Local\electron-builder\Cache
+          key: electron-${{ runner.os }}-${{ hashFiles('apps/desktop/package.json') }}
+
+      - name: Build the web app
+        run: |
+          pnpm -C packages/lyrics-core build
+          pnpm -C web build
+
+      - name: Build the installer
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            version="${GITHUB_REF_NAME#v}"
+            publish=always
+          else
+            version="$(node -p "require('./apps/desktop/app/package.json').version")"
+            publish=never
+          fi
+          pnpm -C apps/desktop build
+          pnpm -C apps/desktop exec electron-builder --win --x64 --publish "$publish" "-c.extraMetadata.version=$version"
+
+      - name: Keep the installer
+        if: github.ref_type != 'tag'
+        uses: actions/upload-artifact@v4
+        with:
+          name: audoria-windows
+          path: |
+            apps/desktop/release/*.exe
+            apps/desktop/release/*.blockmap
+            apps/desktop/release/latest.yml
+          if-no-files-found: error
