@@ -105,7 +105,7 @@ renderer 加载 audoria://app/  ──────────┘
 | M0 | **打包验证原型**：最小的 Electron 应用加载 `better-sqlite3`、`sharp`、`onnxruntime-node` 和 ffmpeg，在 Windows 上打出安装包 | 在一台干净的 Windows 机器上安装后，四项都能正常调用 |
 | M1 | `api/` 可嵌入：配置注入、入口拆分、ffmpeg 路径可配、功能开关 | 现有测试全部通过；`pnpm dev` 和 Docker 镜像的行为不变 |
 | M2 | `AUTH_MODE=desktop` 认证、`Host` 校验、关闭 CORS；新增对应测试（已完成） | 测试覆盖：缺少或带错令牌时返回 401，`Host` 不符时被拒绝 |
-| M3 | `apps/desktop` 开发模式：utilityProcess、`audoria://` 协议、preload、按功能开关隐藏“探索”、停用 service worker | `pnpm desktop:dev` 能导入本地文件、播放、拖动进度条；重启后 localStorage 还在 |
+| M3 | `apps/desktop` 开发模式：utilityProcess、`audoria://` 协议、preload、按功能开关隐藏“探索”、停用 service worker（已完成） | `pnpm desktop:dev` 能导入本地文件、播放、拖动进度条；重启后 localStorage 还在 |
 | M4 | Windows 安装包，包含 ffmpeg 和原生依赖 | 干净机器上从安装到播放全流程可用 |
 | M5 | 自动更新 | 先装 v0.10.0，再发布 v0.10.1，应用能自动下载并在重启后完成更新 |
 | M6 | Windows CI（首发只做 Windows），处理签名 | 推送 tag 后，Windows 安装包和 `latest.yml` 出现在 draft Release 中 |
@@ -157,6 +157,41 @@ pnpm -C apps/desktop dist          # 打出 release/ 下的 NSIS 安装包和 wi
 - 服务器的行为不变：`pnpm dev` 的数据库路径、曲库和页面导航都和以前一样。**Docker 镜像还没有在本地构建验证**（当时 Docker Desktop 没在运行），以推送后 CI 的构建结果为准。
 - M0 引入 `apps/desktop` 后，Dockerfile 的 `pnpm install --frozen-lockfile` 需要它的 `package.json`，已补上对应的 `COPY`。
 - **留给 M3**：`config.ts` 有顶层 `await`（用来按需加载 `node:fs` 和 dotenv），还用了 `import.meta.url`。所以桌面端打包内嵌 API 时要输出 ESM（utilityProcess 支持 `.mjs` 入口），不能沿用 M0 自检用的 CJS。
+
+### M3 结论（2026-12-01，已完成）
+
+`pnpm desktop:dev` 会先构建 `web/dist`，再打包并启动桌面端。开发模式的曲库放在 `%APPDATA%/Audoria/library-dev`，和以后安装版用的 `library` 分开。
+
+**结构**
+- **内嵌 API 的入口是 `api/src/desktop.ts`**，由 api 自己的 tsc 做类型检查，`apps/desktop` 只负责把它打包成 `app/dist/server.mjs`。原来放在 `apps/desktop/src` 下时，桌面端的 tsconfig 会顺着 import 用另一套设置检查 api 的源码，报出一堆误报。
+- **打包时开了代码拆分**（`splitting`）：不开的话，`storage.ts` 里懒加载的 `coverMask.ts` 会被内联进主包，启动时就去加载并不存在的 `@huggingface/transformers`。
+- **主进程** `src/main.ts` 负责启动 utilityProcess：清空 `.env`、设置数据目录、`AUTH_MODE=desktop` 和启动令牌、关闭探索和遮罩、指定 ffmpeg 路径，然后等 API 报告端口。之后注册 `audoria://` 协议并打开窗口。
+  - 只允许单实例运行；
+  - 退出时让 worker 先做完手头的任务，3 秒后强制结束；
+  - API 意外退出时弹窗提示并关闭应用；
+  - API 日志写入 `%APPDATA%/Audoria/logs/server.log`。
+  - M0 的自检保留为 `--selfcheck` 和 `--selfcheck-exit`，后面验证安装包时还会用到。
+- **协议转发只带白名单里的请求头**（accept、content-type、range、条件请求相关的几个），再加上启动令牌。Chromium 加载模块脚本时会带 `Origin`、`Sec-Fetch-*` 等请求头，`net.fetch` 拒绝转发它们，报 `ERR_UNEXPECTED`，所以不能原样转发。
+- **preload** 暴露 `window.audoriaDesktop`，包括 `getInfo()` 和 `openDataDir()`。主进程会检查调用方的 frame 是否来自 `audoria://app`。
+- **前端**
+  - 路由 meta 新增 `feature`。`/import` 和 `/parse` 标记为 `explore`：开关关闭时路由守卫把访问重定向到音乐库，导航和手机底栏也隐藏它们（底栏换成“上传”）。
+  - 上传页只剩自己一页时，不再显示页面切换控件。
+  - 音乐库搜索无结果时，不再显示“去探索搜索”。
+  - 检测到 `audoriaDesktop` 时不注册 service worker。
+  - `queryClient` 抽成单独的模块，方便路由守卫复用配置查询的缓存。
+
+**验证**（开发模式，Windows）
+- 页面从 `audoria://app/library` 加载，导航里没有“探索”和“解析”，没有 service worker；直接访问 `/parse` 会被重定向到 `/library`。
+- 通过上传页导入一首 40 秒的 mp3：标题、艺人、时长都能解析，波形接口返回 200。
+- 播放正常；Range 请求返回 206，`Content-Range` 正确；跳到 30 秒后继续播放。
+- 关窗口后进程以 0 退出，没有误报“服务意外退出”。重启后 localStorage 里的值和曲库都还在。
+- 第二次启动会直接退出，原来的窗口保持不变；`--selfcheck-exit` 仍然通过。
+- 服务器模式（`pnpm dev`）的导航和探索页都不受影响。
+
+**留给后续**
+- 内嵌 API 打包后 2.0MB，外加若干 chunk；它包含 S3 SDK 等桌面端用不到的代码，减重放到 M4。
+- 页面依赖 Google Fonts，离线时字体会回退到系统字体。要不要把字体打包进去，放到 M7 决定。
+- 窗口没有设置 CSP，开发模式下 Electron 会给出安全警告。M4 打包前要补上 CSP。
 
 ## 需要你决定
 
