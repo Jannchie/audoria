@@ -85,10 +85,10 @@ function handleUpload(): void {
 </script>
 
 <template>
-  <div class="page page--narrow upload-page">
+  <div class="page upload-page">
     <AddPageHeader :title="t('nav.upload')" />
 
-    <div class="page-body">
+    <div class="page-body upload-body">
       <label
         class="drop-zone"
         :class="{
@@ -181,10 +181,19 @@ function handleUpload(): void {
 
 <style scoped>
 /* ---- Drop zone ---- */
+/* The page is the drop zone: it fills the panel under the header, so a file
+   can be dropped anywhere and what the zone holds sits in the panel's middle
+   rather than in a column off to one side. */
+.upload-body {
+  display: flex;
+  flex-direction: column;
+}
+
 /* A filled area, not an outlined one: it lights up when a file is over it.
    One large control, so it walks the same ladder as a button. */
 .drop-zone {
   display: flex;
+  flex: 1;
   flex-direction: column;
   align-items: center;
   justify-content: center;

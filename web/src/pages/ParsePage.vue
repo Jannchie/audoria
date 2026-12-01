@@ -212,7 +212,7 @@ watch(
 </script>
 
 <template>
-  <div class="page page--narrow">
+  <div class="page">
     <AddPageHeader :title="t('nav.parse')" />
 
     <div class="page-toolbar">
@@ -255,7 +255,7 @@ watch(
       </button>
     </div>
 
-    <div class="page-body">
+    <div class="page-body parse-body">
       <JobStatus
         v-if="statusMessage"
         class="parse-status"
@@ -499,7 +499,15 @@ watch(
 }
 
 /* ---- Idle ---- */
+/* The page spans the panel like Explore does; with nothing parsed yet, the
+   guide takes the room under the link field and sits in its middle. */
+.parse-body {
+  display: flex;
+  flex-direction: column;
+}
+
 .guide {
+  flex: 1;
   padding-block: 3rem;
 }
 
