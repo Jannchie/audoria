@@ -42,6 +42,8 @@ asarUnpack:
   - node_modules/ffmpeg-static/**
   - node_modules/ffprobe-static/**
 win:
+  # Made from the web app's icon by scripts/make-icon.mjs; also the installer's.
+  icon: build/icon.ico
   target:
     - nsis
 nsis:

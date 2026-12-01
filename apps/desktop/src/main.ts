@@ -248,6 +248,9 @@ function createWindow(): BrowserWindow {
   })
   win.once('ready-to-show', () => win.show())
   // Links out of the app open in the browser; the window stays on the app.
+    // A packaged app shows its executable's icon; a development run would
+    // otherwise show Electron's.
+    ...(app.isPackaged ? {} : { icon: path.resolve(distDir, '../../build/icon.ico') }),
   win.webContents.setWindowOpenHandler(({ url }) => {
     openExternally(url)
     return { action: 'deny' }
