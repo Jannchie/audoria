@@ -259,12 +259,13 @@ pnpm -C apps/desktop dist          # 打出 release/ 下的 NSIS 安装包和 wi
 - 增量下载：测试源上没有旧版本的 blockmap，所以回退成了全量下载。GitHub Releases 上每个版本都带有 blockmap，正式更新时应该能走增量下载。
 - 安装包没有签名，electron-updater 不做签名校验（没有配置 `publisherName`）。以后签名时要一起配上。
 
-### M6 结论（2026-12-02，待首次发布验证）
+### M6 结论（2026-12-02，v0.10.1 已发布）
 
 **发布流程**：和现在发版一样，改 `web/package.json` 的版本号、提交，然后推送 `vX.Y.Z` tag。
 - Docker workflow 照常构建镜像。
 - 新增的 `.github/workflows/desktop.yml` 在 `windows-latest` 上构建安装包，版本号取自 tag（`-c.extraMetadata.version`），`apps/desktop/app/package.json` 里的版本号不需要跟着改。
-- electron-builder 用 `GITHUB_TOKEN` 直接创建**正式** Release（`releaseType: release`），上传安装包、blockmap 和 `latest.yml`。已安装的客户端在下一次检查时（启动 15 秒后，或每 6 小时）就会收到更新。如果想先人工检查再放出，把 `releaseType` 改成 `draft`，确认后在 GitHub 上点发布。
+- workflow 先用 `gh release create --draft` 建一个草稿 Release，electron-builder（`releaseType: draft`）把安装包、blockmap 和 `latest.yml` 传进去，最后由 workflow 执行 `gh release edit --draft=false --latest` 正式发布。已安装的客户端在下一次检查时（启动 15 秒后，或每 6 小时）就会收到更新。如果想先人工检查再放出，删掉最后那一步，改为在 GitHub 上手动发布。
+- 之所以不让 electron-builder 自己创建 Release：v0.10.1 发布时，它并行上传两个文件，两边各建了一个同 tag 的 Release，一个只有 blockmap，另一个有 exe 和 `latest.yml`。
 - 手动触发（workflow_dispatch）只构建不发布，安装包作为 artifact 上传。
 
 **CI 步骤**：

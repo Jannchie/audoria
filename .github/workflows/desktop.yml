@@ -1,9 +1,10 @@
 name: Build and Release Desktop App
 
 # A version tag (v1.2.3) builds the Windows installer and publishes it as that
-# version's GitHub release, which installed apps update from (see
-# apps/desktop/src/updater.ts). The version comes from the tag. Run by hand, the
-# workflow only builds and keeps the installer as an artifact.
+# version's GitHub release (installer, blockmap and latest.yml), which installed
+# apps update from (see apps/desktop/src/updater.ts). The version comes from the
+# tag. Run by hand, the workflow only builds and keeps the installer as an
+# artifact.
 
 on:
   push:
@@ -60,6 +61,9 @@ jobs:
           pnpm -C packages/lyrics-core build
           pnpm -C web build
 
+      # electron-builder uploads its files side by side, and left to create the
+      # release itself each upload makes one of its own. So the release is
+      # made here as a draft, the files go into it, and it is published last.
       - name: Build the installer
         shell: bash
         env:
@@ -68,12 +72,16 @@ jobs:
           if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
             version="${GITHUB_REF_NAME#v}"
             publish=always
+            gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "$version" --notes ""
           else
             version="$(node -p "require('./apps/desktop/app/package.json').version")"
             publish=never
           fi
           pnpm -C apps/desktop build
           pnpm -C apps/desktop exec electron-builder --win --x64 --publish "$publish" "-c.extraMetadata.version=$version"
+          if [[ "$publish" == "always" ]]; then
+            gh release edit "$GITHUB_REF_NAME" --draft=false --latest
+          fi
 
       - name: Keep the installer
         if: github.ref_type != 'tag'
