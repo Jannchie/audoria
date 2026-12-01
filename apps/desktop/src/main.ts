@@ -146,7 +146,32 @@ const forwardedRequestHeaders = [
   'if-modified-since',
 ]
 
-function handleAppRequest(request: Request): Promise<Response> | Response {
+// The page may only run its own code. The outside hosts are what the web app
+// reaches for on its own: Google Fonts and the Berkeley Mono files on
+// cdn.jannchie.com, and for vocal separation in the lyrics
+// editor the onnxruntime-web runtime on jsDelivr and the model on Hugging Face
+// (which redirects downloads to its CDN hosts).
+const contentSecurityPolicy = [
+  `default-src 'self'`,
+  `script-src 'self' 'wasm-unsafe-eval' https://cdn.jsdelivr.net`,
+  `worker-src 'self' blob:`,
+  `style-src 'self' 'unsafe-inline' https://fonts.googleapis.com`,
+  `font-src 'self' data: https://fonts.gstatic.com https://cdn.jannchie.com`,
+  `img-src 'self' data: blob:`,
+  `media-src 'self' blob:`,
+  `connect-src 'self' https://cdn.jsdelivr.net https://huggingface.co https://*.huggingface.co https://*.hf.co`,
+  `object-src 'none'`,
+  `base-uri 'self'`,
+  `frame-ancestors 'none'`,
+].join('; ')
+
+function withSecurityHeaders(response: Response): Response {
+  const headers = new Headers(response.headers)
+  headers.set('Content-Security-Policy', contentSecurityPolicy)
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers })
+}
+
+async function handleAppRequest(request: Request): Promise<Response> {
   const url = new URL(request.url)
   if (url.host !== 'app' || !server) {
     return new Response('Not Found', { status: 404 })
@@ -160,7 +185,7 @@ function handleAppRequest(request: Request): Promise<Response> | Response {
   }
   headers.set('X-Audoria-Launch', server.token)
   const hasBody = request.method !== 'GET' && request.method !== 'HEAD'
-  return net.fetch(`http://127.0.0.1:${server.port}${url.pathname}${url.search}`, {
+  const response = await net.fetch(`http://127.0.0.1:${server.port}${url.pathname}${url.search}`, {
     method: request.method,
     headers,
     body: hasBody ? request.body : null,
@@ -168,6 +193,9 @@ function handleAppRequest(request: Request): Promise<Response> | Response {
     ...(hasBody ? { duplex: 'half' } : {}),
     redirect: 'manual',
   } as RequestInit)
+  // Set on every response: it governs documents and workers, and other
+  // responses ignore it.
+  return withSecurityHeaders(response)
 }
 
 function isAppFrame(event: Electron.IpcMainInvokeEvent): boolean {

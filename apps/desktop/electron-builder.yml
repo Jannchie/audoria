@@ -23,6 +23,12 @@ files:
   - '!node_modules/onnxruntime-common/**'
   - '!node_modules/ffprobe-static/bin/**'
   - node_modules/ffprobe-static/bin/${platform}/${arch}/**
+# The built web app, served by the embedded API from resources/web. Build it
+# first (pnpm desktop:dist does). The service worker files come along unused:
+# the desktop app never registers one.
+extraResources:
+  - from: ../../web/dist
+    to: web
 # Every native dependency here ships N-API prebuilds, so nothing needs rebuilding
 # against Electron. Rebuilding also misfires under `pnpm run`: electron-builder
 # then detects pnpm and rebuilds the monorepo root's modules instead of ./app.

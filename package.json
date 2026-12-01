@@ -13,6 +13,7 @@
     "editor:build": "pnpm -C apps/lyrics-editor build",
     "probe:dev": "pnpm -C apps/vocal-probe dev",
     "desktop:dev": "pnpm -C web build && pnpm -C apps/desktop dev",
+    "desktop:dist": "pnpm -C web build && pnpm -C apps/desktop dist",
     "dev": "concurrently \"pnpm api:dev\" \"pnpm api:worker\" \"pnpm web:dev\"",
     "db:generate": "drizzle-kit generate --config=api/drizzle.config.ts",
     "docker:build": "docker compose build",
