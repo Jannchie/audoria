@@ -8,8 +8,11 @@
  *
  * Tokens
  *   Surfaces  --bg (app base, sidebar, player bar) < --surface (the page panel)
- *             < --surface-2 (cards, inputs, secondary buttons) < --surface-3 (hover)
- *             < --surface-4 (selected, pressed); --pop for floating layers
+ *             < --surface-2 (cards) < --surface-3 < --surface-4; --pop for
+ *             floating layers
+ *   Roles     what a control is painted with: --fill < --fill-hover <
+ *             --fill-active, --groove, --placeholder. Controls read these, not
+ *             a --surface-N, and a raised surface redefines them once.
  *   Lines     --line (structure) < --line-2 (floating layers) < --line-3
  *   Text      --text / --text-2 / --text-3 / --text-disabled
  *   Accent    --accent (light fill) with --accent-hover / --accent-contrast
@@ -84,6 +87,19 @@
   --pop: #2a2a2f;
   --scrim: rgba(0, 0, 0, 0.5);
 
+  /* ---- Roles: the fills of controls, as they are on the page panel ---- */
+  /* A control at rest: secondary button, field, the well of a segmented, a tag. */
+  --fill: var(--surface-2);
+  /* One step up: a filled control under the pointer, and the hover of a quiet
+     one (ghost button, icon button, row). */
+  --fill-hover: var(--surface-3);
+  /* Two steps up: pressed, chosen, selected. Also what sits on top of a fill. */
+  --fill-active: var(--surface-4);
+  /* The empty part of a switch, a slider or a progress bar. */
+  --groove: var(--surface-4);
+  /* Where a picture is still to come: cover placeholders, skeletons. */
+  --placeholder: var(--surface-2);
+
   /* ---- Lines: structure only, never on a control ---- */
   --line: #2a2a2f;
   --line-2: #38383f;
@@ -150,10 +166,24 @@
   color: var(--text);
 }
 
-@media (min-width: 768px) {
+@media (--wide) {
   :root {
     --page-pad: 1.5rem;
   }
+}
+
+/* A raised surface is itself one of the lighter greys, so a fill made for the
+   page would sink into it. On it the same ladder starts two steps higher; its
+   top steps are the greys the stronger lines use. This is the only place a
+   surface changes how controls look: the controls themselves never ask where
+   they are. (The player page does the same over its tinted backdrop.) */
+.panel,
+.dialog,
+.popover {
+  --fill: var(--surface-4);
+  --fill-hover: var(--line-2);
+  --fill-active: var(--line-3);
+  --placeholder: var(--surface-4);
 }
 
 :focus {

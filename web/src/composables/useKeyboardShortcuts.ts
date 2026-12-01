@@ -1,5 +1,4 @@
 import type { ShortcutDefinition } from '../utils/shortcuts'
-import type { PlayMode } from './usePlayerState'
 import { nextTick, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -7,7 +6,7 @@ import { createShortcutRegistry, isEditableTarget } from '../utils/shortcuts'
 import { useConfirm } from './useConfirm'
 import { useContextMenu } from './useContextMenu'
 import { useInputPrompt } from './useInputPrompt'
-import { usePlaybackControls } from './usePlaybackControls'
+import { getPlayModeIcon, getPlayModeLabel, usePlaybackControls } from './usePlaybackControls'
 import { useQueuePanel } from './useQueuePanel'
 import { useToast } from './useToast'
 
@@ -81,16 +80,6 @@ export function useKeyboardShortcuts(): void {
   const help = useShortcutHelp()
   const toast = useToast()
 
-  function modeLabel(mode: PlayMode): string {
-    const key = {
-      'sequence': 'sequence',
-      'repeat-all': 'repeatAll',
-      'repeat-one': 'repeatOne',
-      'shuffle': 'shuffle',
-    }[mode]
-    return t('player.playModeLabel', { mode: t(`player.playModes.${key}`) })
-  }
-
   function announceVolume(value: number): void {
     const percent = Math.round(value * 100)
     toast.show({
@@ -115,7 +104,7 @@ export function useKeyboardShortcuts(): void {
   }
 
   function togglePlayerPage(): void {
-    if (route.path === '/player') {
+    if (route.meta.expandedPlayer) {
       leavePlayerPage()
       return
     }
@@ -160,7 +149,7 @@ export function useKeyboardShortcuts(): void {
     if (isEditableTarget(event.target) && blurActiveElement()) {
       return true
     }
-    if (route.path === '/player') {
+    if (route.meta.expandedPlayer) {
       leavePlayerPage()
       return true
     }
@@ -271,7 +260,7 @@ export function useKeyboardShortcuts(): void {
       combos: ['s'],
       handler: () => {
         const mode = controls.toggleShuffle()
-        toast.show({ key: 'play-mode', message: modeLabel(mode), icon: mode === 'shuffle' ? 'i-jannchie-shuffle' : 'i-jannchie-repeat' })
+        toast.show({ key: 'play-mode', message: getPlayModeLabel(mode), icon: getPlayModeIcon(mode) })
       },
     },
     {
@@ -281,8 +270,7 @@ export function useKeyboardShortcuts(): void {
       combos: ['r'],
       handler: () => {
         const mode = controls.cycleRepeat()
-        const icon = mode === 'repeat-one' ? 'i-jannchie-repeat-one' : mode === 'sequence' ? 'i-jannchie-sequence' : 'i-jannchie-repeat'
-        toast.show({ key: 'play-mode', message: modeLabel(mode), icon })
+        toast.show({ key: 'play-mode', message: getPlayModeLabel(mode), icon: getPlayModeIcon(mode) })
       },
     },
 

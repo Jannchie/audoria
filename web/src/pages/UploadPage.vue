@@ -2,6 +2,9 @@
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
+import AddPageHeader from '../components/AddPageHeader.vue'
+import JobStatus from '../components/JobStatus.vue'
+import ProgressBar from '../components/ProgressBar.vue'
 import { useUploadMusic } from '../composables/useMusic'
 import { usePlayerState } from '../composables/usePlayerState'
 import { formatBytes } from '../utils/audio'
@@ -83,34 +86,7 @@ function handleUpload(): void {
 
 <template>
   <div class="page page--narrow upload-page">
-    <header class="page-header">
-      <div class="page-header__title add-title">
-        <h1 class="page-title">
-          {{ t('nav.upload') }}
-        </h1>
-      </div>
-      <!-- A phone has no sidebar, and its tab bar has no entry for this page. -->
-      <nav class="segmented segmented--wide add-nav">
-        <RouterLink
-          class="segmented__option"
-          to="/import"
-        >
-          {{ t('nav.explore') }}
-        </RouterLink>
-        <RouterLink
-          class="segmented__option"
-          to="/parse"
-        >
-          {{ t('nav.parse') }}
-        </RouterLink>
-        <RouterLink
-          class="segmented__option"
-          to="/upload"
-        >
-          {{ t('nav.upload') }}
-        </RouterLink>
-      </nav>
-    </header>
+    <AddPageHeader :title="t('nav.upload')" />
 
     <div class="page-body">
       <label
@@ -169,20 +145,11 @@ function handleUpload(): void {
           {{ uploadButtonLabel }}
         </button>
 
-        <span
+        <ProgressBar
           v-if="uploadProgress"
-          class="progress"
-          role="progressbar"
-          aria-valuemin="0"
-          aria-valuemax="100"
-          :aria-valuenow="uploadProgress.phase === 'processing' ? undefined : uploadProgress.percent"
-        >
-          <span
-            class="progress__fill"
-            :class="{ 'progress__fill--indeterminate': uploadProgress.phase === 'processing' }"
-            :style="{ width: `${uploadProgress.phase === 'processing' ? 35 : uploadProgress.percent}%` }"
-          />
-        </span>
+          class="drop-zone__progress"
+          :percent="uploadProgress.phase === 'processing' ? null : uploadProgress.percent"
+        />
       </label>
 
       <input
@@ -195,59 +162,27 @@ function handleUpload(): void {
       >
 
       <!-- Status -->
-      <div
+      <JobStatus
         v-if="formError || uploadErrorMessage"
-        class="status status--error"
-        role="alert"
-        aria-live="assertive"
-      >
-        <span
-          class="status__icon i-jannchie-alert-circle"
-          aria-hidden="true"
-        />
-        <span class="status__text">{{ formError || uploadErrorMessage }}</span>
-      </div>
-      <div
+        class="upload-status"
+        tone="error"
+        :text="formError || uploadErrorMessage"
+        assertive
+      />
+      <JobStatus
         v-else-if="uploadSuccess"
-        class="status status--success"
-        role="status"
-        aria-live="polite"
-      >
-        <span
-          class="status__icon i-jannchie-check"
-          aria-hidden="true"
-        />
-        <span class="status__text">{{ t('upload.success') }}</span>
-      </div>
+        class="upload-status"
+        tone="success"
+        :text="t('upload.success')"
+      />
     </div>
   </div>
 </template>
 
 <style scoped>
-/* ---- Explore / Parse / Upload switch (phones only) ---- */
-.add-nav {
-  display: none;
-}
-
-@media (max-width: 767px) {
-  .add-nav {
-    display: flex;
-    flex: 1;
-  }
-
-  /* The switch already names the page. */
-  .add-title {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-}
-
 /* ---- Drop zone ---- */
-/* A filled area, not an outlined one: it lights up when a file is over it. */
+/* A filled area, not an outlined one: it lights up when a file is over it.
+   One large control, so it walks the same ladder as a button. */
 .drop-zone {
   display: flex;
   flex-direction: column;
@@ -257,7 +192,7 @@ function handleUpload(): void {
   min-height: clamp(13rem, 40vh, 20rem);
   padding: 2rem 1.5rem;
   border-radius: var(--radius-lg);
-  background: var(--surface-2);
+  background: var(--fill);
   text-align: center;
   cursor: pointer;
   transition:
@@ -266,11 +201,11 @@ function handleUpload(): void {
 }
 
 .drop-zone:hover {
-  background: var(--surface-3);
+  background: var(--fill-hover);
 }
 
 .drop-zone.is-over {
-  background: var(--surface-4);
+  background: var(--fill-active);
   box-shadow: var(--focus-ring);
 }
 
@@ -292,7 +227,7 @@ function handleUpload(): void {
   width: 2.5rem;
   height: 2.5rem;
   border-radius: 10px;
-  background: var(--surface-4);
+  background: var(--fill-active);
   font-size: 1.125rem;
   color: var(--text-2);
   transition:
@@ -339,79 +274,23 @@ function handleUpload(): void {
   font-variant-numeric: tabular-nums;
 }
 
-.progress {
-  display: block;
+.drop-zone__progress {
   width: min(100%, 16rem);
-  height: 4px;
-  overflow: hidden;
-  border-radius: var(--radius-full);
-  background: var(--surface-4);
 }
 
-.drop-zone.is-over .progress {
+.drop-zone.is-over .drop-zone__progress {
   background: var(--line-3);
 }
 
-.progress__fill {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: var(--accent);
-  transition: width var(--duration-base) var(--ease);
-}
-
-.progress__fill--indeterminate {
-  animation: progress-slide 1.4s linear infinite;
-}
-
-@keyframes progress-slide {
-  from {
-    transform: translateX(-100%);
-  }
-
-  to {
-    transform: translateX(300%);
-  }
-}
-
 /* ---- Status ---- */
-.status {
-  display: flex;
-  align-items: center;
-  gap: 0.625rem;
-  min-width: 0;
+.upload-status {
   margin-top: 0.75rem;
-  padding: 0.5rem 0.75rem;
-  border-radius: var(--radius-md);
-  background: var(--surface-2);
-  font-size: 0.8125rem;
-  line-height: 1.5;
-  color: var(--text-2);
 }
 
-.status__icon {
-  flex-shrink: 0;
-  align-self: flex-start;
-  margin-top: 0.125rem;
-  font-size: 1rem;
-  color: var(--text-3);
-}
-
-.status--error {
-  background: var(--danger-soft);
-  color: var(--danger);
-}
-
-.status--error .status__icon {
-  color: inherit;
-}
-
-.status--success .status__icon {
-  color: var(--success);
-}
-
-.status__text {
-  min-width: 0;
-  overflow-wrap: anywhere;
+/* A fixed sentence, not a counter: its figures stay proportional. The page
+   class in front outranks the component's own rule whatever order the two
+   stylesheets load in. */
+.upload-page .upload-status {
+  font-variant-numeric: normal;
 }
 </style>

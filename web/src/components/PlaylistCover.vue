@@ -97,7 +97,7 @@ const gridCovers = computed(() => {
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  background: var(--surface-2);
+  background: var(--placeholder);
   color: var(--text-3);
   aspect-ratio: 1 / 1;
   flex-shrink: 0;

@@ -396,7 +396,7 @@ watch(isOpen, (open) => {
 
 /* Desktop: a floating panel at the right edge, clear of the player bar. The
    rest of the window stays usable while it is open. */
-@media (min-width: 768px) {
+@media (--wide) {
   .queue-backdrop {
     padding: 0.5rem 0.5rem calc(var(--player-h) + 0.5rem);
     background: transparent;
@@ -421,7 +421,7 @@ watch(isOpen, (open) => {
   padding: calc(env(safe-area-inset-top, 0px) + 0.75rem) 0.75rem 0.5rem 1rem;
 }
 
-@media (min-width: 768px) {
+@media (--wide) {
   .queue-header {
     padding-top: 0.75rem;
   }

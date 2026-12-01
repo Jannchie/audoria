@@ -9,6 +9,10 @@
  * Two rules hold everywhere: controls have no outline (their fill says what
  * they are), and nothing is marked as selected by an underline (the selected
  * item is a filled, rounded block).
+ *
+ * Fills come from the role variables (--fill, --fill-hover, --fill-active,
+ * --groove, --placeholder), never from a --surface-N: a raised surface shifts
+ * them all at once, so no class here has a rule for where it happens to sit.
  */
 
 /* ==========================================================================
@@ -87,7 +91,7 @@
   height: 1.375rem;
   padding: 0 0.375rem;
   border-radius: var(--radius-sm);
-  background: var(--surface-4);
+  background: var(--fill);
   color: var(--text-2);
   font-family: var(--font-mono);
   font-size: 0.6875rem;
@@ -242,7 +246,7 @@
   padding: 0 0.75rem;
   border: none;
   border-radius: var(--radius-md);
-  background: var(--surface-2);
+  background: var(--fill);
   font-family: inherit;
   font-size: 0.875rem;
   font-weight: 500;
@@ -265,13 +269,13 @@
 }
 
 .btn:hover {
-  background: var(--surface-3);
+  background: var(--fill-hover);
 }
 
 .btn:active,
 .btn.is-active,
 .btn[aria-pressed='true'] {
-  background: var(--surface-4);
+  background: var(--fill-active);
 }
 
 .btn:disabled,
@@ -282,7 +286,7 @@
 }
 
 .btn--secondary {
-  background: var(--surface-2);
+  background: var(--fill);
 }
 
 /* The main action of a view: one per view. */
@@ -302,7 +306,7 @@
 }
 
 .btn--ghost:hover {
-  background: var(--surface-3);
+  background: var(--fill-hover);
   color: var(--text);
 }
 
@@ -347,14 +351,14 @@
 }
 
 .icon-btn:hover {
-  background: var(--surface-3);
+  background: var(--fill-hover);
   color: var(--text);
 }
 
 .icon-btn:active,
 .icon-btn.is-active,
 .icon-btn[aria-pressed='true'] {
-  background: var(--surface-4);
+  background: var(--fill-active);
   color: var(--text);
 }
 
@@ -378,8 +382,13 @@
 
 /* Filled like a secondary button, for an icon button that stands alone. */
 .icon-btn--filled {
-  background: var(--surface-2);
+  background: var(--fill);
   color: var(--text);
+}
+
+/* Disabled, it keeps its fill: only the glyph dims. */
+.icon-btn--filled:disabled {
+  background: var(--fill);
 }
 
 .icon-btn--primary,
@@ -394,28 +403,13 @@
 }
 
 .icon-btn--primary:disabled {
-  background: var(--surface-3);
+  background: var(--fill-hover);
   color: var(--text-3);
 }
 
 /* The play key. */
 .icon-btn--round {
   border-radius: 50%;
-}
-
-/* On a floating layer (--pop) the fills step up once so they still show. */
-.dialog .btn:not(.btn--primary):not(.btn--danger):not(.btn--ghost),
-.popover .btn:not(.btn--primary):not(.btn--danger):not(.btn--ghost),
-.dialog .icon-btn--filled,
-.popover .icon-btn--filled {
-  background: var(--surface-4);
-}
-
-.dialog .btn:not(.btn--primary):not(.btn--danger):hover,
-.popover .btn:not(.btn--primary):not(.btn--danger):hover,
-.dialog .icon-btn:not(.icon-btn--primary):hover,
-.popover .icon-btn:not(.icon-btn--primary):hover {
-  background: var(--line-2);
 }
 
 /* Fingers need 44px; a mouse does not. */
@@ -449,7 +443,7 @@
   padding: 0.3125rem 0.625rem;
   border: none;
   border-radius: var(--radius-md);
-  background: var(--surface-2);
+  background: var(--fill);
   font-family: inherit;
   font-size: 0.875rem;
   line-height: 1.4;
@@ -465,12 +459,14 @@
   color: var(--text-3);
 }
 
-.input:hover {
-  background: var(--surface-3);
+/* A field that cannot be used does not answer the pointer. :where() keeps the
+   rule as light as :focus below, which has to win over it. */
+.input:hover:where(:enabled) {
+  background: var(--fill-hover);
 }
 
 .input:focus {
-  background: var(--surface-2);
+  background: var(--fill);
   box-shadow: var(--focus-ring);
 }
 
@@ -506,7 +502,7 @@ textarea.input {
   height: 2rem;
   padding: 0 0.625rem;
   border-radius: var(--radius-md);
-  background: var(--surface-2);
+  background: var(--fill);
   color: var(--text-3);
   cursor: text;
   transition:
@@ -520,11 +516,11 @@ textarea.input {
 }
 
 .search-field:hover {
-  background: var(--surface-3);
+  background: var(--fill-hover);
 }
 
 .search-field:focus-within {
-  background: var(--surface-2);
+  background: var(--fill);
   box-shadow: var(--focus-ring);
 }
 
@@ -544,24 +540,6 @@ textarea.input {
 
 .search-field__input::placeholder {
   color: var(--text-3);
-}
-
-/* On a floating layer the field steps up, like the buttons. */
-.dialog .input,
-.popover .input,
-.dialog .search-field,
-.popover .search-field {
-  background: var(--surface-4);
-}
-
-.dialog .input:hover,
-.popover .input:hover {
-  background: var(--line-2);
-}
-
-.dialog .input:focus,
-.popover .input:focus {
-  background: var(--surface-4);
 }
 
 @media (pointer: coarse) {
@@ -657,7 +635,7 @@ textarea.input {
   max-width: 100%;
   padding: 2px;
   border-radius: 10px;
-  background: var(--surface-2);
+  background: var(--fill);
 }
 
 .segmented__option {
@@ -691,13 +669,18 @@ textarea.input {
 .segmented__option[aria-pressed='true'],
 .segmented__option[aria-selected='true'],
 .segmented__option[aria-current='page'] {
-  background: var(--surface-4);
+  background: var(--fill-active);
   color: var(--text);
 }
 
 .segmented__option:disabled {
   color: var(--text-disabled);
   cursor: not-allowed;
+}
+
+/* The choice still shows while the control is locked, a step quieter. */
+.segmented__option:is(.is-active, [aria-pressed='true'], [aria-selected='true'], [aria-current='page']):disabled {
+  background: var(--fill-hover);
 }
 
 /* Beside a label, inside a row. */
@@ -721,21 +704,6 @@ textarea.input {
   flex: 1;
 }
 
-/* On a floating layer the well and the chosen block both step up. */
-.dialog .segmented,
-.popover .segmented {
-  background: var(--surface-4);
-}
-
-.dialog .segmented__option.is-active,
-.dialog .segmented__option[aria-pressed='true'],
-.dialog .segmented__option[aria-selected='true'],
-.popover .segmented__option.is-active,
-.popover .segmented__option[aria-pressed='true'],
-.popover .segmented__option[aria-selected='true'] {
-  background: var(--line-3);
-}
-
 /* Pill. As a <button> it is a filter: light when on.
    As a <span> it is a tag (add .chip--success and friends for status). */
 .chip {
@@ -747,7 +715,7 @@ textarea.input {
   padding: 0 0.75rem;
   border: none;
   border-radius: var(--radius-full);
-  background: var(--surface-2);
+  background: var(--fill);
   font-family: inherit;
   font-size: 0.8125rem;
   font-weight: 500;
@@ -766,9 +734,11 @@ a.chip {
     color var(--duration-fast) var(--ease);
 }
 
-button.chip:hover,
+/* Like a field, a filter that cannot be used does not answer the pointer;
+   :where() keeps the chosen one's own hover rule ahead of this. */
+button.chip:hover:where(:enabled),
 a.chip:hover {
-  background: var(--surface-3);
+  background: var(--fill-hover);
   color: var(--text);
 }
 
@@ -818,7 +788,7 @@ a.chip:hover {
   padding: 0;
   border: none;
   border-radius: var(--radius-full);
-  background: var(--surface-4);
+  background: var(--groove);
   cursor: pointer;
   transition: background-color var(--duration-base) var(--ease);
 }
@@ -909,12 +879,12 @@ a.chip:hover {
 }
 
 .list-row:hover {
-  background: var(--surface-3);
+  background: var(--fill-hover);
 }
 
 .list-row.is-selected,
 .list-row[aria-selected='true'] {
-  background: var(--surface-4);
+  background: var(--fill-active);
 }
 
 /* Position in the list; the row shows <SoundWave> here when it is playing. */
@@ -937,7 +907,7 @@ a.chip:hover {
   height: 2.5rem;
   overflow: hidden;
   border-radius: var(--radius-sm);
-  background: var(--surface-2);
+  background: var(--placeholder);
   color: var(--text-3);
 }
 
@@ -1001,7 +971,8 @@ a.chip:hover {
   }
 }
 
-/* A filled box for the few things that need one. */
+/* A filled box for the few things that need one. A raised surface: what lies
+   on it reads the stepped-up roles (see style.css). */
 .panel {
   border-radius: var(--radius-lg);
   background: var(--surface-2);
@@ -1035,7 +1006,7 @@ a.chip:hover {
 .cover-card:hover,
 .cover-card:focus-visible,
 .cover-card.is-selected {
-  background: var(--surface-2);
+  background: var(--fill);
 }
 
 .cover-card__art {
@@ -1043,11 +1014,12 @@ a.chip:hover {
   overflow: hidden;
   aspect-ratio: 1;
   border-radius: var(--radius-md);
-  background: var(--surface-2);
+  background: var(--placeholder);
 }
 
+/* The card behind it has just taken the same fill. */
 .cover-card:hover .cover-card__art {
-  background: var(--surface-3);
+  background: var(--fill-hover);
 }
 
 .cover-card__title {
@@ -1189,7 +1161,7 @@ a.chip:hover {
 
 .skeleton {
   border-radius: var(--radius-sm);
-  background: var(--surface-2);
+  background: var(--placeholder);
   animation: skeleton-pulse 1.4s ease-in-out infinite;
 }
 
@@ -1217,7 +1189,7 @@ a.chip:hover {
   height: 2.5rem;
   margin-bottom: 0.875rem;
   border-radius: 10px;
-  background: var(--surface-2);
+  background: var(--fill);
   font-size: 1.125rem;
   color: var(--text-2);
 }

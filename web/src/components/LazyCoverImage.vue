@@ -52,7 +52,7 @@ watch(() => props.src, () => {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background-color: var(--surface-2);
+  background-color: var(--placeholder);
   background-position: center;
   background-size: cover;
 }

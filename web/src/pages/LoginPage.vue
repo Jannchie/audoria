@@ -32,7 +32,7 @@ async function handleSubmit(): Promise<void> {
 
 <template>
   <div class="login-page">
-    <main class="login-card">
+    <main class="panel login-card">
       <span class="login-brand">
         <span class="login-brand__mark">
           <AudoriaLogo :size="20" />
@@ -100,9 +100,9 @@ async function handleSubmit(): Promise<void> {
 </template>
 
 <style scoped>
-/* Outside the app shell: the form alone, as a card in the middle of the
-   window, on the same face the pages have. Sits a little above centre, where
-   the eye lands. */
+/* Outside the app shell: the form alone, as a card (a .panel) in the middle
+   of the window, on the same face the pages have. Sits a little above centre,
+   where the eye lands. */
 .login-page {
   display: flex;
   flex-direction: column;
@@ -128,21 +128,6 @@ async function handleSubmit(): Promise<void> {
   width: 100%;
   max-width: 22.5rem;
   padding: 1.5rem;
-  border-radius: var(--radius-lg);
-  background: var(--surface-2);
-}
-
-/* On the card's fill the field steps up once, the way it does on a dialog. */
-.login-card .input {
-  background: var(--surface-4);
-}
-
-.login-card .input:hover:not(:disabled) {
-  background: var(--line-2);
-}
-
-.login-card .input:focus {
-  background: var(--surface-4);
 }
 
 .login-brand {
@@ -161,7 +146,7 @@ async function handleSubmit(): Promise<void> {
   width: 2rem;
   height: 2rem;
   border-radius: var(--radius-md);
-  background: var(--surface-4);
+  background: var(--fill);
 }
 
 .login-form {

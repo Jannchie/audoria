@@ -3,15 +3,14 @@ import type { TrackSortKey } from '../composables/useTrackSort'
 import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
-import LazyCoverImage from '../components/LazyCoverImage.vue'
 import PlaylistCover from '../components/PlaylistCover.vue'
-import SoundWave from '../components/SoundWave.vue'
-import TrackPlayMeta from '../components/TrackPlayMeta.vue'
+import SelectionBar from '../components/SelectionBar.vue'
+import TrackList from '../components/TrackList.vue'
+import TrackRow from '../components/TrackRow.vue'
 import { useAuth } from '../composables/useAuth'
 import { useConfirm } from '../composables/useConfirm'
 import { useContextMenu } from '../composables/useContextMenu'
 import { useListSelection } from '../composables/useListSelection'
-import { resolveApiUrl } from '../composables/useMusic'
 import { usePlayerState } from '../composables/usePlayerState'
 import {
   useDeletePlaylist,
@@ -22,7 +21,7 @@ import {
 import { useToast } from '../composables/useToast'
 import { useTrackContextMenu } from '../composables/useTrackContextMenu'
 import { sortTracks } from '../composables/useTrackSort'
-import { formatTrackDuration } from '../utils/audio'
+import { formatTotalDuration } from '../utils/audio'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -48,8 +47,6 @@ const {
 } = usePlayerState()
 const { confirm } = useConfirm()
 const toast = useToast()
-const skeletonTitleWidths = [72, 56, 80, 48, 68, 60]
-const skeletonMetaWidths = [38, 30, 44, 26, 40, 34]
 const { buildItems } = useTrackContextMenu()
 const { openFromEvent, openFromAnchor } = useContextMenu()
 
@@ -82,11 +79,6 @@ const isManualOrder = computed(() => sortKey.value === 'manual')
 // Reordering is a write, so guests only get the manual order to read.
 const canReorder = computed(() => isManualOrder.value && !isGuest.value)
 
-function trackCoverUrl(track: { coverUrl: string | null, coverThumbUrl: string | null }): string {
-  const url = track.coverThumbUrl ?? track.coverUrl
-  return url ? resolveApiUrl(url) : ''
-}
-
 const selection = useListSelection(() => tracks.value.map(track => track.id))
 
 watch(tracks, (list) => {
@@ -109,22 +101,9 @@ watch(playlist, (value) => {
   syncTrackContext(value.tracks, { type: 'playlist', playlistId: playlistId.value })
 }, { immediate: true })
 
-function formatDuration(seconds: number): string {
-  const minutes = Math.floor(seconds / 60)
-  const hours = Math.floor(minutes / 60)
-  const remainingMinutes = minutes % 60
-  if (hours > 0) {
-    return `${hours}h ${remainingMinutes}m`
-  }
-  return `${remainingMinutes}m`
-}
-
 function isTrackActive(trackId: string): boolean {
   return currentTrackId.value === trackId && isCurrentPlaylistContext.value
 }
-
-// The index column is as wide as the longest row number.
-const indexDigits = computed(() => Math.max(2, String(tracks.value.length).length))
 
 function playTrack(trackId: string, event?: MouseEvent): void {
   if (!playlist.value || !playlistId.value) {
@@ -331,30 +310,21 @@ function handleTrackContextMenu(trackId: string, event: MouseEvent): void {
   openFromEvent(event, menuItemsForTrack(trackId))
 }
 
-function openTrackMoreMenu(trackId: string, event: MouseEvent): void {
-  event.stopPropagation()
-  const anchor = event.currentTarget as HTMLElement | null
-  if (anchor) {
-    openFromAnchor(anchor, menuItemsForTrack(trackId))
-  }
+function openTrackMoreMenu(trackId: string, anchor: HTMLElement): void {
+  openFromAnchor(anchor, menuItemsForTrack(trackId))
 }
 
-function openSelectionMenu(event: MouseEvent): void {
-  event.stopPropagation()
+function openSelectionMenu(anchor: HTMLElement): void {
   const ids = selection.toArray()
   if (ids.length === 0) {
     return
   }
   const byId = new Map(tracks.value.map(track => [track.id, track]))
   const targetTracks = ids.map(id => byId.get(id)).filter(Boolean) as typeof tracks.value
-  const items = buildItems({
+  openFromAnchor(anchor, buildItems({
     tracks: targetTracks,
     playlistContext: playlistId.value ? { playlistId: playlistId.value } : undefined,
-  })
-  const anchor = event.currentTarget as HTMLElement | null
-  if (anchor) {
-    openFromAnchor(anchor, items)
-  }
+  }))
 }
 
 function openSortMenu(event: MouseEvent): void {
@@ -450,7 +420,7 @@ function dropPosition(trackId: string): 'before' | 'after' | null {
     <!-- Error -->
     <div
       v-if="playlistQuery.isError.value"
-      class="page-body track-body track-body--state"
+      class="page-body playlist-detail__state"
     >
       <div
         class="empty-state"
@@ -551,7 +521,7 @@ function dropPosition(trackId: string): 'before' | 'after' | null {
               <span>{{ t('playlist.trackCount', { n: playlist.trackCount }) }}</span>
               <template v-if="playlist.trackCount > 0">
                 <span aria-hidden="true">·</span>
-                <span>{{ formatDuration(playlist.totalDurationSeconds) }}</span>
+                <span>{{ formatTotalDuration(playlist.totalDurationSeconds) }}</span>
               </template>
             </p>
           </div>
@@ -639,7 +609,7 @@ function dropPosition(trackId: string): 'before' | 'after' | null {
       <!-- Empty -->
       <div
         v-if="tracks.length === 0"
-        class="page-body track-body track-body--state"
+        class="page-body playlist-detail__state"
       >
         <div class="empty-state">
           <span class="empty-icon">
@@ -667,136 +637,40 @@ function dropPosition(trackId: string): 'before' | 'after' | null {
       <!-- Track list -->
       <div
         v-else
-        class="page-body track-body"
-        :class="{ 'track-body--selecting': selection.hasSelection.value }"
+        class="page-body"
       >
-        <!-- Numbered at every width: the order of a playlist is part of it. -->
-        <div
-          class="list track-list--numbered"
-          :style="{ '--index-ch': indexDigits }"
+        <TrackList
+          numbered
+          :count="tracks.length"
         >
-          <div
+          <TrackRow
             v-for="(track, index) in tracks"
             :key="track.id"
-            class="track-row list-row"
-            :class="{
-              'is-current': isTrackActive(track.id),
-              'is-selected': selection.isSelected(track.id),
-              'is-dragging': dragTrackId === track.id,
-              'is-drop-before': dropPosition(track.id) === 'before',
-              'is-drop-after': dropPosition(track.id) === 'after',
-            }"
+            :track="track"
+            :index="index + 1"
+            :current="isTrackActive(track.id)"
+            :playing="isTrackActive(track.id) && isPlaying"
+            :selected="selection.isSelected(track.id)"
+            :dragging="dragTrackId === track.id"
+            :drop-position="dropPosition(track.id)"
             :draggable="canReorder"
-            role="button"
-            tabindex="0"
-            :aria-label="isTrackActive(track.id) && isPlaying ? t('library.pauseTrack', { title: track.title || track.filename }) : t('library.playTrack', { title: track.title || track.filename })"
-            :aria-current="isTrackActive(track.id) ? 'true' : undefined"
             @click="playTrack(track.id, $event)"
-            @keydown.enter.self.prevent="playTrack(track.id)"
-            @keydown.space.self.prevent="playTrack(track.id)"
+            @activate="playTrack(track.id)"
             @contextmenu="handleTrackContextMenu(track.id, $event)"
+            @more="openTrackMoreMenu(track.id, $event)"
             @dragstart="handleDragStart(track.id, $event)"
             @dragover="handleDragOver(track.id, $event)"
             @drop="handleDrop(track.id, $event)"
             @dragend="handleDragEnd"
-          >
-            <span
-              class="track-row__index list-row__index"
-              aria-hidden="true"
-            >
-              <span
-                v-if="selection.isSelected(track.id)"
-                class="i-jannchie-check"
-              />
-              <SoundWave
-                v-else-if="isTrackActive(track.id)"
-                :playing="isPlaying"
-              />
-              <template v-else>{{ index + 1 }}</template>
-            </span>
-
-            <div class="track-row__cover list-row__cover">
-              <LazyCoverImage
-                v-if="track.coverUrl"
-                :src="trackCoverUrl(track)"
-                :alt="track.title || track.filename"
-                :thumbhash="track.coverThumbhash"
-                width="40"
-                height="40"
-              />
-              <span
-                v-else
-                class="i-jannchie-music"
-                aria-hidden="true"
-              />
-            </div>
-
-            <div class="list-row__main">
-              <p class="list-row__title">
-                {{ track.title || track.filename }}
-              </p>
-              <p class="list-row__sub">
-                {{ track.artists || track.filename }}
-              </p>
-            </div>
-
-            <span class="track-row__album">{{ track.album }}</span>
-
-            <div class="track-row__info">
-              <TrackPlayMeta :track="track" />
-            </div>
-
-            <span class="track-row__duration list-row__meta">{{ formatTrackDuration(track.durationSeconds) }}</span>
-
-            <span class="list-row__actions">
-              <button
-                type="button"
-                class="icon-btn icon-btn--sm"
-                :aria-label="t('common.actions.moreOptions')"
-                @click.stop="openTrackMoreMenu(track.id, $event)"
-              >
-                <span
-                  class="i-jannchie-dots"
-                  aria-hidden="true"
-                />
-              </button>
-            </span>
-          </div>
-        </div>
+          />
+        </TrackList>
       </div>
 
-      <!-- Batch bar -->
-      <div class="selection-dock">
-        <Transition name="selection-bar">
-          <div
-            v-if="selection.hasSelection.value"
-            class="selection-bar popover"
-            role="toolbar"
-          >
-            <p class="selection-bar__count">
-              {{ t('library.selectedCount', { n: selection.size.value }) }}
-            </p>
-            <button
-              type="button"
-              class="btn btn--sm"
-              @click="openSelectionMenu($event)"
-            >
-              <span
-                class="i-jannchie-dots"
-                aria-hidden="true"
-              />
-              {{ t('common.actions.moreOptions') }}
-            </button>
-            <button
-              type="button"
-              class="btn btn--ghost btn--sm"
-              @click="selection.clear"
-            >
-              {{ t('common.actions.cancel') }}
-            </button>
-          </div>
-        </Transition>
-      </div>
+      <SelectionBar
+        :count="selection.size.value"
+        @more="openSelectionMenu"
+        @clear="selection.clear"
+      />
     </template>
 
     <!-- Loading -->
@@ -811,37 +685,28 @@ function dropPosition(trackId: string): 'before' | 'after' | null {
           <div class="detail-head__skel-line detail-head__skel-line--meta skeleton" />
         </div>
       </div>
-      <div class="page-body track-body">
-        <div class="list track-list--numbered">
-          <div
+      <div class="page-body">
+        <TrackList numbered>
+          <TrackRow
             v-for="i in 6"
             :key="i"
-            class="track-row track-row--skeleton list-row"
-          >
-            <span class="track-row__index list-row__index" />
-            <div class="track-row__skel-cover skeleton" />
-            <div class="list-row__main">
-              <div
-                class="track-row__skel-line skeleton"
-                :style="{ width: `${skeletonTitleWidths[i % skeletonTitleWidths.length]}%` }"
-              />
-              <div
-                class="track-row__skel-line track-row__skel-line--sub skeleton"
-                :style="{ width: `${skeletonMetaWidths[i % skeletonMetaWidths.length]}%` }"
-              />
-            </div>
-          </div>
-        </div>
+            :index="i"
+          />
+        </TrackList>
       </div>
     </template>
   </div>
 </template>
 
-<style scoped src="./track-list.css" />
-
 <style scoped>
+/* An empty or failed playlist: the message sits in the middle of the page. */
+.playlist-detail__state {
+  display: grid;
+  place-items: center;
+}
+
 /* ---- Head: cover, name and facts, actions ----
-   One row from 768px up, where it also sticks (it is a .page-top). On a phone
+   One row in the wide shell, where it also sticks (it is a .page-top). On a phone
    the actions take a second row and the head scrolls away with the page. */
 .detail-head {
   display: grid;
@@ -938,14 +803,14 @@ function dropPosition(trackId: string): 'before' | 'after' | null {
   margin-top: 0.5rem;
 }
 
-@media (max-width: 767px) {
+@media (--phone) {
   .detail-top {
     position: static;
     animation: none;
   }
 }
 
-@media (min-width: 768px) {
+@media (--wide) {
   .detail-head {
     grid-template-areas: 'cover text actions';
     grid-template-columns: 4.5rem minmax(0, 1fr) auto;
@@ -966,7 +831,7 @@ function dropPosition(trackId: string): 'before' | 'after' | null {
   }
 }
 
-@media (min-width: 1024px) {
+@media (--full) {
   .detail-head__sort-text {
     display: inline;
   }

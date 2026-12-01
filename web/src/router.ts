@@ -1,7 +1,34 @@
-import { h, nextTick } from 'vue'
+import { nextTick } from 'vue'
 import { createRouter, createWebHistory } from 'vue-router'
 import { useAppScroll } from './composables/useAppScroll'
 import { authStatus, GUEST_RESTRICTED_PATHS } from './composables/useAuth'
+import LoginPage from './pages/LoginPage.vue'
+
+// A route says how the app shell should stand around its page; App.vue and
+// the player bar read this instead of matching on paths.
+declare module 'vue-router' {
+  interface RouteMeta {
+    /**
+     * How the shell frames the page. Left out: the page scrolls inside the panel.
+     * - `bleed`: the page fills the panel, scrolls on its own and, on a phone,
+     *   paints under the status bar.
+     * - `bare`: no shell around the page at all.
+     */
+    shell?: 'default' | 'bleed' | 'bare'
+    /**
+     * When the player bar (with the tabs under it on a phone) is shown. Left
+     * out: always.
+     * - `wide-only`: in the wide shell; on a phone the page has its own controls.
+     * - `never`: the page brings its own controls at every width.
+     */
+    bottomBar?: 'always' | 'wide-only' | 'never'
+    /**
+     * The page is the player bar opened up: the bar's expand key closes it,
+     * and the document gives up overscroll to the page's own gestures.
+     */
+    expandedPlayer?: boolean
+  }
+}
 
 // Pages scroll inside the shell's panel, not with the window, so positions
 // are kept and put back by hand: where each address was left, or the top.
@@ -17,7 +44,9 @@ const router = createRouter({
     {
       path: '/login',
       name: 'login',
-      component: { render: () => h('div') },
+      // Imported eagerly: it can be the first thing on screen.
+      component: LoginPage,
+      meta: { shell: 'bare' },
     },
     {
       path: '/library',
@@ -53,11 +82,13 @@ const router = createRouter({
       path: '/player',
       name: 'player',
       component: () => import('./pages/PlayerPage.vue'),
+      meta: { shell: 'bleed', bottomBar: 'wide-only', expandedPlayer: true },
     },
     {
       path: '/lyrics-editor/:id',
       name: 'lyrics-editor',
       component: () => import('./pages/LyricsEditorPage.vue'),
+      meta: { shell: 'bleed', bottomBar: 'never' },
     },
     // The statistics page is hidden for now; StatsPage.vue is kept to bring it back.
     {
@@ -81,7 +112,7 @@ router.beforeEach((to, from) => {
   if (authStatus.value === 'guest' && GUEST_RESTRICTED_PATHS.some(path => to.path.startsWith(path))) {
     return '/library'
   }
-  if (authStatus.value === 'authenticated' && to.path === '/login') {
+  if (authStatus.value === 'authenticated' && to.name === 'login') {
     return '/library'
   }
 })

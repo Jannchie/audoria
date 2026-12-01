@@ -288,7 +288,7 @@ const vocalsStore: VocalsStore = {
   }
 }
 
-@media (min-width: 768px) {
+@media (--wide) {
   .lyrics-editor-page {
     /* The shell keeps the panel clear of the status bar. */
     padding-top: 0;

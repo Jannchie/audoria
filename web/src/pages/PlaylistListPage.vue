@@ -3,15 +3,16 @@ import type { Playlist } from '../api/types.gen'
 import { computed, nextTick, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
+import ListToolbar from '../components/ListToolbar.vue'
 import PlaylistCover from '../components/PlaylistCover.vue'
 import SoundWave from '../components/SoundWave.vue'
 import { useAuth } from '../composables/useAuth'
 import { useConfirm } from '../composables/useConfirm'
-import { useContextMenu } from '../composables/useContextMenu'
 import { useDialogFocus } from '../composables/useDialogFocus'
 import { usePlayerState } from '../composables/usePlayerState'
 import { useCreatePlaylist, useDeletePlaylist, usePlaylistDetailFetcher, usePlaylistsQuery } from '../composables/usePlaylists'
 import { useToast } from '../composables/useToast'
+import { formatTotalDuration } from '../utils/audio'
 
 type SortKey = 'updated' | 'created' | 'nameAsc' | 'nameDesc' | 'tracks'
 
@@ -23,9 +24,7 @@ const createPlaylistMutation = useCreatePlaylist()
 const deletePlaylistMutation = useDeletePlaylist()
 const { confirm } = useConfirm()
 const toast = useToast()
-const { openFromAnchor } = useContextMenu()
 const nameInput = ref<HTMLInputElement | null>(null)
-const searchInput = ref<HTMLInputElement | null>(null)
 const createPanel = ref<HTMLElement | null>(null)
 
 const search = ref('')
@@ -36,11 +35,6 @@ const description = ref('')
 const formError = ref('')
 const { onKeydown: trapCreateFocus } = useDialogFocus(showCreate, createPanel, { initialFocus: () => nameInput.value })
 
-function clearSearch(): void {
-  search.value = ''
-  searchInput.value?.focus()
-}
-
 const sortOptions = computed<Array<{ value: SortKey, label: string }>>(() => [
   { value: 'updated', label: t('playlist.sortUpdatedDesc') },
   { value: 'created', label: t('playlist.sortCreatedDesc') },
@@ -48,24 +42,6 @@ const sortOptions = computed<Array<{ value: SortKey, label: string }>>(() => [
   { value: 'nameDesc', label: t('playlist.sortNameDesc') },
   { value: 'tracks', label: t('playlist.sortTracksDesc') },
 ])
-
-const sortLabel = computed(() => sortOptions.value.find(option => option.value === sort.value)?.label ?? '')
-
-function openSortMenu(event: MouseEvent): void {
-  event.stopPropagation()
-  const anchor = event.currentTarget as HTMLElement | null
-  if (!anchor) {
-    return
-  }
-  openFromAnchor(anchor, sortOptions.value.map(option => ({
-    id: `sort:${option.value}`,
-    label: option.label,
-    icon: sort.value === option.value ? 'i-jannchie-check' : 'i-jannchie-dot',
-    onSelect: () => {
-      sort.value = option.value
-    },
-  })))
-}
 
 const filteredPlaylists = computed(() => {
   const source = playlists.value ?? []
@@ -94,16 +70,6 @@ const filteredPlaylists = computed(() => {
 })
 
 const isCreating = computed(() => createPlaylistMutation.isPending.value)
-
-function formatDuration(seconds: number): string {
-  const totalMinutes = Math.floor(seconds / 60)
-  const hours = Math.floor(totalMinutes / 60)
-  const minutes = totalMinutes % 60
-  if (hours > 0) {
-    return `${hours}h ${minutes}m`
-  }
-  return `${minutes}m`
-}
 
 function resetCreateForm(): void {
   name.value = ''
@@ -260,54 +226,13 @@ async function playPlaylist(playlist: Playlist, event: MouseEvent): Promise<void
         </div>
       </header>
 
-      <div class="page-toolbar list-toolbar">
-        <label class="search-field list-search">
-          <span
-            class="i-jannchie-search"
-            aria-hidden="true"
-          />
-          <input
-            ref="searchInput"
-            v-model="search"
-            class="search-field__input"
-            :placeholder="t('playlist.searchPlaceholder')"
-            :aria-label="t('playlist.searchPlaceholder')"
-            type="search"
-            data-shortcut-search
-            aria-keyshortcuts="/ Control+K Meta+K"
-          >
-          <button
-            v-if="search"
-            type="button"
-            class="list-search__clear"
-            :aria-label="t('common.actions.clear')"
-            @click="clearSearch"
-          >
-            <span
-              class="i-jannchie-x"
-              aria-hidden="true"
-            />
-          </button>
-          <kbd
-            v-else
-            class="kbd list-search__kbd"
-            aria-hidden="true"
-          >/</kbd>
-        </label>
-        <button
-          type="button"
-          class="btn btn--ghost list-sort"
-          :aria-label="t('playlist.sortBy')"
-          :title="t('playlist.sortBy')"
-          @click="openSortMenu($event)"
-        >
-          <span
-            class="i-jannchie-arrows-up-down"
-            aria-hidden="true"
-          />
-          <span class="list-sort__text">{{ sortLabel }}</span>
-        </button>
-      </div>
+      <ListToolbar
+        v-model="search"
+        v-model:sort="sort"
+        :placeholder="t('playlist.searchPlaceholder')"
+        :sort-label="t('playlist.sortBy')"
+        :sort-options="sortOptions"
+      />
     </div>
 
     <!-- Error -->
@@ -461,7 +386,7 @@ async function playPlaylist(playlist: Playlist, event: MouseEvent): Promise<void
               <span>{{ t('playlist.trackCount', { n: playlist.trackCount }) }}</span>
               <template v-if="playlist.trackCount > 0">
                 <span aria-hidden="true">·</span>
-                <span>{{ formatDuration(playlist.totalDurationSeconds) }}</span>
+                <span>{{ formatTotalDuration(playlist.totalDurationSeconds) }}</span>
               </template>
             </p>
           </div>
@@ -566,8 +491,6 @@ async function playPlaylist(playlist: Playlist, event: MouseEvent): Promise<void
   </div>
 </template>
 
-<style scoped src="./list-toolbar.css" />
-
 <style scoped>
 /* On a phone the create button is just its plus, so it stays beside the title. */
 @media (max-width: 479px) {
@@ -588,7 +511,7 @@ async function playPlaylist(playlist: Playlist, event: MouseEvent): Promise<void
   row-gap: 0.5rem;
 }
 
-@media (min-width: 768px) {
+@media (--wide) {
   .playlist-grid {
     grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr));
   }

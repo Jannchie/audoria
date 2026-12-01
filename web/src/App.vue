@@ -17,7 +17,7 @@ import { useInputPrompt } from './composables/useInputPrompt'
 import { useKeyboardDetect } from './composables/useKeyboardDetect'
 import { useKeyboardShortcuts } from './composables/useKeyboardShortcuts'
 import { useCreatePlaylist, usePlaylistsQuery } from './composables/usePlaylists'
-import LoginPage from './pages/LoginPage.vue'
+import { MEDIA } from './utils/breakpoints'
 
 interface NavItem {
   name: string
@@ -82,14 +82,19 @@ const tabItems = computed(() => [
 ])
 
 const currentPath = computed(() => route.path)
-const isPlayerPage = computed(() => route.path === '/player')
+// The shell's shape comes from the route's meta (declared in router.ts), so a
+// page says once how it wants to be framed.
+const shellFrame = computed(() => route.meta.shell ?? 'default')
 // Pages that fill the panel and bring their own playback controls.
-const isFullBleedPage = computed(() => isPlayerPage.value || route.path.startsWith('/lyrics-editor/'))
-const isLoginPage = computed(() => route.path === '/login')
-// From 768px the player page keeps the player bar where every other page has
+const isFullBleedPage = computed(() => shellFrame.value === 'bleed')
+const isBarePage = computed(() => shellFrame.value === 'bare')
+// In the wide shell the player page keeps the player bar where every other page has
 // it, so opening the player moves nothing; a phone gets its full-screen controls.
-const isWideShell = useMediaQuery('(min-width: 768px)')
-const hidesBottom = computed(() => route.path.startsWith('/lyrics-editor/') || (isPlayerPage.value && !isWideShell.value))
+const isWideShell = useMediaQuery(MEDIA.wide)
+const hidesBottom = computed(() => {
+  const bottomBar = route.meta.bottomBar ?? 'always'
+  return bottomBar === 'never' || (bottomBar === 'wide-only' && !isWideShell.value)
+})
 
 function isSection(path: string): boolean {
   return currentPath.value === path || currentPath.value.startsWith(`${path}/`)
@@ -130,7 +135,7 @@ async function createPlaylist(): Promise<void> {
 // ---- Labels for the icon-only sidebar ----
 // One floating label, placed by hand: the playlist list scrolls, so a label
 // drawn inside an item would be clipped.
-const isRail = useMediaQuery('(min-width: 768px) and (max-width: 1023.98px)')
+const isRail = useMediaQuery(MEDIA.rail)
 const railTip = ref<{ text: string, top: number } | null>(null)
 
 function showRailTip(event: Event, text: string): void {
@@ -158,7 +163,7 @@ watch(
 )
 
 watchEffect(() => {
-  document.documentElement.classList.toggle('player-page-open', isPlayerPage.value)
+  document.documentElement.classList.toggle('player-page-open', route.meta.expandedPlayer === true)
 })
 </script>
 
@@ -174,18 +179,18 @@ watchEffect(() => {
     />
   </div>
 
-  <!-- Login page (full overlay, no app shell) -->
-  <LoginPage v-else-if="isLoginPage" />
+  <!-- A bare page (login) stands in place of the shell. -->
+  <RouterView v-else-if="isBarePage" />
 
-  <!-- App shell. Hidden rather than unmounted on the login page so the
+  <!-- App shell. Hidden rather than unmounted behind a bare page so the
        PlayerBar's <audio> keeps playing. -->
   <div
     v-if="authReady"
-    v-show="!isLoginPage"
+    v-show="!isBarePage"
     class="shell"
     :class="{ 'shell--bleed': isFullBleedPage, 'shell--no-bottom': hidesBottom }"
   >
-    <!-- Sidebar: full from 1024px, icons only from 768px, absent on a phone. -->
+    <!-- Sidebar: full, an icon rail, or absent on a phone (see utils/breakpoints.ts). -->
     <aside class="sidebar">
       <RouterLink
         to="/"
@@ -303,7 +308,8 @@ watchEffect(() => {
       :ref="setScroller"
       class="shell-main"
     >
-      <RouterView />
+      <!-- A bare page is drawn outside the shell, never twice. -->
+      <RouterView v-if="!isBarePage" />
     </main>
 
     <!-- Player bar across the window, and on a phone the tabs under it.
@@ -366,7 +372,7 @@ watchEffect(() => {
   color: var(--text-3);
 }
 
-/* ---- Shell: page above, player bar and tabs below; sidebar from 768px ---- */
+/* ---- Shell: page above, player bar and tabs below; sidebar in the wide shell ---- */
 .shell {
   display: grid;
   grid-template:
@@ -406,7 +412,7 @@ watchEffect(() => {
   background: var(--pop);
 }
 
-@media (min-width: 768px) {
+@media (--wide) {
   .shell,
   .shell--bleed {
     grid-template:
@@ -433,7 +439,7 @@ watchEffect(() => {
   }
 }
 
-@media (min-width: 1024px) {
+@media (--full) {
   .shell,
   .shell--bleed {
     grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
@@ -445,7 +451,7 @@ watchEffect(() => {
   display: none;
 }
 
-@media (min-width: 768px) {
+@media (--wide) {
   .sidebar {
     grid-area: side;
     display: flex;
@@ -597,7 +603,7 @@ watchEffect(() => {
   transform: translateY(-50%);
 }
 
-@media (min-width: 1024px) {
+@media (--full) {
   .sidebar-brand {
     justify-content: flex-start;
     padding: 0 0.625rem;
@@ -650,7 +656,7 @@ watchEffect(() => {
   padding: 0 0.5rem env(safe-area-inset-bottom, 0px);
 }
 
-@media (min-width: 768px) {
+@media (--wide) {
   .tabs {
     display: none;
   }

@@ -2,8 +2,10 @@
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
-import { findLyricLineAtTime, useLyrics, useLyricsDoc } from '../composables/useLyrics'
+import { useLyrics, useLyricsDoc } from '../composables/useLyrics'
 import { buildDownloadUrl, resolveApiUrl, useMusicQuery } from '../composables/useMusic'
+import { attachPlaybackOutput, usePlaybackControls } from '../composables/usePlaybackControls'
+import { usePlayerSeek } from '../composables/usePlayerSeek'
 import { usePlayerState } from '../composables/usePlayerState'
 import { usePlayTracker } from '../composables/usePlayTracker'
 import { useQueuePanel } from '../composables/useQueuePanel'
@@ -19,13 +21,10 @@ const { t } = useI18n()
 const audioRef = ref<HTMLAudioElement | null>(null)
 const volumeSlider = ref<HTMLInputElement | null>(null)
 const isVolumeDragging = ref(false)
-// The position under the pointer while the seek bar is dragged.
-const scrubTime = ref<number | null>(null)
 const volumePreview = ref<number | null>(null)
 const pendingResumeTime = ref<number | null>(null)
 const { data: tracks, isPending: isTracksPending } = useMusicQuery()
 const {
-  currentTrackId,
   isPlaying,
   playMode,
   currentTime,
@@ -39,9 +38,6 @@ const {
   setVolume,
   toggleMute,
   getAutoAdvanceTrackId,
-  getNextTrackId,
-  getPreviousTrackId,
-  playbackContext,
   pruneQueue,
   getResumeTime,
   syncTrackContext,
@@ -50,26 +46,15 @@ const {
   finalizeSeek,
 } = usePlayerState()
 const { toggle: toggleQueuePanel, isOpen: isQueueOpen } = useQueuePanel()
-
-const currentTrack = computed(() => {
-  const items = tracks.value ?? []
-  if (items.length === 0) {
-    return null
-  }
-  if (currentTrackId.value) {
-    return items.find(item => item.id === currentTrackId.value) ?? null
-  }
-  const contextTrackIds = playbackContext.value?.trackIds ?? []
-  for (const trackId of contextTrackIds) {
-    const track = items.find(item => item.id === trackId)
-    if (track) {
-      return track
-    }
-  }
-  return items[0]
-})
-
-const resolvedCurrentTrackId = computed(() => currentTrack.value?.id ?? null)
+const {
+  currentTrack,
+  resolvedCurrentTrackId,
+  playModeIcon,
+  playModeLabel,
+  next,
+  previous,
+  togglePlay,
+} = usePlaybackControls()
 
 usePlayTracker(audioRef, () => resolvedCurrentTrackId.value)
 
@@ -91,44 +76,7 @@ const currentTrackCoverUrl = computed(() => {
 syncTrackLight(currentTrackCoverUrl, () => currentTrack.value?.coverThumbhash)
 const lyricsDoc = useLyricsDoc(() => currentTrack.value)
 const { parsed } = useLyrics(() => lyricsDoc.value)
-
-const playModeIcon = computed(() => {
-  if (playMode.value === 'sequence') {
-    return 'i-jannchie-sequence'
-  }
-  if (playMode.value === 'repeat-all') {
-    return 'i-jannchie-repeat'
-  }
-  if (playMode.value === 'repeat-one') {
-    return 'i-jannchie-repeat-one'
-  }
-  return 'i-jannchie-shuffle'
-})
-
-const playModeLabel = computed(() => {
-  let mode: string
-  switch (playMode.value) {
-    case 'sequence': {
-      mode = t('player.playModes.sequence')
-
-      break
-    }
-    case 'repeat-all': {
-      mode = t('player.playModes.repeatAll')
-
-      break
-    }
-    case 'repeat-one': {
-      mode = t('player.playModes.repeatOne')
-
-      break
-    }
-    default: {
-      mode = t('player.playModes.shuffle')
-    }
-  }
-  return t('player.playModeLabel', { mode })
-})
+const { displayedCurrentTime, lyricAt, scrubTime } = usePlayerSeek(() => parsed.value)
 
 const volumeIcon = computed(() => {
   if (muted.value || volume.value === 0) {
@@ -139,12 +87,6 @@ const volumeIcon = computed(() => {
   }
   return 'i-jannchie-volume'
 })
-
-const displayedCurrentTime = computed(() => scrubTime.value ?? currentTime.value)
-
-function lyricAt(seconds: number): string | null {
-  return findLyricLineAtTime(parsed.value, seconds)?.text || null
-}
 
 const displayedVolume = computed(() => {
   if (volumePreview.value !== null) {
@@ -221,40 +163,6 @@ function handleLoaded(): void {
   }
 }
 
-function handleNext(): void {
-  const nextId = getNextTrackId(tracks.value ?? [])
-  if (nextId) {
-    const isUpNext = upNextQueue.value[0] === nextId
-    selectTrack(nextId, { contextTracks: tracks.value ?? [], consumeUpNext: isUpNext })
-    setPlaying(true)
-  }
-}
-
-function handlePrev(): void {
-  const prevId = getPreviousTrackId(tracks.value ?? [])
-  if (prevId) {
-    selectTrack(prevId, { contextTracks: tracks.value ?? [], history: 'skip' })
-    setPlaying(true)
-  }
-}
-
-function togglePlayPause(): void {
-  const audio = audioRef.value
-  if (!audio) {
-    return
-  }
-  if (audio.paused) {
-    if (!currentTrackId.value && resolvedCurrentTrackId.value) {
-      selectTrack(resolvedCurrentTrackId.value, { contextTracks: tracks.value ?? [] })
-    }
-    audio.play().then(() => setPlaying(true)).catch(handlePlayRejection)
-  }
-  else {
-    audio.pause()
-    setPlaying(false)
-  }
-}
-
 function handleSeek(seconds: number): void {
   const audio = audioRef.value
   if (!audio) {
@@ -290,10 +198,10 @@ function goToPlayer(): void {
   router.push('/player')
 }
 
-// The bar stays put on the player page (from 768px), so its expand key
+// The bar stays put on the player page (in the wide shell), so its expand key
 // doubles as the way back instead of jumping to a second set of controls.
 const route = useRoute()
-const isOnPlayerPage = computed(() => route.path === '/player')
+const isOnPlayerPage = computed(() => route.meta.expandedPlayer === true)
 
 function togglePlayerPage(): void {
   if (isOnPlayerPage.value) {
@@ -334,6 +242,21 @@ function handleVolumeCommit(event?: Event): void {
   volumePreview.value = null
   isVolumeDragging.value = false
 }
+
+// Play/pause, from wherever it is asked for (this bar, the player page, a
+// key), acts on the element itself: see togglePlay in usePlaybackControls.
+watch(audioRef, (audio, _previous, onCleanup) => {
+  if (!audio) {
+    return
+  }
+  onCleanup(attachPlaybackOutput({
+    isPaused: () => audio.paused,
+    play: () => {
+      audio.play().then(() => setPlaying(true)).catch(handlePlayRejection)
+    },
+    pause: () => audio.pause(),
+  }))
+})
 
 // Sync volume to audio element
 watch(actualAudioVolume, (v) => {
@@ -448,7 +371,7 @@ watch([tracks, isTracksPending], ([items, pending]) => {
         :title="`${t('common.actions.previousTrack')} (P)`"
         aria-keyshortcuts="P"
         icon="i-jannchie-fill-skip-back"
-        @click="handlePrev"
+        @click="previous"
       />
       <IconButton
         class="playerbar-play"
@@ -459,14 +382,14 @@ watch([tracks, isTracksPending], ([items, pending]) => {
         :icon="isPlaying ? 'i-jannchie-fill-pause' : 'i-jannchie-fill-play'"
         tone="primary"
         round
-        @click="togglePlayPause"
+        @click="togglePlay"
       />
       <IconButton
         :aria-label="t('common.actions.nextTrack')"
         :title="`${t('common.actions.nextTrack')} (N)`"
         aria-keyshortcuts="N"
         icon="i-jannchie-fill-skip-forward"
-        @click="handleNext"
+        @click="next"
       />
     </div>
 
@@ -478,7 +401,6 @@ watch([tracks, isTracksPending], ([items, pending]) => {
         :current-time="currentTime"
         :duration="duration"
         :lyric-at="lyricAt"
-        :load="isPlaying"
         @seek="handleSeek"
         @scrub="scrubTime = $event"
       />
@@ -563,14 +485,14 @@ watch([tracks, isTracksPending], ([items, pending]) => {
   padding: 0.625rem 0.75rem 0.25rem;
 }
 
-@media (max-width: 767.98px) {
+@media (--phone) {
   .playerbar-seek {
     padding: 0 0.25rem;
     pointer-events: none;
   }
 }
 
-/* Shown from 768px on. */
+/* Shown in the wide shell only. */
 .playerbar-wide {
   display: none;
 }
@@ -700,7 +622,7 @@ watch([tracks, isTracksPending], ([items, pending]) => {
 /* ── Desktop: one row across the window, under the sidebar and the page.
    Keys and waveform sit side by side rather than stacked, so a click aimed
    at a key never lands on the waveform and vice versa. ── */
-@media (min-width: 768px) {
+@media (--wide) {
   .playerbar {
     grid-template: 'track transport seek side' auto / minmax(0, 15rem) auto minmax(0, 1fr) auto;
     gap: 1.5rem;
@@ -738,7 +660,7 @@ watch([tracks, isTracksPending], ([items, pending]) => {
   }
 
   /* On a tablet the rail and the keys leave little room: the track keeps its cover. */
-  @media (max-width: 1023.98px) {
+  @media (--rail) {
     .playerbar {
       grid-template-columns: auto auto minmax(0, 1fr) auto;
       gap: 1rem;
@@ -801,7 +723,7 @@ watch([tracks, isTracksPending], ([items, pending]) => {
   cursor: pointer;
 }
 
-@media (min-width: 1024px) {
+@media (--full) {
   .volume-slider {
     display: block;
   }

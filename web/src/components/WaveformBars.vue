@@ -14,28 +14,19 @@ const props = withDefaults(defineProps<{
   progress: number
   /** Pointer position, 0–1, while it hovers the bar; null otherwise. */
   hover?: number | null
-  /** Track length in seconds, when known: very long tracks are not measured. */
-  duration?: number | null
-  /** Whether the audio may be fetched to measure the real levels (see useWaveform). */
-  load?: boolean
   /** Bar width and the space between bars, in px. */
   barWidth?: number
   gap?: number
 }>(), {
   trackId: null,
   hover: null,
-  duration: null,
-  load: true,
   barWidth: 2,
   gap: 2,
 })
 
 const root = ref<HTMLElement | null>(null)
 const { width } = useElementSize(root)
-const { levels } = useWaveform(() => props.trackId, {
-  load: () => props.load,
-  duration: () => props.duration,
-})
+const { levels } = useWaveform(() => props.trackId)
 
 const count = computed(() => Math.max(0, Math.floor((width.value + props.gap) / (props.barWidth + props.gap))))
 const heights = computed(() => resampleLevels(levels.value, count.value).map(level => `${Math.round(level * 100)}%`))

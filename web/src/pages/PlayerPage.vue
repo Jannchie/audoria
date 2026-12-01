@@ -14,9 +14,11 @@ import { useAuth } from '../composables/useAuth'
 import { useCoverPalette } from '../composables/useCoverPalette'
 import { useDragScroll } from '../composables/useDragScroll'
 import { applyReadingCorrection, useFurigana } from '../composables/useFurigana'
-import { findLyricLineAtTime, layoutLyricLine, useLyrics, useLyricsDoc } from '../composables/useLyrics'
-import { resolveApiUrl, useMusicQuery, useUpdateLyrics } from '../composables/useMusic'
+import { layoutLyricLine, useLyrics, useLyricsDoc } from '../composables/useLyrics'
+import { resolveApiUrl, useUpdateLyrics } from '../composables/useMusic'
 import { usePlaybackClock } from '../composables/usePlaybackClock'
+import { usePlaybackControls } from '../composables/usePlaybackControls'
+import { usePlayerSeek } from '../composables/usePlayerSeek'
 import { usePlayerState } from '../composables/usePlayerState'
 import { useQueuePanel } from '../composables/useQueuePanel'
 import { useSettings } from '../composables/useSettings'
@@ -27,55 +29,36 @@ import { getSourceDisplay } from '../utils/source'
 const ShaderGradient = defineAsyncComponent(() => import('@shader-gradient/vue').then(module => module.ShaderGradient))
 const ShaderGradientCanvas = defineAsyncComponent(() => import('@shader-gradient/vue').then(module => module.ShaderGradientCanvas))
 
-const { data: tracks } = useMusicQuery()
 const { t } = useI18n()
 const { coverEffect, coverEffectEnabled } = useSettings()
 const router = useRouter()
 const { toggle: toggleQueuePanel, isOpen: isQueueOpen } = useQueuePanel()
-// Where a drag on the waveform is, so the time beside it follows the pointer.
-const scrubTime = ref<number | null>(null)
 const lyricShiftMs = ref(100)
 const lyricError = ref('')
 const isLyricsToolbarOpen = ref(false)
 const updateLyricsMutation = useUpdateLyrics()
 const {
-  currentTrackId,
   isPlaying,
   currentTime,
   duration,
   playMode,
-  playbackContext,
-  selectTrack,
   setPlaying,
   cyclePlayMode,
   requestSeek,
-  getNextTrackId,
-  getPreviousTrackId,
-  upNextQueue,
 } = usePlayerState()
+// The same track and transport as the player bar: one implementation for both.
+const {
+  currentTrack,
+  resolvedCurrentTrackId,
+  playModeIcon,
+  playModeLabel,
+  next,
+  previous,
+  togglePlay,
+} = usePlaybackControls()
 
 const lyricsContainer = ref<HTMLDivElement | null>(null)
 const { isDragging: isLyricsDragging, isDragScrolling: isLyricsDragScrolling } = useDragScroll(lyricsContainer)
-
-const currentTrack = computed(() => {
-  const items = tracks.value ?? []
-  if (items.length === 0) {
-    return null
-  }
-  if (currentTrackId.value) {
-    return items.find(item => item.id === currentTrackId.value) ?? null
-  }
-  const contextTrackIds = playbackContext.value?.trackIds ?? []
-  for (const trackId of contextTrackIds) {
-    const track = items.find(item => item.id === trackId)
-    if (track) {
-      return track
-    }
-  }
-  return items[0]
-})
-
-const resolvedCurrentTrackId = computed(() => currentTrack.value?.id ?? null)
 
 const currentTrackCoverUrl = computed(() => {
   if (!currentTrack.value?.coverUrl) {
@@ -160,6 +143,7 @@ const isSavingLyrics = computed(() => updateLyricsMutation.isPending.value)
 const lyricsDoc = useLyricsDoc(() => currentTrack.value)
 const ttmlExportUrl = computed(() => currentTrack.value ? resolveApiUrl(`/music/${encodeURIComponent(currentTrack.value.id)}/lyrics/ttml`) : undefined)
 const { parsed, isTimeSynced, plainText, currentLineIndex } = useLyrics(() => lyricsDoc.value)
+const { displayedCurrentTime, lyricAt, scrubTime } = usePlayerSeek(() => parsed.value)
 
 const hasLyrics = computed(() => Boolean(currentLyrics.value?.trim()))
 
@@ -248,47 +232,6 @@ async function saveLyricsDoc(trackId: string, doc: LyricsDoc, nextDoc: LyricsDoc
   }
 }
 
-const playModeIcon = computed(() => {
-  if (playMode.value === 'sequence') {
-    return 'i-jannchie-sequence'
-  }
-  if (playMode.value === 'repeat-all') {
-    return 'i-jannchie-repeat'
-  }
-  if (playMode.value === 'repeat-one') {
-    return 'i-jannchie-repeat-one'
-  }
-  return 'i-jannchie-shuffle'
-})
-
-const playModeLabel = computed(() => {
-  let mode: string
-  switch (playMode.value) {
-    case 'sequence': {
-      mode = t('player.playModes.sequence')
-      break
-    }
-    case 'repeat-all': {
-      mode = t('player.playModes.repeatAll')
-      break
-    }
-    case 'repeat-one': {
-      mode = t('player.playModes.repeatOne')
-      break
-    }
-    default: {
-      mode = t('player.playModes.shuffle')
-    }
-  }
-  return t('player.playModeLabel', { mode })
-})
-
-const displayedCurrentTime = computed(() => scrubTime.value ?? currentTime.value)
-
-function lyricAt(seconds: number): string | null {
-  return findLyricLineAtTime(parsed.value, seconds)?.text || null
-}
-
 const isEditOpen = ref(false)
 function openEdit(): void {
   if (!currentTrack.value) {
@@ -327,30 +270,6 @@ async function shiftCurrentLyrics(direction: -1 | 1): Promise<void> {
     return
   }
   await saveLyricsDoc(track.id, doc, shiftLyricsDoc(doc, direction * lyricShiftMs.value))
-}
-
-function handleNext(): void {
-  const nextId = getNextTrackId(tracks.value ?? [])
-  if (nextId) {
-    const isUpNext = upNextQueue.value[0] === nextId
-    selectTrack(nextId, { contextTracks: tracks.value ?? [], consumeUpNext: isUpNext })
-    setPlaying(true)
-  }
-}
-
-function handlePrev(): void {
-  const prevId = getPreviousTrackId(tracks.value ?? [])
-  if (prevId) {
-    selectTrack(prevId, { contextTracks: tracks.value ?? [], history: 'skip' })
-    setPlaying(true)
-  }
-}
-
-function togglePlayPause(): void {
-  if (!currentTrackId.value && resolvedCurrentTrackId.value) {
-    selectTrack(resolvedCurrentTrackId.value, { contextTracks: tracks.value ?? [] })
-  }
-  setPlaying(!isPlaying.value)
 }
 
 // Word-by-word highlighting: each frame, every timed piece of the active line gets its progress
@@ -567,7 +486,7 @@ watch([resolvedCurrentTrackId, isTimeSynced], () => {
     </header>
 
     <div class="player-main">
-      <!-- The cover with the track under it; beside the lyrics from 768px on -->
+      <!-- The cover with the track under it; beside the lyrics in the wide shell -->
       <div class="player-now">
         <div class="now">
           <HoloCoverArt
@@ -756,7 +675,6 @@ watch([resolvedCurrentTrackId, isTimeSynced], () => {
           :current-time="currentTime"
           :duration="duration"
           :lyric-at="lyricAt"
-          :load="isPlaying"
           @seek="requestSeek"
           @scrub="scrubTime = $event"
         />
@@ -778,7 +696,7 @@ watch([resolvedCurrentTrackId, isTimeSynced], () => {
             icon="i-jannchie-fill-skip-back"
             :aria-label="t('common.actions.previousTrack')"
             :title="`${t('common.actions.previousTrack')} (P)`"
-            @click="handlePrev"
+            @click="previous"
           />
           <IconButton
             class="transport__play"
@@ -787,14 +705,14 @@ watch([resolvedCurrentTrackId, isTimeSynced], () => {
             round
             :aria-label="isPlaying ? t('common.actions.pause') : t('common.actions.play')"
             :title="`${isPlaying ? t('common.actions.pause') : t('common.actions.play')} (${t('shortcuts.space')})`"
-            @click="togglePlayPause"
+            @click="togglePlay"
           />
           <IconButton
             class="transport__skip"
             icon="i-jannchie-fill-skip-forward"
             :aria-label="t('common.actions.nextTrack')"
             :title="`${t('common.actions.nextTrack')} (N)`"
-            @click="handleNext"
+            @click="next"
           />
           <IconButton
             icon="i-jannchie-list-music"
@@ -833,9 +751,11 @@ watch([resolvedCurrentTrackId, isTimeSynced], () => {
   --lyric-rest: var(--text-2);
   /* The fills of controls, as veils over the tinted page instead of fixed
      greys, so they stay the same step above it whatever the cover's colour. */
-  --surface-2: color-mix(in srgb, var(--text) 5%, transparent);
-  --surface-3: color-mix(in srgb, var(--text) 8%, transparent);
-  --surface-4: color-mix(in srgb, var(--text) 12%, transparent);
+  --fill: color-mix(in srgb, var(--text) 5%, transparent);
+  --fill-hover: color-mix(in srgb, var(--text) 8%, transparent);
+  --fill-active: color-mix(in srgb, var(--text) 12%, transparent);
+  --groove: var(--fill-active);
+  --placeholder: var(--fill);
 
   display: flex;
   flex-direction: column;
@@ -856,7 +776,7 @@ watch([resolvedCurrentTrackId, isTimeSynced], () => {
   }
 }
 
-@media (min-width: 768px) {
+@media (--wide) {
   .player-page {
     --info-h: 8rem;
     --lyric-size: clamp(1.1875rem, 0.95rem + 0.5vw, 1.5rem);
@@ -950,7 +870,7 @@ watch([resolvedCurrentTrackId, isTimeSynced], () => {
   gap: 0.125rem;
 }
 
-@media (min-width: 768px) {
+@media (--wide) {
   .player-top {
     min-height: 3.25rem;
   }
@@ -1036,7 +956,7 @@ watch([resolvedCurrentTrackId, isTimeSynced], () => {
 
 /* A phone showing lyrics gives them the height: the cover shrinks to a
    thumbnail beside the title. Without lyrics the cover keeps the screen. */
-@media (max-width: 767.98px) {
+@media (--phone) {
   .player-page--lyrics .player-now {
     container-type: normal;
     display: block;
@@ -1081,7 +1001,7 @@ watch([resolvedCurrentTrackId, isTimeSynced], () => {
   }
 }
 
-@media (min-width: 768px) {
+@media (--wide) {
   .player-main {
     display: grid;
     grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
@@ -1111,7 +1031,7 @@ watch([resolvedCurrentTrackId, isTimeSynced], () => {
   min-height: 0;
 }
 
-@media (min-width: 768px) {
+@media (--wide) {
   .player-lyrics {
     max-width: 40rem;
   }
@@ -1131,7 +1051,7 @@ watch([resolvedCurrentTrackId, isTimeSynced], () => {
 }
 
 /* In the strip itself, beside the toggle that opens them. */
-@media (min-width: 1024px) {
+@media (--full) {
   .lyrics-toolbar {
     flex-wrap: nowrap;
     order: 0;
@@ -1147,7 +1067,7 @@ watch([resolvedCurrentTrackId, isTimeSynced], () => {
   height: 1.75rem;
   padding: 2px;
   border-radius: var(--radius-md);
-  background: var(--surface-2);
+  background: var(--fill);
   box-sizing: border-box;
   font-size: 0.8125rem;
   color: var(--text-2);
@@ -1176,7 +1096,7 @@ watch([resolvedCurrentTrackId, isTimeSynced], () => {
 }
 
 .lyrics-offset__step:hover:not(:disabled) {
-  background: var(--surface-4);
+  background: var(--fill-active);
   color: var(--text);
 }
 
@@ -1349,7 +1269,7 @@ watch([resolvedCurrentTrackId, isTimeSynced], () => {
   transition: background-color var(--duration-fast) var(--ease);
 }
 .lyric-ruby--editable:hover {
-  background: var(--surface-3);
+  background: var(--fill-hover);
 }
 /* Readings set by hand stay fully opaque so they read as confirmed. */
 .lyric-ruby--explicit rt {
@@ -1360,7 +1280,8 @@ watch([resolvedCurrentTrackId, isTimeSynced], () => {
   padding: 0 0.2em;
   border: none;
   border-radius: var(--radius-sm);
-  background: var(--surface-3);
+  /* The fill the reading had under the pointer, kept while it is edited. */
+  background: var(--fill-hover);
   box-shadow: var(--focus-ring);
   font: inherit;
   color: var(--text);
@@ -1392,7 +1313,7 @@ watch([resolvedCurrentTrackId, isTimeSynced], () => {
   color: var(--text-3);
 }
 
-@media (min-width: 768px) {
+@media (--wide) {
   .lyrics-empty {
     display: flex;
     flex-direction: column;
@@ -1418,7 +1339,7 @@ watch([resolvedCurrentTrackId, isTimeSynced], () => {
   padding: 0.5rem var(--player-pad) calc(0.75rem + var(--player-safe-bottom));
 }
 
-/* The waveform with the times under its ends; beside it from 768px on. */
+/* The waveform with the times under its ends; beside it in the wide shell. */
 .seek {
   display: grid;
   grid-template:
@@ -1471,9 +1392,9 @@ watch([resolvedCurrentTrackId, isTimeSynced], () => {
   font-size: 1.5rem;
 }
 
-/* From 768px the window-wide player bar stays under this page (see App.vue),
+/* In the wide shell the window-wide player bar stays under this page (see App.vue),
    so the page shows no second set of keys. */
-@media (min-width: 768px) {
+@media (--wide) {
   .player-controls {
     display: none;
   }

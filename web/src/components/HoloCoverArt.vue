@@ -284,7 +284,7 @@ watchMaskReady(() => props.foregroundMaskUrl, foregroundMaskReady)
   height: 100%;
   overflow: hidden;
   border-radius: var(--cover-radius, var(--radius-lg));
-  background: var(--surface-2);
+  background: var(--placeholder);
   isolation: isolate;
   transition: --card-opacity 600ms ease;
 }
@@ -444,6 +444,6 @@ watchMaskReady(() => props.foregroundMaskUrl, foregroundMaskReady)
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--surface-2);
+  background: var(--placeholder);
 }
 </style>

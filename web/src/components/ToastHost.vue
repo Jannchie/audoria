@@ -48,7 +48,7 @@ const { toasts, dismiss } = useToast()
 }
 
 /* Clear of the panel's header row. */
-@media (min-width: 768px) {
+@media (--wide) {
   .toast-host {
     top: calc(env(safe-area-inset-top, 0px) + 1.25rem);
   }

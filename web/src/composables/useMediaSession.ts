@@ -1,5 +1,5 @@
 import { computed, watch } from 'vue'
-import { resolveApiUrl, useMusicQuery } from './useMusic'
+import { resolveApiUrl } from './useMusic'
 import { usePlaybackControls } from './usePlaybackControls'
 import { usePlayerState } from './usePlayerState'
 
@@ -10,7 +10,6 @@ export function useMediaSession() {
     return
   }
 
-  const { data: tracks } = useMusicQuery()
   const {
     currentTrackId,
     isPlaying,
@@ -20,13 +19,9 @@ export function useMediaSession() {
   } = usePlayerState()
   const controls = usePlaybackControls()
 
-  const currentTrack = computed(() => {
-    const items = tracks.value ?? []
-    if (!currentTrackId.value || items.length === 0) {
-      return null
-    }
-    return items.find(item => item.id === currentTrackId.value) ?? null
-  })
+  // Only a track that was actually selected is announced to the system, not
+  // the one the player shows as a stand-in before anything was played.
+  const currentTrack = computed(() => currentTrackId.value ? controls.currentTrack.value : null)
 
   const coverArtUrl = computed(() => {
     if (!currentTrack.value?.coverUrl) {

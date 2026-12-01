@@ -536,7 +536,7 @@ function applySourcePreset(value: string): void {
   height: 180px;
   border-radius: var(--radius-md);
   overflow: hidden;
-  background: var(--surface-4);
+  background: var(--placeholder);
   display: flex;
   align-items: center;
   justify-content: center;

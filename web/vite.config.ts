@@ -1,3 +1,4 @@
+import type { Plugin } from 'vite'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import vue from '@vitejs/plugin-vue'
@@ -6,9 +7,46 @@ import AutoImport from 'unplugin-auto-import/vite'
 import Components from 'unplugin-vue-components/vite'
 import { defaultClientConditions, defaultServerConditions, defineConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
+import { expandCustomMedia } from './src/utils/breakpoints'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
+
+// The shell's breakpoints are named once, in src/utils/breakpoints.ts, and
+// stylesheets refer to them as `@media (--wide)`. Browsers do not resolve such
+// names, so they are expanded here. PostCSS sees every stylesheet Vite serves,
+// scoped SFC blocks included, which is why this is not left to UnoCSS (its
+// breakpoints only reach utility classes) or to a per-file `@custom-media`.
+function breakpointNames(): Plugin {
+  return {
+    name: 'audoria:breakpoint-names',
+    config: () => ({
+      css: {
+        postcss: {
+          plugins: [{
+            postcssPlugin: 'audoria-breakpoint-names',
+            AtRule: {
+              media(rule) {
+                try {
+                  rule.params = expandCustomMedia(rule.params)
+                }
+                catch (error) {
+                  // Point at the rule in its source file, not at this config.
+                  throw rule.error(error instanceof Error ? error.message : String(error))
+                }
+              },
+            },
+          }],
+        },
+      },
+    }),
+    // index.html picks the theme color by width.
+    transformIndexHtml: html => html.replaceAll(
+      /media="([^"]*)"/g,
+      (_, query: string) => `media="${expandCustomMedia(query)}"`,
+    ),
+  }
+}
 
 // https://vitejs.dev/config/
 export default defineConfig({
@@ -16,6 +54,7 @@ export default defineConfig({
   plugins: [
     vue(),
     UnoCSS(),
+    breakpointNames(),
     Components({
       dirs: ['./src/components'],
       dts: './src/components.d.ts',

@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import type { MusicDlSearchResult } from '../api/types.gen'
+import type { JobStatusTone } from '../components/JobStatus.vue'
 import { useQueryClient } from '@tanstack/vue-query'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import AddPageHeader from '../components/AddPageHeader.vue'
+import JobStatus from '../components/JobStatus.vue'
 import { useImportJobQuery, useImportMusic, useMusicQuery, useParseMusicUrl } from '../composables/useMusic'
 import { formatBytes, formatTrackSpecs } from '../utils/audio'
 
@@ -105,8 +108,17 @@ const importProgress = computed(() => {
   return {
     progressBytes: job.progressBytes ?? 0,
     totalBytes: job.totalBytes,
-    progressPercent: job.progressPercent,
+    percent: job.progressPercent,
   }
+})
+
+// How much has arrived, beside the status text, once the total is known.
+const importProgressMeta = computed(() => {
+  const progress = importProgress.value
+  if (!progress?.totalBytes) {
+    return
+  }
+  return `${formatBytes(progress.progressBytes)} / ${formatBytes(progress.totalBytes)}`
 })
 
 const importStatusText = computed(() => {
@@ -118,8 +130,8 @@ const importStatusText = computed(() => {
     return t('parse.status.queued', { song: job.songName })
   }
   if (job.status === 'running') {
-    if (importProgress.value?.progressPercent != null) {
-      return t('parse.status.downloadingPercent', { percent: importProgress.value.progressPercent })
+    if (importProgress.value?.percent != null) {
+      return t('parse.status.downloadingPercent', { percent: importProgress.value.percent })
     }
     if (importProgress.value && importProgress.value.progressBytes > 0) {
       return t('parse.status.downloadingBytes', { bytes: formatBytes(importProgress.value.progressBytes) })
@@ -135,7 +147,7 @@ const importStatusText = computed(() => {
   return job.errorMessage || t('parse.status.failed')
 })
 
-const statusMessage = computed<{ text: string, type: 'error' | 'success' | 'info' } | null>(() => {
+const statusMessage = computed<{ text: string, type: JobStatusTone } | null>(() => {
   if (parseError.value) {
     return { text: parseError.value, type: 'error' }
   }
@@ -151,12 +163,6 @@ const statusMessage = computed<{ text: string, type: 'error' | 'success' | 'info
     type: s === 'failed' ? 'error' : s === 'succeeded' ? 'success' : 'info',
   }
 })
-
-const statusIcons = {
-  error: 'i-jannchie-alert-circle',
-  success: 'i-jannchie-check',
-  info: 'i-jannchie-loading-spinner',
-} as const
 
 function handleParse(): void {
   const raw = url.value.trim()
@@ -228,34 +234,7 @@ watch(
 
 <template>
   <div class="page page--narrow">
-    <header class="page-header">
-      <div class="page-header__title add-title">
-        <h1 class="page-title">
-          {{ t('nav.parse') }}
-        </h1>
-      </div>
-      <!-- A phone has no sidebar, and its tab bar has no entry for this page. -->
-      <nav class="segmented segmented--wide add-nav">
-        <RouterLink
-          class="segmented__option"
-          to="/import"
-        >
-          {{ t('nav.explore') }}
-        </RouterLink>
-        <RouterLink
-          class="segmented__option"
-          to="/parse"
-        >
-          {{ t('nav.parse') }}
-        </RouterLink>
-        <RouterLink
-          class="segmented__option"
-          to="/upload"
-        >
-          {{ t('nav.upload') }}
-        </RouterLink>
-      </nav>
-    </header>
+    <AddPageHeader :title="t('nav.parse')" />
 
     <div class="page-toolbar">
       <label class="search-field url-field">
@@ -298,40 +277,14 @@ watch(
     </div>
 
     <div class="page-body">
-      <div
+      <JobStatus
         v-if="statusMessage"
-        class="status"
-        :class="`status--${statusMessage.type}`"
-        role="status"
-        aria-live="polite"
-      >
-        <span
-          class="status__icon"
-          :class="statusIcons[statusMessage.type]"
-          aria-hidden="true"
-        />
-        <span class="status__text">{{ statusMessage.text }}</span>
-        <span
-          v-if="importProgress?.totalBytes"
-          class="status__meta"
-        >
-          {{ formatBytes(importProgress.progressBytes) }} / {{ formatBytes(importProgress.totalBytes) }}
-        </span>
-        <span
-          v-if="importProgress"
-          class="status__bar"
-          role="progressbar"
-          aria-valuemin="0"
-          aria-valuemax="100"
-          :aria-valuenow="importProgress.progressPercent ?? undefined"
-        >
-          <span
-            class="status__fill"
-            :class="{ 'status__fill--indeterminate': importProgress.progressPercent == null }"
-            :style="{ width: `${importProgress.progressPercent ?? 35}%` }"
-          />
-        </span>
-      </div>
+        class="parse-status"
+        :tone="statusMessage.type"
+        :text="statusMessage.text"
+        :meta="importProgressMeta"
+        :progress="importProgress"
+      />
 
       <!-- Parsed result -->
       <article
@@ -459,28 +412,6 @@ watch(
 </template>
 
 <style scoped>
-/* ---- Explore / Parse / Upload switch (phones only) ---- */
-.add-nav {
-  display: none;
-}
-
-@media (max-width: 767px) {
-  .add-nav {
-    display: flex;
-    flex: 1;
-  }
-
-  /* The switch already names the page. */
-  .add-title {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-}
-
 /* ---- URL ---- */
 /* min-width: an <input> is wide by default and would push the button to a second row. */
 .url-field {
@@ -497,83 +428,8 @@ watch(
 }
 
 /* ---- Status ---- */
-.status {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem 0.625rem;
-  min-width: 0;
+.parse-status {
   margin-bottom: 0.75rem;
-  padding: 0.5rem 0.75rem;
-  border-radius: var(--radius-md);
-  background: var(--surface-2);
-  font-size: 0.8125rem;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.5;
-  color: var(--text-2);
-}
-
-.status__icon {
-  flex-shrink: 0;
-  align-self: flex-start;
-  margin-top: 0.125rem;
-  font-size: 1rem;
-  color: var(--text-3);
-}
-
-.status--error {
-  background: var(--danger-soft);
-  color: var(--danger);
-}
-
-.status--error .status__icon {
-  color: inherit;
-}
-
-.status--success .status__icon {
-  color: var(--success);
-}
-
-.status__text {
-  flex: 1;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.status__meta {
-  flex-shrink: 0;
-  font-size: 0.75rem;
-  color: var(--text-3);
-}
-
-.status__bar {
-  flex: 0 0 100%;
-  height: 4px;
-  overflow: hidden;
-  border-radius: var(--radius-full);
-  background: var(--surface-4);
-}
-
-.status__fill {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: var(--accent);
-  transition: width var(--duration-base) var(--ease);
-}
-
-.status__fill--indeterminate {
-  animation: status-slide 1.4s linear infinite;
-}
-
-@keyframes status-slide {
-  from {
-    transform: translateX(-100%);
-  }
-
-  to {
-    transform: translateX(300%);
-  }
 }
 
 /* ---- Parsed result ---- */
@@ -592,7 +448,7 @@ watch(
   aspect-ratio: 1;
   overflow: hidden;
   border-radius: var(--radius-md);
-  background: var(--surface-4);
+  background: var(--placeholder);
   font-size: 1.5rem;
   color: var(--text-3);
 }
@@ -601,15 +457,6 @@ watch(
   width: 100%;
   height: 100%;
   object-fit: cover;
-}
-
-/* The panel is --surface-2 itself, so what lies on it steps up. */
-.preview .skeleton {
-  background: var(--surface-4);
-}
-
-.preview .btn--ghost:hover {
-  background: var(--surface-4);
 }
 
 .preview__meta {

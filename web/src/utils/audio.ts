@@ -111,6 +111,17 @@ export function formatTrackDuration(seconds: number | null | undefined): string 
   return `${minutes}:${paddedTimePart(secs)}`
 }
 
+/** The length of a whole playlist: `1h 5m`, or `5m` under an hour. */
+export function formatTotalDuration(seconds: number): string {
+  const totalMinutes = Math.floor(seconds / 60)
+  const hours = Math.floor(totalMinutes / 60)
+  const minutes = totalMinutes % 60
+  if (hours > 0) {
+    return `${hours}h ${minutes}m`
+  }
+  return `${minutes}m`
+}
+
 export function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) {
     return '0 B'

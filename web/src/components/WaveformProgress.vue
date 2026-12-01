@@ -16,15 +16,12 @@ const props = withDefaults(defineProps<{
   duration: number
   /** The lyric line sung at a position, shown in the hover tooltip. */
   lyricAt?: (seconds: number) => string | null | undefined
-  /** Whether the audio may be fetched to measure the real waveform (see useWaveform). */
-  load?: boolean
   /** Bar width and the space between bars, in px. */
   barWidth?: number
   gap?: number
 }>(), {
   trackId: null,
   lyricAt: undefined,
-  load: true,
   barWidth: 2,
   gap: 2,
 })
@@ -216,8 +213,6 @@ onUnmounted(stopListening)
       :track-id="trackId"
       :progress="progress"
       :hover="hoverRatio"
-      :duration="duration"
-      :load="load"
       :bar-width="barWidth"
       :gap="gap"
     />

@@ -1033,8 +1033,6 @@ const activeLanguageHint = computed(() => {
 /* A group of settings. Its rows lay themselves out by the width of the card,
    not of the viewport. */
 .settings-card {
-  --settings-well: var(--surface-4);
-  --settings-well-hover: var(--line-2);
   min-width: 0;
   padding: 0.25rem 1rem;
   container-type: inline-size;
@@ -1058,38 +1056,9 @@ const activeLanguageHint = computed(() => {
   opacity: 0.5;
 }
 
-/* On the card's fill the shared fields and wells would not show: they step up
-   once, the way they do on a dialog. */
+/* The values are mostly numbers: keep their digits the same width. */
 .settings-card .input {
-  background: var(--settings-well);
   font-variant-numeric: tabular-nums;
-}
-
-.settings-card .input:hover:not(:disabled) {
-  background: var(--settings-well-hover);
-}
-
-.settings-card .input:focus {
-  background: var(--settings-well);
-}
-
-.settings-card .segmented,
-.settings-card .chip:not([aria-pressed='true'], .chip--success, .chip--danger),
-.settings-card .btn:not(.btn--danger) {
-  background: var(--settings-well);
-}
-
-.settings-card button.chip:not([aria-pressed='true']):hover:not(:disabled),
-.settings-card .btn:not(.btn--danger):hover {
-  background: var(--settings-well-hover);
-}
-
-.settings-card .segmented__option[aria-pressed='true'] {
-  background: var(--line-3);
-}
-
-.settings-card .segmented__option[aria-pressed='true']:disabled {
-  background: var(--line-2);
 }
 
 /* A field as the control of a row. */
@@ -1271,6 +1240,8 @@ const activeLanguageHint = computed(() => {
   transition: background-color var(--duration-fast) var(--ease);
 }
 
+/* A row of the card rather than a control on it: one step above the card's
+   own grey. */
 .provider__head:hover {
   background: var(--surface-3);
 }

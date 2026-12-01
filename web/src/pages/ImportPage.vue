@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import type { MusicDlSearchResult, MusicDlSource } from '../api/types.gen'
+import type { JobStatusTone } from '../components/JobStatus.vue'
 import { useQueryClient } from '@tanstack/vue-query'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
+import AddPageHeader from '../components/AddPageHeader.vue'
+import JobStatus from '../components/JobStatus.vue'
 import { useAppConfigQuery } from '../composables/useAppConfig'
 import { useImportJobQuery, useImportMusic, useMusicQuery, useSearchMusicImport } from '../composables/useMusic'
 import { formatBytes, formatTrackSpecs } from '../utils/audio'
@@ -280,8 +283,18 @@ const importProgress = computed(() => {
   return {
     progressBytes: typeof job.progressBytes === 'number' ? job.progressBytes : 0,
     totalBytes: typeof job.totalBytes === 'number' ? job.totalBytes : null,
-    progressPercent: typeof job.progressPercent === 'number' ? job.progressPercent : null,
+    percent: typeof job.progressPercent === 'number' ? job.progressPercent : null,
   }
+})
+
+// How much has arrived, beside the status text.
+const importProgressMeta = computed(() => {
+  const progress = importProgress.value
+  if (!progress) {
+    return
+  }
+  const received = formatBytes(progress.progressBytes)
+  return progress.totalBytes ? `${received} / ${formatBytes(progress.totalBytes)}` : received
 })
 
 const importJobMessage = computed(() => {
@@ -293,8 +306,8 @@ const importJobMessage = computed(() => {
     return t('import.status.queued', { song: job.songName })
   }
   if (job.status === 'running') {
-    if (importProgress.value?.progressPercent !== null && importProgress.value) {
-      return t('import.status.importingPercent', { song: job.songName, percent: importProgress.value.progressPercent })
+    if (importProgress.value?.percent !== null && importProgress.value) {
+      return t('import.status.importingPercent', { song: job.songName, percent: importProgress.value.percent })
     }
     if (importProgress.value && importProgress.value.progressBytes > 0) {
       return t('import.status.importingBytes', { song: job.songName, bytes: formatBytes(importProgress.value.progressBytes) })
@@ -310,7 +323,7 @@ const importJobMessage = computed(() => {
   return job.errorMessage || t('import.status.failed', { song: job.songName })
 })
 
-const statusMessage = computed(() => {
+const statusMessage = computed<{ text: string, type: JobStatusTone } | null>(() => {
   if (importFormError.value) {
     return { text: importFormError.value, type: 'error' }
   }
@@ -487,12 +500,6 @@ const resultStateDisplay = {
   unavailable: { icon: 'i-jannchie-ban', labelKey: 'import.badges.unavailable', tone: '' },
 } as const satisfies Record<ResultState, { icon: string, labelKey: string, tone: string }>
 
-const statusIcons: Record<string, string> = {
-  error: 'i-jannchie-alert-circle',
-  success: 'i-jannchie-check',
-  info: 'i-jannchie-loading-spinner',
-}
-
 function getResultState(result: MusicDlSearchResult): ResultState {
   if (isImporting(result.id)) {
     return 'importing'
@@ -523,35 +530,7 @@ const resultRows = computed(() => filteredSearchResults.value.map((result) => {
 <template>
   <div class="page">
     <div class="page-top">
-      <header class="page-header">
-        <div class="page-header__title add-title">
-          <h1 class="page-title">
-            {{ t('nav.explore') }}
-          </h1>
-        </div>
-        <!-- A phone has no sidebar, and its tab bar carries only this one of
-             the three ways to add music. -->
-        <nav class="segmented segmented--wide add-nav">
-          <RouterLink
-            class="segmented__option"
-            to="/import"
-          >
-            {{ t('nav.explore') }}
-          </RouterLink>
-          <RouterLink
-            class="segmented__option"
-            to="/parse"
-          >
-            {{ t('nav.parse') }}
-          </RouterLink>
-          <RouterLink
-            class="segmented__option"
-            to="/upload"
-          >
-            {{ t('nav.upload') }}
-          </RouterLink>
-        </nav>
-      </header>
+      <AddPageHeader :title="t('nav.explore')" />
 
       <div class="page-toolbar">
         <label class="search-field keyword-field">
@@ -621,44 +600,13 @@ const resultRows = computed(() => filteredSearchResults.value.map((result) => {
         v-if="statusMessage"
         class="page-toolbar"
       >
-        <div
-          class="status"
-          :class="`status--${statusMessage.type}`"
-          role="status"
-          aria-live="polite"
-        >
-          <span
-            class="status__icon"
-            :class="statusIcons[statusMessage.type]"
-            aria-hidden="true"
-          />
-          <span class="status__text">{{ statusMessage.text }}</span>
-          <span
-            v-if="importProgress"
-            class="status__meta"
-          >
-            <template v-if="importProgress.totalBytes">
-              {{ formatBytes(importProgress.progressBytes) }} / {{ formatBytes(importProgress.totalBytes) }}
-            </template>
-            <template v-else>
-              {{ formatBytes(importProgress.progressBytes) }}
-            </template>
-          </span>
-          <span
-            v-if="importProgress"
-            class="status__bar"
-            role="progressbar"
-            aria-valuemin="0"
-            aria-valuemax="100"
-            :aria-valuenow="importProgress.progressPercent ?? undefined"
-          >
-            <span
-              class="status__fill"
-              :class="{ 'status__fill--indeterminate': importProgress.progressPercent === null }"
-              :style="{ width: `${importProgress.progressPercent ?? 35}%` }"
-            />
-          </span>
-        </div>
+        <JobStatus
+          class="import-status"
+          :tone="statusMessage.type"
+          :text="statusMessage.text"
+          :meta="importProgressMeta"
+          :progress="importProgress"
+        />
       </div>
     </div>
 
@@ -813,28 +761,6 @@ const resultRows = computed(() => filteredSearchResults.value.map((result) => {
 </template>
 
 <style scoped>
-/* ---- Explore / Parse / Upload switch (phones only) ---- */
-.add-nav {
-  display: none;
-}
-
-@media (max-width: 767px) {
-  .add-nav {
-    display: flex;
-    flex: 1;
-  }
-
-  /* The switch already names the page. */
-  .add-title {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-}
-
 /* ---- Search ---- */
 /* min-width: an <input> is wide by default and would push the button to a second row. */
 .keyword-field {
@@ -867,7 +793,7 @@ const resultRows = computed(() => filteredSearchResults.value.map((result) => {
 }
 
 .field-clear:hover {
-  background: var(--surface-4);
+  background: var(--fill-active);
   color: var(--text);
 }
 
@@ -887,7 +813,7 @@ const resultRows = computed(() => filteredSearchResults.value.map((result) => {
   min-width: 0;
 }
 
-@media (max-width: 767px) {
+@media (--phone) {
   /* One row that scrolls under the page's side padding. */
   .source-filter {
     flex: 1;
@@ -904,83 +830,8 @@ const resultRows = computed(() => filteredSearchResults.value.map((result) => {
 }
 
 /* ---- Status ---- */
-.status {
-  display: flex;
+.import-status {
   flex: 1;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem 0.625rem;
-  min-width: 0;
-  padding: 0.5rem 0.75rem;
-  border-radius: var(--radius-md);
-  background: var(--surface-2);
-  font-size: 0.8125rem;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.5;
-  color: var(--text-2);
-}
-
-.status__icon {
-  flex-shrink: 0;
-  align-self: flex-start;
-  margin-top: 0.125rem;
-  font-size: 1rem;
-  color: var(--text-3);
-}
-
-.status--error {
-  background: var(--danger-soft);
-  color: var(--danger);
-}
-
-.status--error .status__icon {
-  color: inherit;
-}
-
-.status--success .status__icon {
-  color: var(--success);
-}
-
-.status__text {
-  flex: 1;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.status__meta {
-  flex-shrink: 0;
-  font-size: 0.75rem;
-  color: var(--text-3);
-}
-
-.status__bar {
-  flex: 0 0 100%;
-  height: 4px;
-  overflow: hidden;
-  border-radius: var(--radius-full);
-  background: var(--surface-4);
-}
-
-.status__fill {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: var(--accent);
-  transition: width var(--duration-base) var(--ease);
-}
-
-.status__fill--indeterminate {
-  animation: status-slide 1.4s linear infinite;
-}
-
-@keyframes status-slide {
-  from {
-    transform: translateX(-100%);
-  }
-
-  to {
-    transform: translateX(300%);
-  }
 }
 
 /* ---- Results ---- */
@@ -1061,7 +912,7 @@ const resultRows = computed(() => filteredSearchResults.value.map((result) => {
 }
 
 .result-row:hover .result-action {
-  background: var(--surface-4);
+  background: var(--fill-active);
   color: var(--text);
 }
 

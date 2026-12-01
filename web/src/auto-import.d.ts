@@ -10,6 +10,7 @@ declare global {
   const GUEST_RESTRICTED_PATHS: typeof import('./composables/useAuth').GUEST_RESTRICTED_PATHS
   const applyReadingCorrection: typeof import('./composables/useFurigana').applyReadingCorrection
   const asyncComputed: typeof import('@vueuse/core').asyncComputed
+  const attachPlaybackOutput: typeof import('./composables/usePlaybackControls').attachPlaybackOutput
   const authStatus: typeof import('./composables/useAuth').authStatus
   const autoResetRef: typeof import('@vueuse/core').autoResetRef
   const buildDownloadUrl: typeof import('./composables/useMusic').buildDownloadUrl
@@ -25,6 +26,7 @@ declare global {
   const createGlobalState: typeof import('@vueuse/core').createGlobalState
   const createInjectionState: typeof import('@vueuse/core').createInjectionState
   const createPlaybackClock: typeof import('./composables/usePlaybackClock').createPlaybackClock
+  const createPlaybackControls: typeof import('./composables/usePlaybackControls').createPlaybackControls
   const createReactiveFn: typeof import('@vueuse/core').createReactiveFn
   const createRef: typeof import('@vueuse/core').createRef
   const createReusableTemplate: typeof import('@vueuse/core').createReusableTemplate
@@ -46,6 +48,8 @@ declare global {
   const getCurrentInstance: typeof import('vue').getCurrentInstance
   const getCurrentScope: typeof import('vue').getCurrentScope
   const getCurrentWatcher: typeof import('vue').getCurrentWatcher
+  const getPlayModeIcon: typeof import('./composables/usePlaybackControls').getPlayModeIcon
+  const getPlayModeLabel: typeof import('./composables/usePlaybackControls').getPlayModeLabel
   const h: typeof import('vue').h
   const ignorableWatch: typeof import('@vueuse/core').ignorableWatch
   const inject: typeof import('vue').inject
@@ -272,6 +276,7 @@ declare global {
   const usePlayTracker: typeof import('./composables/usePlayTracker').usePlayTracker
   const usePlaybackClock: typeof import('./composables/usePlaybackClock').usePlaybackClock
   const usePlaybackControls: typeof import('./composables/usePlaybackControls').usePlaybackControls
+  const usePlayerSeek: typeof import('./composables/usePlayerSeek').usePlayerSeek
   const usePlayerState: typeof import('./composables/usePlayerState').usePlayerState
   const usePlaylistDetailFetcher: typeof import('./composables/usePlaylists').usePlaylistDetailFetcher
   const usePlaylistDetailQuery: typeof import('./composables/usePlaylists').usePlaylistDetailQuery
@@ -406,6 +411,9 @@ declare global {
   export type { UploadProgress, UpdateMusicPayload } from './composables/useMusic'
   import('./composables/useMusic')
   // @ts-ignore
+  export type { PlaybackOutput } from './composables/usePlaybackControls'
+  import('./composables/usePlaybackControls')
+  // @ts-ignore
   export type { PlayMode, PlaybackContextType, TrackLike, PlaybackContextInput } from './composables/usePlayerState'
   import('./composables/usePlayerState')
   // @ts-ignore
@@ -417,7 +425,4 @@ declare global {
   // @ts-ignore
   export type { TrackSortKey } from './composables/useTrackSort'
   import('./composables/useTrackSort')
-  // @ts-ignore
-  export type { WaveformOptions } from './composables/useWaveform'
-  import('./composables/useWaveform')
 }
