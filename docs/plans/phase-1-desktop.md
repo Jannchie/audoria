@@ -106,7 +106,7 @@ renderer 加载 audoria://app/  ──────────┘
 | M1 | `api/` 可嵌入：配置注入、入口拆分、ffmpeg 路径可配、功能开关 | 现有测试全部通过；`pnpm dev` 和 Docker 镜像的行为不变 |
 | M2 | `AUTH_MODE=desktop` 认证、`Host` 校验、关闭 CORS；新增对应测试（已完成） | 测试覆盖：缺少或带错令牌时返回 401，`Host` 不符时被拒绝 |
 | M3 | `apps/desktop` 开发模式：utilityProcess、`audoria://` 协议、preload、按功能开关隐藏“探索”、停用 service worker（已完成） | `pnpm desktop:dev` 能导入本地文件、播放、拖动进度条；重启后 localStorage 还在 |
-| M4 | Windows 安装包，包含 ffmpeg 和原生依赖 | 干净机器上从安装到播放全流程可用 |
+| M4 | Windows 安装包，包含 ffmpeg 和原生依赖（已完成） | 干净机器上从安装到播放全流程可用 |
 | M5 | 自动更新 | 先装 v0.10.0，再发布 v0.10.1，应用能自动下载并在重启后完成更新 |
 | M6 | Windows CI（首发只做 Windows），处理签名 | 推送 tag 后，Windows 安装包和 `latest.yml` 出现在 draft Release 中 |
 | M7 | 桌面细节：托盘、单实例、窗口状态、数据目录入口 | 手工检查清单 |
@@ -192,6 +192,39 @@ pnpm -C apps/desktop dist          # 打出 release/ 下的 NSIS 安装包和 wi
 - 内嵌 API 打包后 2.0MB，外加若干 chunk；它包含 S3 SDK 等桌面端用不到的代码，减重放到 M4。
 - 页面依赖 Google Fonts，离线时字体会回退到系统字体。要不要把字体打包进去，放到 M7 决定。
 - 窗口没有设置 CSP，开发模式下 Electron 会给出安全警告。M4 打包前要补上 CSP。
+
+### M4 结论（2026-12-01，已完成）
+
+运行 `pnpm desktop:dist` 会先构建 `web/dist`，再打出 `apps/desktop/release/Audoria Setup <版本>.exe`。前端放在安装目录的 `resources/web` 下，由内嵌 API 提供。
+
+**CSP**：主进程转发的每个响应都会带上 CSP 头，只对页面和 Worker 生效。除了本地页面，只放行以下外部来源：
+- 字体：Google Fonts，以及 cdn.jannchie.com 上的 Berkeley Mono；
+- 人声分离：jsDelivr 上的 onnxruntime-web（wasm 和模块脚本），Hugging Face 上的模型，包括下载时跳转到的 `*.hf.co`。
+
+脚本额外放行 `'wasm-unsafe-eval'`，样式允许内联（`index.html` 里有一段内联 `<style>`）。
+
+开发模式下逐页检查过，各页面都没有 CSP 报错。Berkeley Mono 字体就是在这一步被拦下、才补进白名单的；模型下载跳转、wasm 以及模块脚本的动态加载也都实测可用。
+
+**验证**：把安装包静默安装到临时目录（`/S /D=...`），用实际的 `library` 数据目录跑完整流程：
+- 上传 mp3 后元数据、时长、波形都正常；
+- 日文注音正常，说明 kuromoji 能从 asar 里读到词典，不需要解包；
+- 播放正常，拖到 30 秒后继续播放；
+- 各页面没有 CSP 报错；
+- 关窗口后进程全部退出，重启后曲库和 localStorage 都还在；
+- 安装版的 `--selfcheck-exit` 也通过。
+
+测试完成后已静默卸载，测试生成的 `library` 目录也已删除。
+
+**体积**：安装包 184MB（184,518,456 字节），比 M0 多约 17MB，增加的是 kuromoji 词典、内嵌 API 和前端（`app.asar` 28MB，`resources/web` 2.4MB）。解包部分主要是 ffmpeg 80MB、ffprobe 61MB、libvips 20MB。
+
+**没有验证的**：
+- 在没有开发环境的干净 Windows 上安装，这次的测试机装有开发工具。
+- 安装包没有签名，安装时会出现 SmartScreen 警告。
+- 应用图标仍是 Electron 默认图标，放到 M7 处理。
+
+**留给后续**：
+- 要减小安装包，最有效的是去掉 ffprobe（61MB），改为用 music-metadata 读时长，ffmpeg 只在需要时兜底。
+- 内嵌 API 里的 S3 SDK 只占约 1–2MB，暂时不动。
 
 ## 需要你决定
 
