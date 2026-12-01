@@ -55,9 +55,7 @@ renderer 加载 audoria://app/  ──────────┘
 3. **功能开关**（环境变量，默认值等于现状）
    - `FEATURE_EXPLORE`：关闭时 `/music/imports` 下的所有路由（探索和解析）返回 404，worker 也不领取导入任务。
    - `FEATURE_COVER_MASK`：关闭时 worker 不生成封面遮罩。遮罩请求（`coverMaskRequestedAt`）照常记录、留在队列里，以后打开开关就会自动补上。
-   - `AUTH_MODE=secret|desktop|none`：现在的行为对应 `secret`。
-   - `ALLOW_GUEST_READ`：默认 `true`，桌面端设为 `false`。
-   - `CORS_ORIGINS`：桌面端不开 CORS。
+   - `AUTH_MODE=secret|desktop`：现在的行为对应 `secret`（不设 `SECRET_KEY` 时不做认证）。`desktop` 模式要求所有请求都带启动令牌（`AUDORIA_LAUNCH_TOKEN`，至少 32 个字符），而且只接受回环地址，同时忽略 `SECRET_KEY` 并关闭 CORS。原计划里的 `ALLOW_GUEST_READ`、`CORS_ORIGINS` 和 `none` 模式都被它涵盖，所以没有另外实现。
    - 通过 `GET /app/config`（已存在）把 `features` 暴露给前端。
 4. **前端**
    - 根据 `features.explore` 隐藏“探索”导航和相关入口。
@@ -106,7 +104,7 @@ renderer 加载 audoria://app/  ──────────┘
 |---|---|---|
 | M0 | **打包验证原型**：最小的 Electron 应用加载 `better-sqlite3`、`sharp`、`onnxruntime-node` 和 ffmpeg，在 Windows 上打出安装包 | 在一台干净的 Windows 机器上安装后，四项都能正常调用 |
 | M1 | `api/` 可嵌入：配置注入、入口拆分、ffmpeg 路径可配、功能开关 | 现有测试全部通过；`pnpm dev` 和 Docker 镜像的行为不变 |
-| M2 | `AUTH_MODE=desktop` 认证、`Host` 校验、关闭游客读取；新增对应测试 | 测试覆盖：缺少或带错令牌时返回 401，`Host` 不符时被拒绝 |
+| M2 | `AUTH_MODE=desktop` 认证、`Host` 校验、关闭 CORS；新增对应测试（已完成） | 测试覆盖：缺少或带错令牌时返回 401，`Host` 不符时被拒绝 |
 | M3 | `apps/desktop` 开发模式：utilityProcess、`audoria://` 协议、preload、按功能开关隐藏“探索”、停用 service worker | `pnpm desktop:dev` 能导入本地文件、播放、拖动进度条；重启后 localStorage 还在 |
 | M4 | Windows 安装包，包含 ffmpeg 和原生依赖 | 干净机器上从安装到播放全流程可用 |
 | M5 | 自动更新 | 先装 v0.10.0，再发布 v0.10.1，应用能自动下载并在重启后完成更新 |
