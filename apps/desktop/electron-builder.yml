@@ -1,0 +1,48 @@
+appId: com.jannchie.audoria
+productName: Audoria
+directories:
+  # The packaged app is ./app: its own package.json and a flat npm install of the
+  # runtime dependencies, because electron-builder cannot follow pnpm's symlinks.
+  app: app
+  output: release
+  buildResources: build
+files:
+  - dist/**
+  - '!dist/**/*.map'
+  # Several dependencies ship binaries for every platform; keep only the target's.
+  # better-sqlite3 13 loads prebuilds/<platform>-<arch>.node (N-API, so no
+  # rebuild per Electron version) and needs neither its sources nor build dir.
+  - '!node_modules/better-sqlite3/{deps,src,build,binding.gyp}'
+  - '!node_modules/better-sqlite3/prebuilds/**'
+  - node_modules/better-sqlite3/prebuilds/${platform}-${arch}.node
+  # Cover masks are not in desktop v1, so onnxruntime (60MB on win32-x64) stays
+  # out. To bring it back, replace these two lines with:
+  #   - '!node_modules/onnxruntime-node/bin/napi-v6/**'
+  #   - node_modules/onnxruntime-node/bin/napi-v6/${platform}/${arch}/**
+  - '!node_modules/onnxruntime-node/**'
+  - '!node_modules/onnxruntime-common/**'
+  - '!node_modules/ffprobe-static/bin/**'
+  - node_modules/ffprobe-static/bin/${platform}/${arch}/**
+# Every native dependency here ships N-API prebuilds, so nothing needs rebuilding
+# against Electron. Rebuilding also misfires under `pnpm run`: electron-builder
+# then detects pnpm and rebuilds the monorepo root's modules instead of ./app.
+npmRebuild: false
+# Native addons and the ffmpeg/ffprobe executables must be real files on disk to
+# load or spawn, so they stay out of the asar archive.
+asarUnpack:
+  - node_modules/better-sqlite3/**
+  - node_modules/sharp/**
+  - node_modules/@img/**
+  - node_modules/ffmpeg-static/**
+  - node_modules/ffprobe-static/**
+win:
+  target:
+    - nsis
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+publish:
+  provider: github
+  owner: Jannchie
+  repo: audoria

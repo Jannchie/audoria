@@ -4,7 +4,7 @@ export default jannchie(
   {
     vue: true,
     unocss: true,
-    ignores: ['**/dist/**', '**/node_modules/**', 'web/src/api/**/*'],
+    ignores: ['**/dist/**', '**/node_modules/**', 'apps/desktop/release/**', 'web/src/api/**/*'],
   },
   {
     rules: {
