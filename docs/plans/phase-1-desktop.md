@@ -108,7 +108,7 @@ renderer 加载 audoria://app/  ──────────┘
 | M3 | `apps/desktop` 开发模式：utilityProcess、`audoria://` 协议、preload、按功能开关隐藏“探索”、停用 service worker（已完成） | `pnpm desktop:dev` 能导入本地文件、播放、拖动进度条；重启后 localStorage 还在 |
 | M4 | Windows 安装包，包含 ffmpeg 和原生依赖（已完成） | 干净机器上从安装到播放全流程可用 |
 | M5 | 自动更新（已完成，本地更新源验证） | 先装 v0.10.0，再发布 v0.10.1，应用能自动下载并在重启后完成更新 |
-| M6 | Windows CI（首发只做 Windows），处理签名 | 推送 tag 后，Windows 安装包和 `latest.yml` 出现在 draft Release 中 |
+| M6 | Windows CI（首发只做 Windows），处理签名 | 推送 tag 后，Windows 安装包和 `latest.yml` 出现在对应版本的正式 Release 中（已完成，待首次发布验证） |
 | M7 | 桌面细节：托盘、窗口状态、数据目录入口（单实例在 M3、一体化标题栏和应用图标在 M5 前后已完成） | 手工检查清单 |
 
 ### M0 结论（2026-12-01，已完成）
@@ -258,6 +258,31 @@ pnpm -C apps/desktop dist          # 打出 release/ 下的 NSIS 安装包和 wi
 - 正式的 GitHub Releases 更新源：要等 M6 的 CI 发布第一个 release 后才能验证。
 - 增量下载：测试源上没有旧版本的 blockmap，所以回退成了全量下载。GitHub Releases 上每个版本都带有 blockmap，正式更新时应该能走增量下载。
 - 安装包没有签名，electron-updater 不做签名校验（没有配置 `publisherName`）。以后签名时要一起配上。
+
+### M6 结论（2026-12-02，待首次发布验证）
+
+**发布流程**：和现在发版一样，改 `web/package.json` 的版本号、提交，然后推送 `vX.Y.Z` tag。
+- Docker workflow 照常构建镜像。
+- 新增的 `.github/workflows/desktop.yml` 在 `windows-latest` 上构建安装包，版本号取自 tag（`-c.extraMetadata.version`），`apps/desktop/app/package.json` 里的版本号不需要跟着改。
+- electron-builder 用 `GITHUB_TOKEN` 直接创建**正式** Release（`releaseType: release`），上传安装包、blockmap 和 `latest.yml`。已安装的客户端在下一次检查时（启动 15 秒后，或每 6 小时）就会收到更新。如果想先人工检查再放出，把 `releaseType` 改成 `draft`，确认后在 GitHub 上点发布。
+- 手动触发（workflow_dispatch）只构建不发布，安装包作为 artifact 上传。
+
+**CI 步骤**：
+1. `pnpm install --frozen-lockfile`；
+2. `install-electron`，因为 electron 45 安装时不再自动下载二进制；
+3. 在 `apps/desktop/app` 下执行 `npm ci`；
+4. 构建 lyrics-core 和 web，干净 clone 里没有 lyrics-core 的 dist，必须先构建；
+5. 打包桌面端并发布。
+
+Electron 和 electron-builder 的下载缓存用 actions/cache 保存。
+
+**本地验证**：在一份干净的 clone 里按 workflow 原样执行，只把发布改成 `never`、tag 设为 `v0.9.99`：
+- 产出了 `Audoria Setup 0.9.99.exe`、blockmap 和 `latest.yml`，安装包里的 `app-update.yml` 指向 GitHub；
+- 打包版自检通过。
+
+途中踩到一个只出现在本机的问题：clone 放在 scratchpad 下时，NSIS 头文件路径长达 262 个字符，超过 Windows 的 MAX_PATH，导致打包失败。换到短路径后就正常了。CI 上的路径大约 150 个字符，不受影响。
+
+**没有验证的**：在 GitHub 上真正跑一次，以及发布后已安装的客户端能否从 GitHub Releases 拉到更新（M5 里没验证的那一环）。这需要推送代码和 tag。
 
 ## 需要你决定
 
