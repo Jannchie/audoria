@@ -1,10 +1,11 @@
 // Prevent pinch-zoom and double-tap zoom on mobile devices.
 // viewport user-scalable=no is ignored by iOS 10+, so we also block gestures.
-import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
+import { VueQueryPlugin } from '@tanstack/vue-query'
 import { createApp } from 'vue'
 import { client } from './api/client.gen'
 import App from './App.vue'
 import { i18n } from './i18n'
+import { queryClient } from './queryClient'
 import router from './router'
 import '@unocss/reset/tailwind.css'
 // Shared classes go in before the utilities, tokens after: see the note in style.css.
@@ -44,7 +45,9 @@ console.warn = (...args: unknown[]): void => {
 // so users see fresh content without needing Ctrl+F5.
 // SW is only generated during production build, not in dev mode.
 async function setupPWAAutoUpdate() {
-  if (import.meta.env.DEV || !('serviceWorker' in navigator)) {
+  // The desktop app updates itself as a whole and serves the pages locally, so
+  // a service worker there would only pin stale copies.
+  if (import.meta.env.DEV || !('serviceWorker' in navigator) || 'audoriaDesktop' in globalThis) {
     return
   }
 
@@ -94,15 +97,6 @@ async function setupPWAAutoUpdate() {
 }
 
 setupPWAAutoUpdate()
-
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      refetchOnWindowFocus: false,
-      staleTime: 30_000,
-    },
-  },
-})
 
 const apiBase = import.meta.env.VITE_API_BASE ?? '/api/v1'
 client.setConfig({

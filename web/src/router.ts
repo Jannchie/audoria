@@ -1,5 +1,7 @@
+import type { AppFeature } from './composables/useAppConfig'
 import { nextTick } from 'vue'
 import { createRouter, createWebHistory } from 'vue-router'
+import { isFeatureOn } from './composables/useAppConfig'
 import { useAppScroll } from './composables/useAppScroll'
 import { authStatus, whenAuthResolved } from './composables/useAuth'
 import LoginPage from './pages/LoginPage.vue'
@@ -33,6 +35,12 @@ declare module 'vue-router' {
      * leaves the page out of its navigation.
      */
     requiresAccount?: boolean
+    /**
+     * The page belongs to a feature the deployment may leave out (the desktop
+     * app has no Explore): where it is off, the page is unreachable and the
+     * shell leaves it out of its navigation.
+     */
+    feature?: AppFeature
   }
 }
 
@@ -79,13 +87,13 @@ const router = createRouter({
       path: '/import',
       name: 'import',
       component: () => import('./pages/ImportPage.vue'),
-      meta: { requiresAccount: true },
+      meta: { requiresAccount: true, feature: 'explore' },
     },
     {
       path: '/parse',
       name: 'parse',
       component: () => import('./pages/ParsePage.vue'),
-      meta: { requiresAccount: true },
+      meta: { requiresAccount: true, feature: 'explore' },
     },
     {
       path: '/player',
@@ -126,6 +134,9 @@ router.beforeEach(async (to, from) => {
     if (authStatus.value === 'guest') {
       return '/library'
     }
+  }
+  if (to.meta.feature && !await isFeatureOn(to.meta.feature)) {
+    return '/library'
   }
   if (authStatus.value === 'authenticated' && to.name === 'login') {
     return '/library'

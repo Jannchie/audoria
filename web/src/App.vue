@@ -12,6 +12,7 @@ import PlaylistCover from './components/PlaylistCover.vue'
 import QueueDrawer from './components/QueueDrawer.vue'
 import ShortcutHelpDialog from './components/ShortcutHelpDialog.vue'
 import ToastHost from './components/ToastHost.vue'
+import { useFeatures } from './composables/useAppConfig'
 import { useAppScroll } from './composables/useAppScroll'
 import { useInputPrompt } from './composables/useInputPrompt'
 import { useKeyboardDetect } from './composables/useKeyboardDetect'
@@ -29,6 +30,7 @@ const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const { status, isGuest, check } = useAuth()
+const features = useFeatures()
 const { scroller } = useAppScroll()
 
 // The panel the pages scroll in, shared so the router can restore positions.
@@ -49,7 +51,10 @@ const authReady = computed(() => status.value !== 'loading')
 // A guest is not shown the way to a page the router would turn them away
 // from. The route says which ones those are (meta.requiresAccount).
 function withoutRestricted(items: NavItem[]): NavItem[] {
-  return isGuest.value ? items.filter(item => !router.resolve(item.path).meta.requiresAccount) : items
+  return items.filter((item) => {
+    const { requiresAccount, feature } = router.resolve(item.path).meta
+    return !(requiresAccount && isGuest.value) && !(feature && !features.isOn(feature))
+  })
 }
 
 // Labels are computed so they follow runtime locale changes.
@@ -75,7 +80,10 @@ const tabItems = computed(() => [
   ...withoutRestricted([
     { name: t('nav.library'), path: '/library', icon: 'i-jannchie-library' },
     { name: t('nav.playlists'), path: '/playlists', icon: 'i-jannchie-list-music' },
-    { name: t('nav.explore'), path: '/import', icon: 'i-jannchie-compass' },
+    // Explore leads to the other ways of adding music; without it, Upload does.
+    features.isOn('explore')
+      ? { name: t('nav.explore'), path: '/import', icon: 'i-jannchie-compass' }
+      : { name: t('nav.upload'), path: '/upload', icon: 'i-jannchie-cloud-upload' },
     { name: t('nav.settings'), path: '/settings', icon: 'i-jannchie-settings' },
   ]),
   ...(isGuest.value ? [loginNavItem.value] : []),

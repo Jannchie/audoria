@@ -9,6 +9,7 @@ import SelectionBar from '../components/SelectionBar.vue'
 import TrackList from '../components/TrackList.vue'
 import TrackRow from '../components/TrackRow.vue'
 import TrackRowSkeleton from '../components/TrackRowSkeleton.vue'
+import { useFeatures } from '../composables/useAppConfig'
 import { useAuth } from '../composables/useAuth'
 import { useContextMenu } from '../composables/useContextMenu'
 import { useDragReorder } from '../composables/useDragReorder'
@@ -24,6 +25,7 @@ const librarySortStateKey = 'audoria.library-sort'
 
 const { t } = useI18n()
 const { isGuest } = useAuth()
+const features = useFeatures()
 const sortKey = ref<TrackSortKey>((globalThis.sessionStorage.getItem(librarySortStateKey) ?? 'addedDesc') as TrackSortKey)
 const { data: tracks, isPending, isError, error } = useMusicQuery(
   computed(() => sortKey.value === 'manual' ? 'manual' : undefined),
@@ -313,7 +315,7 @@ function openBatchMenu(anchor: HTMLElement): void {
           {{ search ? t('library.noResultsHint') : t('library.emptyHint') }}
         </p>
         <RouterLink
-          v-if="search && !isGuest"
+          v-if="search && !isGuest && features.isOn('explore')"
           class="btn"
           :to="{ path: '/import', query: { q: search.trim() } }"
         >

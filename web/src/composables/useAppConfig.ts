@@ -1,5 +1,6 @@
 import type { MusicDlSource } from '../api/types.gen'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
+import { queryClient } from '../queryClient'
 import { resolveApiUrl } from './useMusic'
 
 export type MusicDlUrlSource = 'Bilibili' | 'Youtube'
@@ -126,12 +127,43 @@ export function formatConfigMilliseconds(value: number): string {
   return `${value}ms`
 }
 
+const appConfigQueryOptions = {
+  queryKey: ['app-config'],
+  queryFn: loadAppConfig,
+  staleTime: 60_000,
+}
+
 export function useAppConfigQuery() {
-  return useQuery({
-    queryKey: ['app-config'],
-    queryFn: loadAppConfig,
-    staleTime: 60_000,
-  })
+  return useQuery(appConfigQueryOptions)
+}
+
+export type AppFeature = keyof AppConfig['features']
+
+/**
+ * Whether this deployment offers a feature. Until the configuration has
+ * answered, every feature counts as off, so a page that the desktop app leaves
+ * out never flashes into the navigation.
+ */
+export function useFeatures() {
+  const query = useAppConfigQuery()
+  return {
+    isOn: (feature: AppFeature) => query.data.value?.features[feature] === true,
+  }
+}
+
+/**
+ * The same answer outside a component (the router's guards). When the
+ * configuration cannot be read, the feature counts as on: the page then shows
+ * its own error instead of the visitor being sent away.
+ */
+export async function isFeatureOn(feature: AppFeature): Promise<boolean> {
+  try {
+    const appConfig = await queryClient.fetchQuery(appConfigQueryOptions)
+    return appConfig.features[feature]
+  }
+  catch {
+    return true
+  }
 }
 
 export function useUpdateAppConfig() {

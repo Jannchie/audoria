@@ -57,6 +57,7 @@ declare global {
   const inject: typeof import('vue').inject
   const injectLocal: typeof import('@vueuse/core').injectLocal
   const isDefined: typeof import('@vueuse/core').isDefined
+  const isFeatureOn: typeof import('./composables/useAppConfig').isFeatureOn
   const isLrcFormat: typeof import('./composables/useLyrics').isLrcFormat
   const isProxy: typeof import('vue').isProxy
   const isReactive: typeof import('vue').isReactive
@@ -222,6 +223,7 @@ declare global {
   const useEventSource: typeof import('@vueuse/core').useEventSource
   const useEyeDropper: typeof import('@vueuse/core').useEyeDropper
   const useFavicon: typeof import('@vueuse/core').useFavicon
+  const useFeatures: typeof import('./composables/useAppConfig').useFeatures
   const useFetch: typeof import('@vueuse/core').useFetch
   const useFileDialog: typeof import('@vueuse/core').useFileDialog
   const useFileSystemAccess: typeof import('@vueuse/core').useFileSystemAccess
@@ -393,7 +395,7 @@ declare global {
   export type { Component, Slot, Slots, ComponentPublicInstance, ComputedRef, DirectiveBinding, ExtractDefaultPropTypes, ExtractPropTypes, ExtractPublicPropTypes, InjectionKey, PropType, Ref, ShallowRef, MaybeRef, MaybeRefOrGetter, VNode, WritableComputedRef } from 'vue'
   import('vue')
   // @ts-ignore
-  export type { MusicDlUrlSource, AppConfig, AppConfigUpdate, AppConfigUpdateResult } from './composables/useAppConfig'
+  export type { MusicDlUrlSource, AppConfig, AppConfigUpdate, AppConfigUpdateResult, AppFeature } from './composables/useAppConfig'
   import('./composables/useAppConfig')
   // @ts-ignore
   export type { AuthStatus } from './composables/useAuth'
