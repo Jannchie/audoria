@@ -46,9 +46,9 @@ const tooltip = computed(() => [
   gap: 0.3em;
   min-width: 0;
   overflow: hidden;
-  font-size: 0.6875rem;
-  line-height: 1.3;
-  color: var(--text-tertiary);
+  font-size: 0.75rem;
+  line-height: 1.4;
+  color: var(--text-3);
   white-space: nowrap;
 }
 

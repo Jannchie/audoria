@@ -6,7 +6,7 @@ import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { useAppConfigQuery } from '../composables/useAppConfig'
 import { useImportJobQuery, useImportMusic, useMusicQuery, useSearchMusicImport } from '../composables/useMusic'
-import { formatTrackSpecs } from '../utils/audio'
+import { formatBytes, formatTrackSpecs } from '../utils/audio'
 import { getSourceDisplay, isKnownSource } from '../utils/source'
 
 const importPageStateKey = 'audoria.import-page-state'
@@ -271,16 +271,6 @@ function extractErrorMessage(error: unknown, fallback: string): string {
   return fallback
 }
 
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) {
-    return `${bytes} B`
-  }
-  if (bytes < 1024 * 1024) {
-    return `${(bytes / 1024).toFixed(1)} KB`
-  }
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
-}
-
 const importProgress = computed(() => {
   const job = currentImportJob.value
   if (!job || job.status !== 'running') {
@@ -485,666 +475,617 @@ function handleImport(result: MusicDlSearchResult): void {
 function isImporting(id: string): boolean {
   return pendingImports.value.has(id)
 }
+
+type ResultState = 'importing' | 'imported' | 'possible' | 'download' | 'unavailable'
+
+// `tone` is the modifier of the .chip that shows the state at the end of a row.
+const resultStateDisplay = {
+  importing: { icon: 'i-jannchie-loading-spinner', labelKey: 'import.badges.importing', tone: '' },
+  imported: { icon: 'i-jannchie-check', labelKey: 'import.badges.inLibrary', tone: 'chip--success' },
+  possible: { icon: 'i-jannchie-alert-circle', labelKey: 'import.badges.possibleMatch', tone: 'chip--warning' },
+  download: { icon: 'i-jannchie-download', labelKey: 'import.badges.download', tone: '' },
+  unavailable: { icon: 'i-jannchie-ban', labelKey: 'import.badges.unavailable', tone: '' },
+} as const satisfies Record<ResultState, { icon: string, labelKey: string, tone: string }>
+
+const statusIcons: Record<string, string> = {
+  error: 'i-jannchie-alert-circle',
+  success: 'i-jannchie-check',
+  info: 'i-jannchie-loading-spinner',
+}
+
+function getResultState(result: MusicDlSearchResult): ResultState {
+  if (isImporting(result.id)) {
+    return 'importing'
+  }
+  const match = getLibraryMatchState(result)
+  if (match === 'confirmed') {
+    return 'imported'
+  }
+  if (match === 'possible') {
+    return 'possible'
+  }
+  return result.downloadable ? 'download' : 'unavailable'
+}
+
+// Resolved once per render: matching a result against the library walks every track.
+const resultRows = computed(() => filteredSearchResults.value.map((result) => {
+  const state = getResultState(result)
+  return {
+    result,
+    state,
+    display: resultStateDisplay[state],
+    source: getSourceDisplay(result.source),
+    duration: result.duration && result.duration !== '-' ? result.duration : '',
+  }
+}))
 </script>
 
 <template>
-  <section class="import-page">
-    <!-- Search bar -->
-    <div class="search-area">
-      <div class="search-bar">
-        <span
-          class="search-bar-icon i-jannchie-search"
-          aria-hidden="true"
-        />
-        <input
-          v-model="searchKeyword"
-          class="search-bar-input"
-          :placeholder="t('import.searchPlaceholder')"
-          type="text"
-          :aria-label="t('import.searchLabel')"
-          data-shortcut-search
-          aria-keyshortcuts="/ Control+K Meta+K"
-          @keydown.enter.prevent="handleSearch"
-        >
-        <button
-          v-if="searchKeyword"
-          type="button"
-          class="search-bar-clear"
-          :aria-label="t('common.actions.clear')"
-          @click="searchKeyword = ''"
-        >
+  <div class="page">
+    <div class="page-top">
+      <header class="page-header">
+        <div class="page-header__title add-title">
+          <h1 class="page-title">
+            {{ t('nav.explore') }}
+          </h1>
+        </div>
+        <!-- A phone has no sidebar, and its tab bar carries only this one of
+             the three ways to add music. -->
+        <nav class="segmented segmented--wide add-nav">
+          <RouterLink
+            class="segmented__option"
+            to="/import"
+          >
+            {{ t('nav.explore') }}
+          </RouterLink>
+          <RouterLink
+            class="segmented__option"
+            to="/parse"
+          >
+            {{ t('nav.parse') }}
+          </RouterLink>
+          <RouterLink
+            class="segmented__option"
+            to="/upload"
+          >
+            {{ t('nav.upload') }}
+          </RouterLink>
+        </nav>
+      </header>
+
+      <div class="page-toolbar">
+        <label class="search-field keyword-field">
           <span
-            class="i-jannchie-x"
+            class="i-jannchie-search"
             aria-hidden="true"
           />
-        </button>
+          <input
+            v-model="searchKeyword"
+            class="search-field__input"
+            :placeholder="t('import.searchPlaceholder')"
+            type="text"
+            enterkeyhint="search"
+            :aria-label="t('import.searchLabel')"
+            data-shortcut-search
+            aria-keyshortcuts="/ Control+K Meta+K"
+            @keydown.enter.prevent="handleSearch"
+          >
+          <button
+            v-if="searchKeyword"
+            type="button"
+            class="field-clear"
+            :aria-label="t('common.actions.clear')"
+            @click.prevent="searchKeyword = ''"
+          >
+            <span
+              class="i-jannchie-x"
+              aria-hidden="true"
+            />
+          </button>
+        </label>
         <button
-          v-if="searchKeyword"
-          class="search-bar-action"
+          class="btn btn--primary"
           :disabled="isSearching"
           type="button"
-          :aria-label="isSearching ? t('common.actions.searching') : t('common.actions.search')"
           @click="handleSearch"
         >
           <span
-            :class="isSearching ? 'i-jannchie-loading-spinner' : 'i-jannchie-arrow-right'"
+            v-if="isSearching"
+            class="i-jannchie-loading-spinner"
             aria-hidden="true"
           />
-        </button>
-      </div>
-      <div
-        class="source-filter"
-        role="group"
-        :aria-label="t('import.sourceFilter')"
-      >
-        <button
-          v-for="option in sourceOptions"
-          :key="option.value ?? 'all'"
-          type="button"
-          class="source-chip"
-          :class="{ 'source-chip--active': selectedSource === option.value }"
-          :aria-pressed="selectedSource === option.value"
-          @click="selectedSource = option.value"
-        >
-          {{ option.label }}
+          {{ isSearching ? t('common.actions.searching') : t('common.actions.search') }}
         </button>
       </div>
 
-      <!-- Status -->
+      <div class="page-toolbar">
+        <div
+          class="source-filter"
+          role="group"
+          :aria-label="t('import.sourceFilter')"
+        >
+          <button
+            v-for="option in sourceOptions"
+            :key="option.value ?? 'all'"
+            type="button"
+            class="chip"
+            :aria-pressed="selectedSource === option.value"
+            @click="selectedSource = option.value"
+          >
+            {{ option.label }}
+          </button>
+        </div>
+      </div>
+
       <div
         v-if="statusMessage"
-        class="status-pill"
-        :class="{
-          'status-pill--error': statusMessage.type === 'error',
-          'status-pill--success': statusMessage.type === 'success',
-          'status-pill--info': statusMessage.type === 'info',
-        }"
-        role="status"
-        aria-live="polite"
+        class="page-toolbar"
       >
-        {{ statusMessage.text }}
-      </div>
-      <div
-        v-if="importProgress"
-        class="progress-block"
-      >
-        <div class="progress-track">
-          <div
-            class="progress-fill"
-            :class="{ 'progress-fill--indeterminate': importProgress.progressPercent === null }"
-            :style="{ width: `${importProgress.progressPercent ?? 35}%` }"
+        <div
+          class="status"
+          :class="`status--${statusMessage.type}`"
+          role="status"
+          aria-live="polite"
+        >
+          <span
+            class="status__icon"
+            :class="statusIcons[statusMessage.type]"
+            aria-hidden="true"
           />
+          <span class="status__text">{{ statusMessage.text }}</span>
+          <span
+            v-if="importProgress"
+            class="status__meta"
+          >
+            <template v-if="importProgress.totalBytes">
+              {{ formatBytes(importProgress.progressBytes) }} / {{ formatBytes(importProgress.totalBytes) }}
+            </template>
+            <template v-else>
+              {{ formatBytes(importProgress.progressBytes) }}
+            </template>
+          </span>
+          <span
+            v-if="importProgress"
+            class="status__bar"
+            role="progressbar"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            :aria-valuenow="importProgress.progressPercent ?? undefined"
+          >
+            <span
+              class="status__fill"
+              :class="{ 'status__fill--indeterminate': importProgress.progressPercent === null }"
+              :style="{ width: `${importProgress.progressPercent ?? 35}%` }"
+            />
+          </span>
         </div>
-        <p class="progress-text">
-          <template v-if="importProgress.totalBytes">
-            {{ formatBytes(importProgress.progressBytes) }} / {{ formatBytes(importProgress.totalBytes) }}
-          </template>
-          <template v-else>
-            {{ formatBytes(importProgress.progressBytes) }}
-          </template>
+      </div>
+    </div>
+
+    <div class="page-body">
+      <!-- Idle state: before any search -->
+      <div
+        v-if="!isSearching && !hasSearched"
+        class="empty-state"
+      >
+        <span class="empty-icon">
+          <span
+            class="i-jannchie-compass"
+            aria-hidden="true"
+          />
+        </span>
+        <p class="empty-text">
+          {{ t('import.emptyText') }}
+        </p>
+      </div>
+
+      <!-- Loading -->
+      <ul
+        v-else-if="isSearching"
+        class="list"
+        aria-busy="true"
+      >
+        <li
+          v-for="i in 6"
+          :key="i"
+          class="list-row result-skeleton"
+        >
+          <div class="skeleton list-row__cover" />
+          <div class="list-row__main gap-2 grid">
+            <div
+              class="skeleton h-3"
+              :style="{ width: `${skeletonTitleWidths[i % skeletonTitleWidths.length]}%` }"
+            />
+            <div
+              class="skeleton h-2.5"
+              :style="{ width: `${skeletonMetaWidths[i % skeletonMetaWidths.length]}%` }"
+            />
+          </div>
+        </li>
+      </ul>
+
+      <!-- Results -->
+      <template v-else-if="resultRows.length > 0">
+        <ul class="list">
+          <li
+            v-for="{ result, state, display, source, duration } in resultRows"
+            :key="result.id"
+          >
+            <button
+              type="button"
+              class="list-row result-row"
+              :class="[`result-row--${state}`, { 'is-unavailable': !result.downloadable && state !== 'imported' }]"
+              :disabled="state === 'importing' || state === 'imported' || !result.downloadable"
+              :title="state === 'imported' ? t('import.titleAlreadyInLibrary') : state === 'possible' ? t('import.titlePossibleMatch') : undefined"
+              @click="handleImport(result)"
+            >
+              <span class="list-row__cover">
+                <img
+                  v-if="result.coverUrl"
+                  :src="result.coverUrl"
+                  :alt="result.songName"
+                  loading="lazy"
+                >
+                <span
+                  v-else
+                  class="i-jannchie-music"
+                  aria-hidden="true"
+                />
+              </span>
+
+              <span class="list-row__main">
+                <span class="list-row__title">{{ result.songName }}</span>
+                <span class="list-row__sub">
+                  <span
+                    class="result-source"
+                    :class="source.icon"
+                    role="img"
+                    :title="source.label"
+                    :aria-label="source.label"
+                  />
+                  {{ result.singers }}
+                  <template v-if="result.album">
+                    · {{ result.album }}
+                  </template>
+                </span>
+              </span>
+
+              <!-- Always rendered: an empty cell keeps the column after it aligned. -->
+              <span class="list-row__meta result-duration">{{ duration }}</span>
+              <span class="result-state">
+                <!-- The whole row is the download button; this is its handle. -->
+                <span
+                  v-if="state === 'download'"
+                  class="result-action"
+                >
+                  <span
+                    :class="display.icon"
+                    aria-hidden="true"
+                  />
+                  <span class="sr-only">{{ t(display.labelKey) }}</span>
+                </span>
+                <span
+                  v-else
+                  class="chip chip--sm"
+                  :class="display.tone"
+                >
+                  <span
+                    :class="display.icon"
+                    aria-hidden="true"
+                  />
+                  {{ t(display.labelKey) }}
+                </span>
+              </span>
+            </button>
+          </li>
+        </ul>
+        <button
+          type="button"
+          class="btn load-more"
+          :disabled="isSearching"
+          @click="handleLoadMore"
+        >
+          <span
+            :class="isLoadingMore ? 'i-jannchie-loading-spinner' : 'i-jannchie-plus'"
+            aria-hidden="true"
+          />
+          {{ isLoadingMore ? t('import.loadingMore') : t('import.loadMore', { count: limitPerSource + loadMoreStep }) }}
+        </button>
+      </template>
+
+      <!-- No results -->
+      <div
+        v-else-if="searchMutation.isSuccess.value || searchResults.length > 0"
+        class="empty-state"
+      >
+        <span class="empty-icon">
+          <span
+            class="i-jannchie-search"
+            aria-hidden="true"
+          />
+        </span>
+        <p class="empty-text">
+          {{ searchResults.length > 0 && filteredSearchResults.length === 0 ? t('import.noEnabledResults') : t('import.noResults') }}
         </p>
       </div>
     </div>
-
-    <!-- Idle state: before any search -->
-    <div
-      v-if="!isSearching && !hasSearched"
-      class="empty-state"
-    >
-      <span class="i-jannchie-globe-search text-4xl text-[var(--text-tertiary)]/30" />
-      <p class="empty-text">
-        {{ t('import.emptyText') }}
-      </p>
-    </div>
-
-    <!-- Loading -->
-    <div
-      v-else-if="isSearching"
-      class="result-list"
-    >
-      <div
-        v-for="i in 6"
-        :key="i"
-        class="result-row"
-      >
-        <div class="skeleton result-cover-skel" />
-        <div class="flex-1 space-y-1.5">
-          <div
-            class="skeleton rounded h-3.5"
-            :style="{ width: `${skeletonTitleWidths[i % skeletonTitleWidths.length]}%` }"
-          />
-          <div
-            class="skeleton rounded h-3"
-            :style="{ width: `${skeletonMetaWidths[i % skeletonMetaWidths.length]}%` }"
-          />
-        </div>
-      </div>
-    </div>
-
-    <!-- Results -->
-    <div
-      v-else-if="filteredSearchResults.length > 0"
-      class="result-list"
-    >
-      <button
-        v-for="result in filteredSearchResults"
-        :key="result.id"
-        type="button"
-        class="result-row"
-        :class="{
-          'result-row--importing': isImporting(result.id),
-          'result-row--disabled': !result.downloadable,
-          'result-row--imported': isAlreadyImported(result),
-          'result-row--possible': getLibraryMatchState(result) === 'possible',
-        }"
-        :disabled="isImporting(result.id) || !result.downloadable || isAlreadyImported(result)"
-        :title="isAlreadyImported(result) ? t('import.titleAlreadyInLibrary') : getLibraryMatchState(result) === 'possible' ? t('import.titlePossibleMatch') : undefined"
-        @click="handleImport(result)"
-      >
-        <div class="result-cover">
-          <img
-            v-if="result.coverUrl"
-            :src="result.coverUrl"
-            :alt="result.songName"
-            class="result-cover-img"
-          >
-          <span
-            v-else
-            class="result-cover-icon i-jannchie-music"
-          />
-        </div>
-
-        <div class="result-meta">
-          <p class="result-name">
-            {{ result.songName }}
-          </p>
-          <p class="result-sub">
-            {{ result.singers }}
-            <template v-if="result.album">
-              · {{ result.album }}
-            </template>
-          </p>
-        </div>
-
-        <div class="result-right">
-          <span
-            class="result-source"
-            :title="getSourceDisplay(result.source).label"
-            :aria-label="getSourceDisplay(result.source).label"
-          >
-            <span
-              class="result-source-icon"
-              :class="getSourceDisplay(result.source).icon"
-              aria-hidden="true"
-            />
-          </span>
-          <span
-            v-if="isImporting(result.id)"
-            class="result-badge result-badge--importing"
-          >
-            <span class="i-jannchie-loading-spinner text-sm" />
-            <span>{{ t('import.badges.importing') }}</span>
-          </span>
-          <span
-            v-else-if="isAlreadyImported(result)"
-            class="result-badge result-badge--imported"
-          >
-            <span class="i-jannchie-check text-sm" />
-            <span>{{ t('import.badges.inLibrary') }}</span>
-          </span>
-          <span
-            v-else-if="getLibraryMatchState(result) === 'possible'"
-            class="result-badge result-badge--possible"
-          >
-            <span class="i-jannchie-alert-circle text-sm" />
-            <span>{{ t('import.badges.possibleMatch') }}</span>
-          </span>
-          <span
-            v-else-if="result.downloadable"
-            class="result-badge result-badge--download"
-          >
-            <span class="i-jannchie-download text-sm" />
-            <span>{{ t('import.badges.download') }}</span>
-          </span>
-          <span
-            v-else
-            class="result-badge result-badge--unavailable"
-          >
-            <span class="i-jannchie-ban text-sm" />
-            <span>{{ t('import.badges.unavailable') }}</span>
-          </span>
-        </div>
-      </button>
-      <button
-        type="button"
-        class="load-more-btn"
-        :disabled="isSearching"
-        @click="handleLoadMore"
-      >
-        <span
-          v-if="isLoadingMore"
-          class="i-jannchie-loading-spinner"
-        />
-        <span
-          v-else
-          class="i-jannchie-plus"
-        />
-        {{ isLoadingMore ? t('import.loadingMore') : t('import.loadMore', { count: limitPerSource + loadMoreStep }) }}
-      </button>
-    </div>
-
-    <!-- No results -->
-    <div
-      v-else-if="searchMutation.isSuccess.value || searchResults.length > 0"
-      class="empty-state"
-    >
-      <span class="i-jannchie-mood-empty text-4xl text-[var(--text-tertiary)]/30" />
-      <p class="empty-text">
-        {{ searchResults.length > 0 && filteredSearchResults.length === 0 ? t('import.noEnabledResults') : t('import.noResults') }}
-      </p>
-    </div>
-  </section>
+  </div>
 </template>
 
 <style scoped>
-.import-page {
-  padding-top: 0.75rem;
+/* ---- Explore / Parse / Upload switch (phones only) ---- */
+.add-nav {
+  display: none;
 }
 
-@media (min-width: 768px) {
-  .import-page {
-    padding-top: 0;
+@media (max-width: 767px) {
+  .add-nav {
+    display: flex;
+    flex: 1;
+  }
+
+  /* The switch already names the page. */
+  .add-title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 }
 
 /* ---- Search ---- */
-.search-area {
-  position: sticky;
-  top: env(safe-area-inset-top, 0px);
-  z-index: 10;
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  padding: 0.5rem 0;
-  background: var(--bg-base);
-  margin-bottom: 0.5rem;
+/* min-width: an <input> is wide by default and would push the button to a second row. */
+.keyword-field {
+  flex: 1 1 10rem;
+  width: auto;
+  min-width: 0;
+  max-width: 28rem;
 }
 
-@media (min-width: 768px) {
-  .search-area {
-    top: 3.5rem;
-    padding: 0.75rem 0 0.5rem;
-  }
-}
-
-.search-bar {
-  display: flex;
-  align-items: center;
-  height: 2.75rem;
-  border-radius: 1.375rem;
-  background: var(--bg-surface);
-  padding: 0 0.5rem 0 0;
-  transition: background 0.15s ease;
+/* Sits inside the field, so it is smaller than an .icon-btn. */
+.field-clear {
   position: relative;
-}
-
-.search-bar:focus-within {
-  background: var(--bg-elevated);
-}
-
-.search-bar-icon {
-  position: absolute;
-  left: 0.875rem;
-  font-size: 0.875rem;
-  color: var(--text-tertiary);
-  pointer-events: none;
-}
-
-.search-bar-input {
-  flex: 1;
-  height: 100%;
-  padding: 0 0.5rem 0 2.5rem;
-  background: none;
-  border: none;
-  outline: none;
-  color: var(--text-primary);
-  font-size: 0.875rem;
-}
-
-.search-bar-input::placeholder {
-  color: var(--text-tertiary);
-}
-
-.search-bar-clear {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
   width: 1.5rem;
   height: 1.5rem;
-  border-radius: 50%;
+  margin-right: -0.25rem;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
   background: transparent;
-  color: var(--text-tertiary);
-  border: none;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 0.8125rem;
-  flex-shrink: 0;
-  transition: color 0.15s ease, background 0.15s ease;
-}
-
-.search-bar-clear:hover {
-  color: var(--text-primary);
-  background: var(--bg-elevated);
-}
-
-.search-bar-action {
-  width: 2rem;
-  height: 2rem;
-  border-radius: 50%;
-  background: var(--accent);
-  color: white;
-  border: none;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
   font-size: 0.875rem;
-  flex-shrink: 0;
-  transition: background 0.15s ease;
+  color: var(--text-3);
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease),
+    color var(--duration-fast) var(--ease);
 }
 
-.search-bar-action:hover {
-  background: var(--accent-hover);
+.field-clear:hover {
+  background: var(--surface-4);
+  color: var(--text);
+}
+
+@media (pointer: coarse) {
+  /* 44px to the finger without a taller field. */
+  .field-clear::after {
+    position: absolute;
+    inset: -0.625rem;
+    content: '';
+  }
 }
 
 .source-filter {
   display: flex;
-  gap: 0.5rem;
-  overflow-x: auto;
-  padding-bottom: 0.125rem;
-  scrollbar-width: none;
-}
-
-.source-filter::-webkit-scrollbar {
-  display: none;
-}
-
-.source-chip {
-  flex-shrink: 0;
-  border: none;
-  border-radius: 999px;
-  background: var(--bg-surface);
-  color: var(--text-tertiary);
-  padding: 0.375rem 0.75rem;
-  font-size: 0.75rem;
-  line-height: 1;
-  cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease;
-}
-
-.source-chip:hover {
-  background: var(--bg-elevated);
-  color: var(--text-secondary);
-}
-
-.source-chip--active {
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-
-.status-pill {
-  font-size: 0.75rem;
-  padding: 0.375rem 0.75rem;
-  border-radius: 0.5rem;
-  text-align: center;
-}
-
-.status-pill--error {
-  color: var(--danger);
-  background: var(--danger-soft);
-}
-
-.status-pill--success {
-  color: var(--success);
-  background: var(--success-soft);
-}
-
-.status-pill--info {
-  color: var(--accent);
-  background: var(--accent-soft);
-}
-
-.progress-block {
-  display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
   gap: 0.375rem;
+  min-width: 0;
 }
 
-.progress-track {
-  width: 100%;
-  height: 0.25rem;
-  border-radius: 999px;
-  background: var(--bg-elevated);
+@media (max-width: 767px) {
+  /* One row that scrolls under the page's side padding. */
+  .source-filter {
+    flex: 1;
+    flex-wrap: nowrap;
+    margin: -4px calc(var(--page-pad) * -1);
+    padding: 4px var(--page-pad);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .source-filter::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* ---- Status ---- */
+.status {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.625rem;
+  min-width: 0;
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+  color: var(--text-2);
+}
+
+.status__icon {
+  flex-shrink: 0;
+  align-self: flex-start;
+  margin-top: 0.125rem;
+  font-size: 1rem;
+  color: var(--text-3);
+}
+
+.status--error {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.status--error .status__icon {
+  color: inherit;
+}
+
+.status--success .status__icon {
+  color: var(--success);
+}
+
+.status__text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.status__meta {
+  flex-shrink: 0;
+  font-size: 0.75rem;
+  color: var(--text-3);
+}
+
+.status__bar {
+  flex: 0 0 100%;
+  height: 4px;
   overflow: hidden;
+  border-radius: var(--radius-full);
+  background: var(--surface-4);
 }
 
-.progress-fill {
+.status__fill {
+  display: block;
   height: 100%;
   border-radius: inherit;
   background: var(--accent);
-  transition: width 0.2s ease;
+  transition: width var(--duration-base) var(--ease);
 }
 
-.progress-fill--indeterminate {
-  animation: progress-pulse 1.2s ease-in-out infinite;
+.status__fill--indeterminate {
+  animation: status-slide 1.4s linear infinite;
 }
 
-.progress-text {
-  font-size: 0.75rem;
-  color: var(--text-tertiary);
-}
-
-@keyframes progress-pulse {
-  0%,
-  100% {
-    opacity: 0.45;
+@keyframes status-slide {
+  from {
+    transform: translateX(-100%);
   }
 
-  50% {
-    opacity: 1;
+  to {
+    transform: translateX(300%);
   }
 }
 
-/* Idle state uses shared .empty-state classes from style.css */
-
-/* ---- Result list ---- */
-.result-list {
-  display: flex;
-  flex-direction: column;
-}
-
-.load-more-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.375rem;
-  min-height: 2.5rem;
-  margin-top: 0.75rem;
-  border: none;
-  border-radius: 0.75rem;
-  background: var(--bg-surface);
-  color: var(--text-secondary);
-  font-size: 0.8125rem;
-  cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease;
-}
-
-.load-more-btn:hover {
-  background: var(--bg-elevated);
-  color: var(--text-primary);
-}
-
-.load-more-btn:disabled {
-  opacity: 0.6;
-  cursor: wait;
-}
-
+/* ---- Results ---- */
+/* The row is a <button>: the whole of it downloads the track. */
 .result-row {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  padding: 0.5rem;
-  border-radius: 0.75rem;
-  transition: background 0.15s ease;
-  cursor: pointer;
-  border: none;
-  background: none;
-  text-align: left;
   width: 100%;
+  border: none;
+  background: transparent;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 
-.result-row:hover {
-  background: var(--bg-surface);
+.result-row .list-row__title,
+.result-row .list-row__sub {
+  display: block;
 }
 
-.result-row--importing {
-  background: var(--accent-soft);
+.result-row:disabled {
+  cursor: default;
 }
 
-.result-row--disabled {
-  opacity: 0.4;
+.result-row:disabled:hover,
+.result-skeleton:hover {
+  background: transparent;
+}
+
+.result-row.is-unavailable {
+  opacity: 0.5;
   cursor: not-allowed;
 }
 
-.result-row--imported {
-  cursor: default;
-  opacity: 0.7;
+.result-row--imported .list-row__title {
+  color: var(--text-2);
 }
 
-.result-row--imported:hover {
-  background: var(--bg-surface);
-}
-
-.result-row--possible {
-  background: var(--warning-soft);
-}
-
-.result-row--possible:hover {
-  background: var(--warning-soft);
-}
-
-.result-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.3rem;
-  min-width: 6.25rem;
-  padding: 0.3rem 0.625rem;
-  border-radius: 999px;
-  font-size: 0.6875rem;
-  font-weight: 400;
-  letter-spacing: 0.02em;
-  white-space: nowrap;
-  transition: background 0.15s ease, color 0.15s ease;
-}
-
-.result-badge--download {
-  color: var(--text-tertiary);
-  background: var(--bg-elevated);
-}
-
-.result-row:hover .result-badge--download {
-  color: var(--accent);
-  background: var(--accent-soft);
-}
-
-.result-badge--imported {
-  color: var(--success);
-  background: var(--success-soft);
-}
-
-.result-badge--importing {
-  color: var(--accent);
-  background: var(--accent-soft);
-}
-
-.result-badge--possible {
-  color: var(--warning);
-  background: var(--warning-soft);
-}
-
-.result-badge--unavailable {
-  color: var(--text-tertiary);
-  background: var(--bg-elevated);
-}
-
-.result-cover {
-  width: 3rem;
-  height: 3rem;
-  border-radius: 0.5rem;
-  overflow: hidden;
-  flex-shrink: 0;
-  background: var(--bg-elevated);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.result-cover-skel {
-  width: 3rem;
-  height: 3rem;
-  border-radius: 0.5rem;
-  flex-shrink: 0;
-}
-
-.result-cover-img {
+.result-row .list-row__cover img {
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
 
-.result-cover-icon {
-  color: var(--text-tertiary);
+/* Leads the artist line. */
+.result-source {
+  margin-right: 0.125rem;
+  font-size: 0.875rem;
+  vertical-align: -0.15em;
 }
 
-.result-meta {
-  flex: 1;
-  min-width: 0;
+.result-duration {
+  display: none;
 }
 
-.result-name {
-  font-size: 0.8125rem;
-  font-weight: 400;
-  color: var(--text-primary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-family: var(--font-display);
+.result-state {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: flex-end;
 }
 
-.result-sub {
-  font-size: 0.6875rem;
-  color: var(--text-tertiary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  margin-top: 0.125rem;
+.result-state .chip > :is([class^='i-'], [class*=' i-']) {
+  font-size: 0.75rem;
 }
 
-.result-right {
+.result-action {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
-  flex-shrink: 0;
+  justify-content: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: var(--radius-md);
+  font-size: 1rem;
+  color: var(--text-3);
+  transition:
+    background-color var(--duration-fast) var(--ease),
+    color var(--duration-fast) var(--ease);
 }
 
-.result-source {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.375rem;
-  color: var(--text-tertiary);
+.result-row:hover .result-action {
+  background: var(--surface-4);
+  color: var(--text);
 }
 
-.result-source-icon {
-  flex-shrink: 0;
+@media (hover: none) {
+  .result-action {
+    color: var(--text-2);
+  }
+}
+
+@media (min-width: 640px) {
+  .result-duration {
+    display: block;
+    min-width: 3rem;
+    text-align: right;
+  }
+
+  /* Fixed width keeps the durations in one column. */
+  .result-state {
+    min-width: 6.5rem;
+  }
+}
+
+.load-more {
+  display: flex;
+  margin: 1rem auto 0;
 }
 </style>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, watch } from 'vue'
+import type { ComponentPublicInstance } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import AudoriaLogo from './components/AudoriaLogo.vue'
@@ -7,17 +8,33 @@ import ConfirmDialog from './components/ConfirmDialog.vue'
 import ContextMenu from './components/ContextMenu.vue'
 import InputPromptDialog from './components/InputPromptDialog.vue'
 import PlayerBar from './components/PlayerBar.vue'
+import PlaylistCover from './components/PlaylistCover.vue'
 import QueueDrawer from './components/QueueDrawer.vue'
 import ShortcutHelpDialog from './components/ShortcutHelpDialog.vue'
 import ToastHost from './components/ToastHost.vue'
+import { useAppScroll } from './composables/useAppScroll'
+import { useInputPrompt } from './composables/useInputPrompt'
 import { useKeyboardDetect } from './composables/useKeyboardDetect'
 import { useKeyboardShortcuts } from './composables/useKeyboardShortcuts'
+import { useCreatePlaylist, usePlaylistsQuery } from './composables/usePlaylists'
 import LoginPage from './pages/LoginPage.vue'
+
+interface NavItem {
+  name: string
+  path: string
+  icon: string
+}
 
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const { status, isGuest, check } = useAuth()
+const { scroller } = useAppScroll()
+
+// The panel the pages scroll in, shared so the router can restore positions.
+function setScroller(element: Element | ComponentPublicInstance | null): void {
+  scroller.value = element instanceof HTMLElement ? element : null
+}
 
 onMounted(() => {
   check()
@@ -29,59 +46,106 @@ const { isKeyboardOpen } = useKeyboardDetect()
 
 const authReady = computed(() => status.value !== 'loading')
 
+const restrictedPaths: Set<string> = new Set(GUEST_RESTRICTED_PATHS)
+
+function withoutRestricted(items: NavItem[]): NavItem[] {
+  return isGuest.value ? items.filter(item => !restrictedPaths.has(item.path)) : items
+}
+
 // Labels are computed so they follow runtime locale changes.
-const allNavItems = computed(() => [
-  { name: t('nav.library'), path: '/library', icon: 'i-jannchie-vinyl' },
+const sidebarNavItems = computed(() => withoutRestricted([
+  { name: t('nav.library'), path: '/library', icon: 'i-jannchie-library' },
   { name: t('nav.playlists'), path: '/playlists', icon: 'i-jannchie-list-music' },
   { name: t('nav.explore'), path: '/import', icon: 'i-jannchie-compass' },
   { name: t('nav.parse'), path: '/parse', icon: 'i-jannchie-link' },
-  { name: t('nav.upload'), path: '/upload', icon: 'i-jannchie-upload' },
+  { name: t('nav.upload'), path: '/upload', icon: 'i-jannchie-cloud-upload' },
   { name: t('nav.player'), path: '/player', icon: 'i-jannchie-audio-lines' },
+]))
+
+const loginNavItem = computed<NavItem>(() => ({ name: t('nav.login'), path: '/login', icon: 'i-jannchie-login' }))
+
+// Pinned to the foot of the sidebar.
+const sidebarFooterItems = computed(() => [
   { name: t('nav.settings'), path: '/settings', icon: 'i-jannchie-settings' },
+  ...(isGuest.value ? [loginNavItem.value] : []),
 ])
 
-const restrictedPaths: Set<string> = new Set(GUEST_RESTRICTED_PATHS)
-
-const loginNavItem = computed(() => ({ name: t('nav.login'), path: '/login', icon: 'i-jannchie-login' }))
-
-const navItems = computed(() => {
-  if (isGuest.value) {
-    return [
-      ...allNavItems.value.filter(item => !restrictedPaths.has(item.path)),
-      loginNavItem.value,
-    ]
-  }
-  return allNavItems.value
-})
-
-// Mobile tabs
-const allMobileNavItems = computed(() => [
-  { name: t('nav.library'), path: '/library', icon: 'i-jannchie-vinyl' },
-  { name: t('nav.playlists'), path: '/playlists', icon: 'i-jannchie-list-music' },
-  { name: t('nav.explore'), path: '/import', icon: 'i-jannchie-compass' },
-  { name: t('nav.settings'), path: '/settings', icon: 'i-jannchie-settings' },
+// A phone has room for the places you go, not for the ways to add music.
+const tabItems = computed(() => [
+  ...withoutRestricted([
+    { name: t('nav.library'), path: '/library', icon: 'i-jannchie-library' },
+    { name: t('nav.playlists'), path: '/playlists', icon: 'i-jannchie-list-music' },
+    { name: t('nav.explore'), path: '/import', icon: 'i-jannchie-compass' },
+    { name: t('nav.settings'), path: '/settings', icon: 'i-jannchie-settings' },
+  ]),
+  ...(isGuest.value ? [loginNavItem.value] : []),
 ])
-
-const mobileNavItems = computed(() => {
-  if (isGuest.value) {
-    return [
-      ...allMobileNavItems.value.filter(item => !restrictedPaths.has(item.path)),
-      loginNavItem.value,
-    ]
-  }
-  return allMobileNavItems.value
-})
 
 const currentPath = computed(() => route.path)
 const isPlayerPage = computed(() => route.path === '/player')
-// Pages that fill the window and bring their own playback controls.
+// Pages that fill the panel and bring their own playback controls.
 const isFullBleedPage = computed(() => isPlayerPage.value || route.path.startsWith('/lyrics-editor/'))
 const isLoginPage = computed(() => route.path === '/login')
-const isLocked = useScrollLock(document.body)
+// From 768px the player page keeps the player bar where every other page has
+// it, so opening the player moves nothing; a phone gets its full-screen controls.
+const isWideShell = useMediaQuery('(min-width: 768px)')
+const hidesBottom = computed(() => route.path.startsWith('/lyrics-editor/') || (isPlayerPage.value && !isWideShell.value))
 
-const showSafeAreaFill = computed(() =>
-  authReady.value && !isLoginPage.value && !isPlayerPage.value,
-)
+function isSection(path: string): boolean {
+  return currentPath.value === path || currentPath.value.startsWith(`${path}/`)
+}
+
+// In the sidebar an open playlist is marked on its own row, not on "Playlists".
+function isSidebarCurrent(path: string): boolean {
+  return path === '/playlists' ? currentPath.value === path : isSection(path)
+}
+
+// ---- Playlists in the sidebar ----
+const { data: playlists } = usePlaylistsQuery()
+const createPlaylistMutation = useCreatePlaylist()
+const { prompt } = useInputPrompt()
+
+function playlistPath(id: string): string {
+  return `/playlists/${id}`
+}
+
+async function createPlaylist(): Promise<void> {
+  const name = await prompt({
+    title: t('playlist.newPlaylist'),
+    placeholder: t('playlist.newPlaylist'),
+    confirmLabel: t('common.actions.save'),
+  })
+  if (!name) {
+    return
+  }
+  try {
+    const playlist = await createPlaylistMutation.mutateAsync({ name })
+    await router.push(playlistPath(playlist.id))
+  }
+  catch {
+    useToast().show({ message: t('playlist.createFailed'), tone: 'danger', icon: 'i-jannchie-alert-circle' })
+  }
+}
+
+// ---- Labels for the icon-only sidebar ----
+// One floating label, placed by hand: the playlist list scrolls, so a label
+// drawn inside an item would be clipped.
+const isRail = useMediaQuery('(min-width: 768px) and (max-width: 1023.98px)')
+const railTip = ref<{ text: string, top: number } | null>(null)
+
+function showRailTip(event: Event, text: string): void {
+  if (!isRail.value || !(event.currentTarget instanceof HTMLElement)) {
+    return
+  }
+  const rect = event.currentTarget.getBoundingClientRect()
+  railTip.value = { text, top: rect.top + rect.height / 2 }
+}
+
+function hideRailTip(): void {
+  railTip.value = null
+}
+
+watch([isRail, currentPath], hideRailTip)
 
 // Redirect guest users away from restricted routes once auth resolves
 watch(
@@ -94,28 +158,18 @@ watch(
 )
 
 watchEffect(() => {
-  const locked = isPlayerPage.value
-
-  isLocked.value = locked
-  document.documentElement.classList.toggle('player-page-open', locked)
-  document.body.classList.toggle('player-page-open', locked)
+  document.documentElement.classList.toggle('player-page-open', isPlayerPage.value)
 })
 </script>
 
 <template>
-  <!-- Safe area fill: fixed bg strip behind the status bar (non-player pages) -->
-  <div
-    v-if="showSafeAreaFill"
-    class="safe-area-fill"
-  />
-
   <!-- Auth loading -->
   <div
     v-if="!authReady"
     class="auth-loading"
   >
     <span
-      class="auth-loading-icon i-jannchie-loading-spinner"
+      class="i-jannchie-loading-spinner"
       aria-hidden="true"
     />
   </div>
@@ -128,82 +182,156 @@ watchEffect(() => {
   <div
     v-if="authReady"
     v-show="!isLoginPage"
-    class="app-shell"
+    class="shell"
+    :class="{ 'shell--bleed': isFullBleedPage, 'shell--no-bottom': hidesBottom }"
   >
-    <!-- Desktop top bar (hidden on mobile) -->
-    <header
-      class="topbar"
-      :class="{ 'topbar--floating': isPlayerPage }"
-    >
-      <div class="topbar-inner">
-        <RouterLink
-          to="/"
-          class="logo-link flex gap-2.5 items-center"
-        >
-          <AudoriaLogo :size="32" />
-          <span class="logo-text">
-            Audoria
-          </span>
-        </RouterLink>
+    <!-- Sidebar: full from 1024px, icons only from 768px, absent on a phone. -->
+    <aside class="sidebar">
+      <RouterLink
+        to="/"
+        class="sidebar-brand"
+        aria-label="Audoria"
+      >
+        <AudoriaLogo :size="20" />
+        <span class="sidebar-brand__name">Audoria</span>
+      </RouterLink>
 
-        <nav class="desktop-nav">
-          <RouterLink
-            v-for="item in navItems"
-            :key="item.path"
-            class="desktop-nav-item"
-            :class="{ 'desktop-nav-item--active': currentPath.startsWith(item.path) }"
-            :to="item.path"
-            :aria-current="currentPath.startsWith(item.path) ? 'page' : undefined"
+      <nav class="sidebar-nav">
+        <RouterLink
+          v-for="item in sidebarNavItems"
+          :key="item.path"
+          class="nav-item"
+          :class="{ 'is-active': isSidebarCurrent(item.path) }"
+          :to="item.path"
+          :aria-current="isSidebarCurrent(item.path) ? 'page' : undefined"
+          :aria-label="item.name"
+          @pointerenter="showRailTip($event, item.name)"
+          @pointerleave="hideRailTip"
+          @focus="showRailTip($event, item.name)"
+          @blur="hideRailTip"
+        >
+          <span
+            class="nav-item__icon"
+            :class="item.icon"
+            aria-hidden="true"
+          />
+          <span class="nav-item__label">{{ item.name }}</span>
+        </RouterLink>
+      </nav>
+
+      <section class="sidebar-playlists">
+        <div class="sidebar-group-head">
+          <h2 class="group-label">
+            {{ t('nav.playlists') }}
+          </h2>
+          <button
+            v-if="!isGuest"
+            type="button"
+            class="icon-btn icon-btn--sm sidebar-add"
+            :aria-label="t('playlist.newPlaylist')"
+            :title="t('playlist.newPlaylist')"
+            :disabled="createPlaylistMutation.isPending.value"
+            @click="createPlaylist"
           >
             <span
-              :class="[item.icon]"
+              class="i-jannchie-plus"
               aria-hidden="true"
             />
-            <span>{{ item.name }}</span>
+          </button>
+        </div>
+        <div class="sidebar-playlist-list">
+          <RouterLink
+            v-for="playlist in playlists ?? []"
+            :key="playlist.id"
+            class="nav-item"
+            :class="{ 'is-active': currentPath === playlistPath(playlist.id) }"
+            :to="playlistPath(playlist.id)"
+            :aria-current="currentPath === playlistPath(playlist.id) ? 'page' : undefined"
+            :aria-label="playlist.name"
+            @pointerenter="showRailTip($event, playlist.name)"
+            @pointerleave="hideRailTip"
+            @focus="showRailTip($event, playlist.name)"
+            @blur="hideRailTip"
+          >
+            <PlaylistCover
+              class="nav-item__cover"
+              size="xs"
+              :urls="playlist.previewCoverUrls"
+              :thumbhashes="playlist.previewCoverThumbhashes"
+            />
+            <span class="nav-item__label">{{ playlist.name }}</span>
+            <span class="nav-item__count">{{ playlist.trackCount }}</span>
           </RouterLink>
-        </nav>
-      </div>
-    </header>
+        </div>
+      </section>
 
-    <!-- Main content -->
+      <nav class="sidebar-nav sidebar-nav--footer">
+        <RouterLink
+          v-for="item in sidebarFooterItems"
+          :key="item.path"
+          class="nav-item"
+          :class="{ 'is-active': isSection(item.path) }"
+          :to="item.path"
+          :aria-current="isSection(item.path) ? 'page' : undefined"
+          :aria-label="item.name"
+          @pointerenter="showRailTip($event, item.name)"
+          @pointerleave="hideRailTip"
+          @focus="showRailTip($event, item.name)"
+          @blur="hideRailTip"
+        >
+          <span
+            class="nav-item__icon"
+            :class="item.icon"
+            aria-hidden="true"
+          />
+          <span class="nav-item__label">{{ item.name }}</span>
+        </RouterLink>
+      </nav>
+
+      <div
+        v-if="railTip"
+        class="rail-tip"
+        :style="{ top: `${railTip.top}px` }"
+        aria-hidden="true"
+      >
+        {{ railTip.text }}
+      </div>
+    </aside>
+
+    <!-- The page: an inset panel that scrolls on its own. -->
     <main
-      class="main-content"
-      :class="{ 'main-content--player': isFullBleedPage }"
+      :ref="setScroller"
+      class="shell-main"
     >
       <RouterView />
     </main>
 
-    <!-- Unified mobile bottom bar: PlayerBar + nav tabs stacked in one
-         fixed container. Hidden on player page and when keyboard is open.
-         On desktop the wrapper is a pass-through; PlayerBar uses its own
-         position:fixed via media query. -->
+    <!-- Player bar across the window, and on a phone the tabs under it.
+         Hidden where a page brings its own controls (lyrics editor, the player
+         page on a phone) and while the keyboard is open;
+         hidden rather than unmounted because the PlayerBar owns the <audio>. -->
     <div
-      v-show="!isFullBleedPage && !isKeyboardOpen"
-      class="bottom-area"
+      v-show="!hidesBottom && !isKeyboardOpen"
+      class="shell-bottom"
     >
       <PlayerBar />
-      <nav class="mobile-tabs">
-        <div class="mobile-tabs-inner">
-          <RouterLink
-            v-for="item in mobileNavItems"
-            :key="item.path"
-            class="mobile-tab"
-            :class="{ 'mobile-tab--active': currentPath.startsWith(item.path) }"
-            :to="item.path"
-            :aria-current="currentPath.startsWith(item.path) ? 'page' : undefined"
-          >
+      <nav class="tabs">
+        <RouterLink
+          v-for="item in tabItems"
+          :key="item.path"
+          class="tab"
+          :class="{ 'is-active': isSection(item.path) }"
+          :to="item.path"
+          :aria-current="isSection(item.path) ? 'page' : undefined"
+        >
+          <span class="tab__icon">
             <span
-              class="mobile-tab-indicator"
+              :class="item.icon"
               aria-hidden="true"
             />
-            <span
-              class="mobile-tab-icon"
-              :class="[item.icon]"
-              aria-hidden="true"
-            />
-            <span class="mobile-tab-label">{{ item.name }}</span>
-          </RouterLink>
-        </div>
+          </span>
+          <span class="tab__label">{{ item.name }}</span>
+        </RouterLink>
       </nav>
     </div>
 
@@ -228,268 +356,350 @@ watchEffect(() => {
 </template>
 
 <style scoped>
-.safe-area-fill {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: env(safe-area-inset-top, 0px);
-  background: var(--bg-base);
-  z-index: 9;
-  pointer-events: none;
-}
-
 .auth-loading {
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: 100vh;
-  background: var(--bg-base);
+  min-height: 100dvh;
+  background: var(--bg);
+  font-size: 1.25rem;
+  color: var(--text-3);
 }
 
-.auth-loading-icon {
-  font-size: 2rem;
-  color: var(--text-tertiary);
-}
-
-.app-shell {
-  min-height: 100vh;
-  display: flex;
-  flex-direction: column;
-  background: var(--bg-base);
-}
-
-/* ---- Top bar: desktop only ---- */
-.topbar {
-  display: none;
-  position: sticky;
-  top: 0;
-  z-index: 30;
-  background: var(--bg-primary);
-  border-bottom: 1px solid var(--border);
+/* ---- Shell: page above, player bar and tabs below; sidebar from 768px ---- */
+.shell {
+  display: grid;
+  grid-template:
+    'main' minmax(0, 1fr)
+    'bottom' auto / minmax(0, 1fr);
+  height: 100dvh;
   padding-top: env(safe-area-inset-top, 0px);
-}
-
-@media (min-width: 768px) {
-  .topbar {
-    display: block;
-  }
-}
-
-/* Floating/translucent mode on Player page — keeps sticky flow, only fades background/border */
-.topbar--floating {
-  background: transparent;
-  border-bottom-color: transparent;
-}
-
-.topbar-inner {
-  max-width: 80rem;
-  margin: 0 auto;
-  padding: 0 1.5rem;
-  height: 3.5rem;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.logo-link {
-  text-decoration: none;
-}
-
-.logo-text {
-  font-size: 0.75rem;
-  font-weight: 500;
-  color: var(--text-secondary);
-  letter-spacing: 0.15em;
-  text-transform: uppercase;
-  font-family: var(--font-display);
-  transition: color 0.25s ease;
-}
-
-.topbar--floating .logo-text {
-  color: var(--text-secondary);
-  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.35);
-}
-
-.desktop-nav {
-  display: flex;
-  gap: 0.25rem;
-  align-items: center;
-}
-
-.desktop-nav-item {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 0.5rem 0.875rem;
-  border-radius: 999px;
-  font-size: 0.8125rem;
-  color: var(--text-tertiary);
-  transition: color var(--duration-fast) ease, background var(--duration-fast) ease;
-  text-decoration: none;
-}
-
-.desktop-nav-item:active {
-  background: var(--bg-elevated);
-}
-
-.desktop-nav-item:hover {
-  color: var(--text-secondary);
-  background: var(--bg-surface);
-}
-
-.desktop-nav-item--active {
-  color: var(--text-primary);
-  background: var(--bg-surface);
-}
-
-.desktop-nav-item--active:hover {
-  color: var(--text-primary);
-  background: var(--bg-elevated);
-}
-
-.topbar--floating .desktop-nav-item {
-  color: rgba(255, 255, 255, 0.45);
-}
-
-.topbar--floating .desktop-nav-item:hover {
-  color: rgba(255, 255, 255, 0.9);
-  background: rgba(255, 255, 255, 0.08);
-}
-
-.topbar--floating .desktop-nav-item--active {
-  color: #fff;
-  background: rgba(255, 255, 255, 0.14);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
-}
-
-.topbar--floating .desktop-nav-item--active:hover {
-  background: rgba(255, 255, 255, 0.2);
-}
-
-/* ---- Main content ---- */
-.main-content {
-  flex: 1;
-  max-width: 80rem;
-  width: 100%;
-  margin: 0 auto;
-  padding: 0 1rem calc(9rem + env(safe-area-inset-bottom, 0.5rem));
-  padding-top: env(safe-area-inset-top, 0px);
-}
-
-@media (min-width: 768px) {
-  .main-content {
-    padding: 0 1.5rem 8rem;
-  }
-}
-
-.main-content--player {
-  padding: 0;
   overflow: hidden;
-  max-width: none;
+  /* On a phone the page reaches the status bar, so the strip above it matches. */
+  background: var(--surface);
+}
+
+/* A full-bleed page paints under the status bar itself. */
+.shell--bleed {
+  padding-top: 0;
+}
+
+.shell-main {
+  grid-area: main;
+  min-width: 0;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  background: var(--surface);
+}
+
+.shell--bleed .shell-main {
+  overflow: hidden;
+}
+
+/* On a phone the player and the tabs are one sheet: one fill, no line
+   between them, rounded where it meets the page. */
+.shell-bottom {
+  grid-area: bottom;
+  min-width: 0;
+  border-radius: 14px 14px 0 0;
+  background: var(--pop);
 }
 
 @media (min-width: 768px) {
-  .main-content--player {
-    padding: 0;
+  .shell,
+  .shell--bleed {
+    grid-template:
+      'side main' minmax(0, 1fr)
+      'bottom bottom' auto / var(--sidebar-rail-w) minmax(0, 1fr);
+    padding-top: env(safe-area-inset-top, 0px);
+    background: var(--bg);
+  }
+
+  .shell-main {
+    margin: 0.5rem 0.5rem 0 0;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+  }
+
+  .shell-bottom {
+    border-radius: 0;
+    background: var(--bg);
+  }
+
+  /* Without the player bar the panel keeps its distance from the window edge. */
+  .shell--no-bottom .shell-main {
+    margin-bottom: 0.5rem;
   }
 }
 
-/* ---- Unified mobile bottom bar ---- */
-/* One fixed container holding PlayerBar + nav tabs stacked vertically.
-   Hidden on player page and when the virtual keyboard is open.
-   On desktop the wrapper is a pass-through; PlayerBar positions itself
-   via its own media query. */
-@media (max-width: 767px) {
-  .bottom-area {
-    position: fixed;
-    bottom: 0;
-    left: 0;
-    right: 0;
-    z-index: 40;
+@media (min-width: 1024px) {
+  .shell,
+  .shell--bleed {
+    grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
+  }
+}
+
+/* ---- Sidebar ---- */
+.sidebar {
+  display: none;
+}
+
+@media (min-width: 768px) {
+  .sidebar {
+    grid-area: side;
     display: flex;
     flex-direction: column;
+    gap: 0.75rem;
+    min-height: 0;
+    padding: 0.5rem 0.5rem 0;
   }
 }
 
-.mobile-tabs {
-  box-sizing: border-box;
-  height: calc(3.75rem + env(safe-area-inset-bottom, 0.5rem));
-  padding: 0.25rem 0.5rem env(safe-area-inset-bottom, 0.5rem);
-  background: var(--bg-primary);
+.sidebar-brand {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  height: 2.5rem;
+  border-radius: var(--radius-md);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.sidebar-brand__name {
+  display: none;
+  font-size: 0.9375rem;
+  font-weight: 500;
+  letter-spacing: -0.015em;
+}
+
+.sidebar-nav {
+  display: flex;
+  flex-shrink: 0;
+  flex-direction: column;
+  gap: 1px;
+}
+
+/* The foot of the sidebar lines up with the panel's bottom edge. */
+.sidebar-nav--footer {
+  margin-top: auto;
+}
+
+/* A row of the sidebar. The current one is a filled block. */
+.nav-item {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.625rem;
+  height: 2.25rem;
+  padding: 0;
+  border-radius: var(--radius-md);
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--text-2);
+  text-decoration: none;
+  white-space: nowrap;
+  transition:
+    background-color var(--duration-fast) var(--ease),
+    color var(--duration-fast) var(--ease);
+}
+
+.nav-item:hover {
+  background: var(--surface-3);
+  color: var(--text);
+}
+
+.nav-item.is-active {
+  background: var(--surface-4);
+  color: var(--text);
+}
+
+.nav-item:focus-visible {
+  outline-offset: -2px;
+}
+
+.nav-item__icon {
+  flex-shrink: 0;
+  font-size: 1.125rem;
+}
+
+.nav-item__label,
+.nav-item__count {
+  display: none;
+}
+
+.nav-item__label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nav-item__count {
+  flex-shrink: 0;
+  font-size: 0.75rem;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-3);
+}
+
+.sidebar-playlists {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  /* On the icon rail a line stands in for the group's label. */
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line);
+}
+
+.sidebar-group-head {
+  display: none;
+}
+
+.sidebar-playlist-list {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.sidebar-playlist-list .nav-item {
+  flex-shrink: 0;
+}
+
+.sidebar-playlist-list .nav-item__label {
+  font-weight: 400;
+}
+
+.rail-tip {
+  position: fixed;
+  left: calc(var(--sidebar-rail-w) - 0.25rem);
+  z-index: 60;
+  max-width: 16rem;
+  padding: 0.25rem 0.5rem;
+  overflow: hidden;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-sm);
+  background: var(--pop);
+  box-shadow: var(--shadow-pop);
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+
+@media (min-width: 1024px) {
+  .sidebar-brand {
+    justify-content: flex-start;
+    padding: 0 0.625rem;
+  }
+
+  .sidebar-brand__name {
+    display: block;
+  }
+
+  .nav-item {
+    justify-content: flex-start;
+    height: 2rem;
+    padding: 0 0.625rem;
+  }
+
+  .nav-item__icon {
+    font-size: 1rem;
+  }
+
+  .nav-item__label,
+  .nav-item__count {
+    display: block;
+  }
+
+  .sidebar-playlists {
+    padding-top: 0;
+    border-top: none;
+  }
+
+  .sidebar-group-head {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: space-between;
+    height: 1.75rem;
+    margin-bottom: 0.125rem;
+    padding: 0 0.125rem 0 0.625rem;
+  }
+
+  .sidebar-playlist-list {
+    scrollbar-width: thin;
+  }
+}
+
+/* ---- Tabs: phone only ---- */
+/* The phone's navigation, under the player on the same sheet. */
+.tabs {
+  display: flex;
+  height: calc(3.5rem + env(safe-area-inset-bottom, 0px));
+  padding: 0 0.5rem env(safe-area-inset-bottom, 0px);
 }
 
 @media (min-width: 768px) {
-  .mobile-tabs {
+  .tabs {
     display: none;
   }
 }
 
-.mobile-tabs-inner {
+.tab {
   display: flex;
-  align-items: stretch;
-  height: 100%;
-}
-
-.mobile-tab {
   flex: 1;
-  position: relative;
-  display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 0.25rem;
-  padding: 0.375rem 0;
-  color: var(--text-tertiary);
+  gap: 0.125rem;
+  min-width: 0;
+  color: var(--text-3);
   text-decoration: none;
-  transition: color 0.2s ease, transform 0.15s ease;
-  -webkit-tap-highlight-color: transparent;
+  transition: color var(--duration-fast) var(--ease);
 }
 
-.mobile-tab:active {
-  transform: scale(0.92);
+/* The current tab: its icon sits on a filled pill. */
+.tab__icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 3.25rem;
+  height: 1.75rem;
+  border-radius: var(--radius-full);
+  font-size: 1.25rem;
+  transition: background-color var(--duration-base) var(--ease);
 }
 
-.mobile-tab--active {
-  color: var(--accent);
-}
-
-.mobile-tab-indicator {
-  position: absolute;
-  top: 0;
-  left: 50%;
-  transform: translateX(-50%) scaleX(0);
-  width: 1.25rem;
-  height: 2px;
-  border-radius: 1px;
-  background: var(--accent);
-  transition: transform 0.25s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.mobile-tab--active .mobile-tab-indicator {
-  transform: translateX(-50%) scaleX(1);
-}
-
-.mobile-tab-icon {
-  font-size: 1.375rem;
-  transition: transform 0.2s ease;
-}
-
-.mobile-tab--active .mobile-tab-icon {
-  transform: translateY(-1px);
-}
-
-.mobile-tab-label {
-  font-size: 0.65rem;
-  font-weight: 400;
-  letter-spacing: 0.02em;
-  opacity: 0.7;
-  transition: opacity 0.2s ease;
+.tab__label {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 0.6875rem;
+  font-weight: 500;
+  line-height: 1.2;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.mobile-tab--active .mobile-tab-label {
-  opacity: 1;
-  font-weight: 500;
+.tab.is-active {
+  color: var(--text);
+}
+
+.tab.is-active .tab__icon {
+  background: var(--surface-4);
+}
+
+.tab:focus-visible {
+  outline-offset: -4px;
 }
 </style>

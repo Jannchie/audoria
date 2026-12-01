@@ -19,7 +19,8 @@ const props = withDefaults(defineProps<{
   playing?: boolean
   thumbhash?: string | null
 }>(), {
-  effectEnabled: true,
+  // A flat cover unless the effect is asked for.
+  effectEnabled: false,
 })
 
 const target = ref<HTMLDivElement | null>(null)
@@ -137,12 +138,15 @@ watchMaskReady(() => props.foregroundMaskUrl, foregroundMaskReady)
     class="holo-cover-root"
     v-bind="$attrs"
   >
-    <ParallaxCard class="holo-cover-card">
+    <ParallaxCard
+      class="holo-cover-card"
+      :disabled="!effectEnabled"
+    >
       <div
         ref="target"
         class="holo-cover card"
         :class="{
-          'holo-cover--playing': playing,
+          'holo-cover--effect': effectEnabled,
           'holo-cover--idle': idle.idle.value,
         }"
         :data-number="effectAttributes.number"
@@ -188,7 +192,7 @@ watchMaskReady(() => props.foregroundMaskUrl, foregroundMaskReady)
           v-if="!imageUrl"
           class="holo-cover__placeholder"
         >
-          <span class="i-jannchie-music text-5xl text-white/15" />
+          <span class="holo-cover__placeholder-icon i-jannchie-music" />
         </div>
       </div>
     </ParallaxCard>
@@ -279,20 +283,14 @@ watchMaskReady(() => props.foregroundMaskUrl, foregroundMaskReady)
   width: 100%;
   height: 100%;
   overflow: hidden;
-  border-radius: var(--cover-radius, 0.75rem);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background: #18181b;
+  border-radius: var(--cover-radius, var(--radius-lg));
+  background: var(--surface-2);
   isolation: isolate;
-  transition: border-color 220ms ease, --card-opacity 600ms ease;
-}
-
-.holo-cover--playing {
-  border-color: rgba(255, 255, 255, 0.16);
+  transition: --card-opacity 600ms ease;
 }
 
 .holo-cover--idle {
   transition:
-    border-color 220ms ease,
     --card-opacity 600ms ease,
     --pointer-x 600ms ease,
     --pointer-y 600ms ease,
@@ -332,6 +330,10 @@ watchMaskReady(() => props.foregroundMaskUrl, foregroundMaskReady)
 
 .holo-cover__image--base {
   z-index: 1;
+}
+
+/* Taken down a little so the foil has room to shine; a plain cover is left as it is. */
+.holo-cover--effect .holo-cover__image--base {
   filter: brightness(0.92) contrast(1.04);
 }
 
@@ -432,17 +434,16 @@ watchMaskReady(() => props.foregroundMaskUrl, foregroundMaskReady)
   clip-path: var(--clip-trainer);
 }
 
+.holo-cover__placeholder-icon {
+  font-size: 2.5rem;
+  color: var(--text-3);
+}
+
 .holo-cover__placeholder {
   z-index: 1;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(135deg, var(--bg-elevated), var(--bg-surface));
-}
-
-@media (min-width: 768px) {
-  .holo-cover {
-    border-radius: var(--cover-radius, 1rem);
-  }
+  background: var(--surface-2);
 }
 </style>

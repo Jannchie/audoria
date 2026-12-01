@@ -1,25 +1,14 @@
-import { h } from 'vue'
+import { h, nextTick } from 'vue'
 import { createRouter, createWebHistory } from 'vue-router'
+import { useAppScroll } from './composables/useAppScroll'
 import { authStatus, GUEST_RESTRICTED_PATHS } from './composables/useAuth'
 
-const scrollPositions = new Map<string, { left: number, top: number }>()
+// Pages scroll inside the shell's panel, not with the window, so positions
+// are kept and put back by hand: where each address was left, or the top.
+const scrollPositions = new Map<string, number>()
 
 const router = createRouter({
   history: createWebHistory(),
-  scrollBehavior(to, from, savedPosition) {
-    if (from.fullPath) {
-      scrollPositions.set(from.fullPath, {
-        left: window.scrollX,
-        top: window.scrollY,
-      })
-    }
-
-    if (savedPosition) {
-      return savedPosition
-    }
-
-    return scrollPositions.get(to.fullPath) ?? { left: 0, top: 0 }
-  },
   routes: [
     {
       path: '/',
@@ -83,13 +72,27 @@ const router = createRouter({
   ],
 })
 
-router.beforeEach((_to) => {
-  if (authStatus.value === 'guest' && GUEST_RESTRICTED_PATHS.some(path => _to.path.startsWith(path))) {
+const { scroller } = useAppScroll()
+
+router.beforeEach((to, from) => {
+  if (scroller.value && from.matched.length > 0) {
+    scrollPositions.set(from.fullPath, scroller.value.scrollTop)
+  }
+  if (authStatus.value === 'guest' && GUEST_RESTRICTED_PATHS.some(path => to.path.startsWith(path))) {
     return '/library'
   }
-  if (authStatus.value === 'authenticated' && _to.path === '/login') {
+  if (authStatus.value === 'authenticated' && to.path === '/login') {
     return '/library'
   }
+})
+
+router.afterEach((to, from) => {
+  if (to.fullPath === from.fullPath) {
+    return
+  }
+  void nextTick(() => {
+    scroller.value?.scrollTo({ top: scrollPositions.get(to.fullPath) ?? 0 })
+  })
 })
 
 export default router

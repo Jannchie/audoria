@@ -2,6 +2,11 @@
 import { computed, reactive, ref } from 'vue'
 import { useCardParallax } from '../composables/useCardParallax'
 
+const props = defineProps<{
+  /** Lies flat and ignores the pointer. */
+  disabled?: boolean
+}>()
+
 const target = ref<HTMLDivElement>()
 const parallax = reactive(useCardParallax(target, {
   mouseRollAdjust: i => i,
@@ -9,8 +14,8 @@ const parallax = reactive(useCardParallax(target, {
 }))
 
 const cardStyle = computed(() => ({
-  transition: '.3s ease-out all',
-  transform: `rotateX(${parallax.roll * 20}deg) rotateY(${parallax.tilt * 20}deg)`,
+  transition: 'transform .3s ease-out',
+  transform: props.disabled ? 'none' : `rotateX(${parallax.roll * 20}deg) rotateY(${parallax.tilt * 20}deg)`,
   width: '100%',
   height: '100%',
 }))

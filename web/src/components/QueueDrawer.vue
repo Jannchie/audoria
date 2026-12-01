@@ -182,7 +182,7 @@ watch(isOpen, (open) => {
             </h2>
             <button
               type="button"
-              class="queue-close"
+              class="icon-btn icon-btn--sm"
               :aria-label="t('common.actions.close')"
               @click="close"
             >
@@ -196,7 +196,7 @@ watch(isOpen, (open) => {
           <div class="queue-body">
             <!-- Now playing -->
             <section class="queue-section">
-              <h3 class="queue-section-title">
+              <h3 class="group-label queue-section-title">
                 {{ t('player.queue.nowPlaying') }}
               </h3>
               <div
@@ -240,12 +240,12 @@ watch(isOpen, (open) => {
               class="queue-section"
             >
               <div class="queue-section-head">
-                <h3 class="queue-section-title">
+                <h3 class="group-label queue-section-title">
                   {{ t('player.queue.upNext') }}
                 </h3>
                 <button
                   type="button"
-                  class="queue-section-action"
+                  class="text-link queue-section-action"
                   @click="clearQueue"
                 >
                   {{ t('player.queue.clear') }}
@@ -299,7 +299,7 @@ watch(isOpen, (open) => {
                   </button>
                   <button
                     type="button"
-                    class="queue-remove"
+                    class="icon-btn icon-btn--sm queue-remove"
                     :aria-label="t('common.actions.removeFromQueue')"
                     @click="removeFromQueueAt(item.index)"
                   >
@@ -317,7 +317,7 @@ watch(isOpen, (open) => {
               v-if="contextRemainingTracks.length > 0"
               class="queue-section"
             >
-              <h3 class="queue-section-title">
+              <h3 class="group-label queue-section-title">
                 {{ contextLabel }}
               </h3>
               <ul class="queue-list">
@@ -381,145 +381,133 @@ watch(isOpen, (open) => {
   z-index: 90;
   display: flex;
   justify-content: flex-end;
-  background: rgba(8, 10, 16, 0.36);
-  backdrop-filter: blur(2px);
-  -webkit-backdrop-filter: blur(2px);
+  background: var(--scrim);
 }
 
+/* Phone: a sheet over the whole screen. */
 .queue-drawer {
   display: flex;
   flex-direction: column;
-  width: min(100%, 26rem);
-  max-width: 100vw;
+  width: 100%;
   height: 100%;
-  background: var(--bg-primary);
-  border-left: 1px solid var(--border);
-  box-shadow: -18px 0 48px rgba(0, 0, 0, 0.26);
+  background: var(--pop);
   outline: none;
+}
+
+/* Desktop: a floating panel at the right edge, clear of the player bar. The
+   rest of the window stays usable while it is open. */
+@media (min-width: 768px) {
+  .queue-backdrop {
+    padding: 0.5rem 0.5rem calc(var(--player-h) + 0.5rem);
+    background: transparent;
+    pointer-events: none;
+  }
+
+  .queue-drawer {
+    width: 22.5rem;
+    pointer-events: auto;
+    border: 1px solid var(--line-2);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-pop);
+  }
 }
 
 .queue-header {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
-  padding: 1rem 1rem 0.75rem;
-  border-bottom: 1px solid var(--border);
+  padding: calc(env(safe-area-inset-top, 0px) + 0.75rem) 0.75rem 0.5rem 1rem;
+}
+
+@media (min-width: 768px) {
+  .queue-header {
+    padding-top: 0.75rem;
+  }
 }
 
 .queue-title {
   margin: 0;
-  font-size: 1rem;
+  font-size: 0.9375rem;
   font-weight: 500;
-  color: var(--text-primary);
-}
-
-.queue-close {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 2.25rem;
-  height: 2.25rem;
-  border: none;
-  border-radius: 999px;
-  background: none;
-  color: var(--text-tertiary);
-  cursor: pointer;
-  transition: color var(--duration-fast) ease, background var(--duration-fast) ease;
-}
-
-.queue-close:hover {
-  color: var(--text-primary);
-  background: var(--bg-surface);
+  color: var(--text);
 }
 
 .queue-body {
   flex: 1;
   overflow-y: auto;
-  padding: 0.5rem 0.5rem 2rem;
+  padding: 0 0.5rem calc(env(safe-area-inset-bottom, 0px) + 1rem);
 }
 
-.queue-section {
-  padding: 0.5rem 0.25rem 0.75rem;
+.queue-section + .queue-section {
+  margin-top: 1rem;
 }
 
 .queue-section-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 0.5rem 0.25rem;
+  gap: 1rem;
+  padding-right: 0.5rem;
 }
 
 .queue-section-title {
-  margin: 0;
-  padding: 0.25rem 0.5rem 0.375rem;
-  font-size: 0.6875rem;
-  font-weight: 500;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--text-tertiary);
-}
-
-.queue-section-head .queue-section-title {
-  padding: 0;
+  padding: 0.375rem 0.5rem;
 }
 
 .queue-section-action {
-  padding: 0.25rem 0.5rem;
-  border: none;
-  background: none;
-  color: var(--text-tertiary);
   font-size: 0.75rem;
-  border-radius: 0.375rem;
-  cursor: pointer;
-  transition: color var(--duration-fast) ease, background var(--duration-fast) ease;
-}
-
-.queue-section-action:hover {
-  background: var(--bg-surface);
-  color: var(--text-primary);
 }
 
 .queue-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 0.125rem;
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
 .queue-row {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  padding: 0.375rem 0.5rem;
-  border-radius: 0.625rem;
-  transition: background 0.12s ease;
+  min-height: 3rem;
+  padding: 0.25rem 0.5rem;
+  border-radius: var(--radius-md);
+  transition: background-color var(--duration-fast) var(--ease);
 }
 
 .queue-row:hover {
-  background: var(--bg-surface);
+  background: var(--surface-4);
 }
 
-.queue-row--active {
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
+.queue-row--active,
+.queue-row--active:hover {
+  gap: 0.75rem;
+  background: transparent;
 }
 
 .queue-row--dragging {
   opacity: 0.4;
 }
 
+/* Where the dragged row will land. */
 .queue-row--drag-over {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
+  box-shadow: inset 0 2px 0 0 var(--accent);
 }
 
 .queue-drag-handle {
   flex-shrink: 0;
+  margin-left: -0.25rem;
   font-size: 1rem;
-  color: var(--text-tertiary);
+  color: var(--text-disabled);
   cursor: grab;
+}
+
+.queue-row:hover .queue-drag-handle {
+  color: var(--text-3);
 }
 
 .queue-drag-handle:active {
@@ -529,16 +517,16 @@ watch(isOpen, (open) => {
 .queue-play-trigger {
   display: flex;
   align-items: center;
-  gap: 0.625rem;
+  gap: 0.75rem;
   flex: 1;
   min-width: 0;
   padding: 0;
   border: none;
+  border-radius: var(--radius-sm);
   background: none;
   color: inherit;
   text-align: left;
   cursor: pointer;
-  border-radius: var(--radius-sm);
 }
 
 .queue-play-trigger:focus-visible {
@@ -550,16 +538,16 @@ watch(isOpen, (open) => {
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
-  width: 2.25rem;
-  height: 2.25rem;
-  border-radius: 0.5rem;
-  background: var(--bg-elevated, var(--bg-surface));
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: var(--radius-sm);
+  background: var(--surface-4);
   overflow: hidden;
 }
 
 .queue-cover-placeholder {
   font-size: 1rem;
-  color: var(--text-tertiary);
+  color: var(--text-3);
 }
 
 .queue-meta {
@@ -569,22 +557,25 @@ watch(isOpen, (open) => {
 
 .queue-track-title {
   margin: 0;
-  font-size: 0.8125rem;
-  font-weight: 400;
-  color: var(--text-primary);
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--text);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .queue-track-title--active {
-  color: var(--accent);
+  font-weight: 500;
+  color: color-mix(in oklab, var(--track-c) 55%, var(--text));
 }
 
 .queue-track-sub {
-  margin: 0.125rem 0 0;
-  font-size: 0.6875rem;
-  color: var(--text-tertiary);
+  margin: 0;
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  color: var(--text-3);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -592,24 +583,12 @@ watch(isOpen, (open) => {
 
 .queue-duration {
   flex-shrink: 0;
-  font-size: 0.6875rem;
-  color: var(--text-tertiary);
+  font-size: 0.8125rem;
+  color: var(--text-3);
 }
 
 .queue-remove {
-  display: inline-flex;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  width: 2rem;
-  height: 2rem;
-  border: none;
-  background: none;
-  color: var(--text-tertiary);
-  border-radius: 999px;
-  cursor: pointer;
   opacity: 0;
-  transition: opacity 0.12s ease, color 0.12s ease, background 0.12s ease;
 }
 
 .queue-row:hover .queue-remove,
@@ -620,33 +599,25 @@ watch(isOpen, (open) => {
 /* Touch devices have no hover — keep the action reachable. */
 @media (hover: none) {
   .queue-remove {
-    width: 2.5rem;
-    height: 2.5rem;
     opacity: 1;
   }
 }
 
-.queue-remove:hover {
-  color: var(--text-primary);
-  background: var(--bg-surface);
-}
-
 .queue-empty {
   margin: 0;
-  padding: 1rem 0.75rem;
+  padding: 0.5rem;
   font-size: 0.8125rem;
-  color: var(--text-tertiary);
-  text-align: center;
+  color: var(--text-3);
 }
 
 .queue-drawer-fade-enter-active,
 .queue-drawer-fade-leave-active {
-  transition: opacity 0.18s ease;
+  transition: opacity var(--duration-base) var(--ease);
 }
 
 .queue-drawer-fade-enter-active .queue-drawer,
 .queue-drawer-fade-leave-active .queue-drawer {
-  transition: transform 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: transform var(--duration-base) var(--ease);
 }
 
 .queue-drawer-fade-enter-from,
@@ -656,6 +627,6 @@ watch(isOpen, (open) => {
 
 .queue-drawer-fade-enter-from .queue-drawer,
 .queue-drawer-fade-leave-to .queue-drawer {
-  transform: translateX(100%);
+  transform: translateX(1rem);
 }
 </style>

@@ -1,52 +1,136 @@
+/*
+ * The standalone editor's host styles. The editor reads its colours, type and shape from the
+ * page it is on, and this page loads none of Audoria's, so the tokens it reads are repeated
+ * here: keep them in step with web/src/style.css.
+ *
+ * The page is a quiet tool: the window on the app base, the work in an inset panel one step
+ * lighter, compact type. Controls have no outline; they are told apart by their fill. Lines only
+ * separate structure.
+ */
+
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500&display=swap');
+
 @font-face {
   font-family: 'Berkeley Mono';
   src: url('https://cdn.jannchie.com/fonts/variants/BerkeleyMono-Regular.woff2') format('woff2');
   font-weight: 400;
   font-style: normal;
   font-display: swap;
+  /* Latin only — CJK glyphs fall through to the monospace fallbacks below. */
+  unicode-range: U+0000-02FF, U+0300-036F, U+1E00-1EFF, U+2000-206F, U+20A0-20CF, U+2100-214F, U+2190-21FF, U+2300-23FF;
 }
 @font-face {
   font-family: 'Berkeley Mono';
   src: url('https://cdn.jannchie.com/fonts/variants/BerkeleyMono-Oblique.woff2') format('woff2');
   font-weight: 400;
-  font-style: italic;
+  font-style: oblique;
   font-display: swap;
+  unicode-range: U+0000-02FF, U+0300-036F, U+1E00-1EFF, U+2000-206F, U+20A0-20CF, U+2100-214F, U+2190-21FF, U+2300-23FF;
 }
 @font-face {
   font-family: 'Berkeley Mono';
   src: url('https://cdn.jannchie.com/fonts/variants/BerkeleyMono-Bold.woff2') format('woff2');
-  font-weight: 700;
+  font-weight: 500;
   font-style: normal;
   font-display: swap;
+  unicode-range: U+0000-02FF, U+0300-036F, U+1E00-1EFF, U+2000-206F, U+20A0-20CF, U+2100-214F, U+2190-21FF, U+2300-23FF;
 }
 @font-face {
   font-family: 'Berkeley Mono';
   src: url('https://cdn.jannchie.com/fonts/variants/BerkeleyMono-Bold-Oblique.woff2') format('woff2');
-  font-weight: 700;
-  font-style: italic;
+  font-weight: 500;
+  font-style: oblique;
   font-display: swap;
+  unicode-range: U+0000-02FF, U+0300-036F, U+1E00-1EFF, U+2000-206F, U+20A0-20CF, U+2100-214F, U+2190-21FF, U+2300-23FF;
 }
 
 :root {
-  --font-mono: 'Berkeley Mono', 'Sarasa Mono SC', 'Noto Sans Mono CJK SC', 'Source Han Mono SC', ui-monospace, Menlo, Consolas, monospace;
-  --font-sans: 'Hiragino Sans', 'Noto Sans JP', 'PingFang SC', 'HarmonyOS Sans SC', 'Microsoft YaHei', sans-serif;
-  --bg-base: #0c0c0e;
-  --bg-primary: #121214;
-  --bg-surface: #18181b;
-  --bg-elevated: #222226;
-  --bg-hover: #28282e;
-  --text-primary: #ededf0;
-  --text-tertiary: #9a9aa4;
-  --accent: #e8574a;
-  --accent-soft: rgba(232, 87, 74, 0.12);
-  --border: rgba(255, 255, 255, 0.06);
-  --border-strong: rgba(255, 255, 255, 0.11);
-  --radius-sm: 0.375rem;
   color-scheme: dark;
+
+  /* ---- Type ---- */
+  /* Inter covers Latin only; CJK falls through to the system faces. */
+  --font-sans: 'Inter', 'HarmonyOS Sans SC', 'HarmonyOS Sans', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Noto Sans JP', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: 'Berkeley Mono', 'Sarasa Mono SC', 'Noto Sans Mono CJK SC', 'Source Han Mono SC', 'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace;
+
+  /* ---- Surfaces: cool neutral greys, each one step lighter ---- */
+  --bg: #161618;
+  --surface: #1d1d20;
+  --surface-2: #26262a;
+  --surface-3: #2d2d32;
+  --surface-4: #35353b;
+  /* Menus, dialogs: with a --line-2 border and --shadow-pop. */
+  --pop: #2a2a2f;
+  --scrim: rgba(0, 0, 0, 0.5);
+
+  /* ---- Lines: structure only, never on a control ---- */
+  --line: #2a2a2f;
+  --line-2: #38383f;
+  --line-3: #48484f;
+
+  /* ---- Text ---- */
+  --text: #ededf0;
+  --text-2: #a1a1aa;
+  --text-3: #7c7c86;
+  --text-disabled: #5a5a62;
+
+  /* ---- Accent: a light fill. Anything filled with it takes --accent-contrast text. ---- */
+  --accent: #ededf0;
+  --accent-hover: #d6d6db;
+  --accent-contrast: #1d1d20;
+
+  /* ---- Status ---- */
+  --danger: #f0645a;
+  --danger-soft: rgba(240, 100, 90, 0.12);
+  --success: #4cc38a;
+  --success-soft: rgba(76, 195, 138, 0.12);
+
+  /* ---- Shape ---- */
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-full: 999px;
+
+  /* ---- Motion: short, no bounce, nothing lifts ---- */
+  --duration-fast: 120ms;
+  --duration-base: 160ms;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+
+  /* ---- Focus and floating layers ---- */
+  --focus: rgba(237, 237, 240, 0.6);
+  --focus-ring: 0 0 0 2px rgba(237, 237, 240, 0.18);
+  /* Flat: floating layers stand apart by their lighter fill and a --line-2 border. */
+  --shadow-pop: none;
+
+  /* ---- Layout ---- */
+  --page-pad: 1rem;
+
+  font-family: var(--font-sans);
+  /* Single-storey a and open digits: Inter's quieter alternates. */
+  font-feature-settings: 'cv11', 'ss01';
+  font-weight: 400;
+  font-size: 100%;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+
+  background-color: var(--bg);
+  color: var(--text);
+}
+
+@media (min-width: 768px) {
+  :root {
+    --page-pad: 1.5rem;
+  }
 }
 
 * {
   box-sizing: border-box;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-2) transparent;
+}
+
+html {
+  text-autospace: normal;
+  text-autospace: ideograph-alpha ideograph-numeric punctuation replace;
 }
 
 html,
@@ -57,8 +141,56 @@ body,
 }
 
 body {
-  background: var(--bg-base);
-  color: var(--text-primary);
-  font-family: var(--font-sans);
-  -webkit-font-smoothing: antialiased;
+  background-color: var(--bg);
+  /* Interface text is 14px; secondary 13px, annotations 12px. */
+  font-size: 0.875rem;
+  line-height: 1.5;
+  letter-spacing: -0.005em;
+}
+
+:focus {
+  outline: none;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* Fields show focus through their own ring. */
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  outline: none;
+}
+
+button,
+a {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+::selection {
+  background-color: rgba(237, 237, 240, 0.2);
+}
+
+/* iOS Safari zooms the page when a focused field's text is under 16px; only touch devices do. */
+@media (pointer: coarse) {
+  input:not([type='range']):not([type='checkbox']):not([type='radio']),
+  textarea,
+  select {
+    font-size: 16px !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

@@ -11,11 +11,9 @@ export {}
 /* prettier-ignore */
 declare module 'vue' {
   export interface GlobalComponents {
-    AddToPlaylistDialog: typeof import('./components/AddToPlaylistDialog.vue')['default']
     AudoriaLogo: typeof import('./components/AudoriaLogo.vue')['default']
     ConfirmDialog: typeof import('./components/ConfirmDialog.vue')['default']
     ContextMenu: typeof import('./components/ContextMenu.vue')['default']
-    HelloWorld: typeof import('./components/HelloWorld.vue')['default']
     HoloCoverArt: typeof import('./components/HoloCoverArt.vue')['default']
     IconButton: typeof import('./components/IconButton.vue')['default']
     InputPromptDialog: typeof import('./components/InputPromptDialog.vue')['default']
@@ -29,11 +27,11 @@ declare module 'vue' {
     QueueDrawer: typeof import('./components/QueueDrawer.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']
-    ShaderProgressBar: typeof import('./components/ShaderProgressBar.vue')['default']
-    ShaderProgressControls: typeof import('./components/ShaderProgressControls.vue')['default']
     ShortcutHelpDialog: typeof import('./components/ShortcutHelpDialog.vue')['default']
     SoundWave: typeof import('./components/SoundWave.vue')['default']
     ToastHost: typeof import('./components/ToastHost.vue')['default']
     TrackPlayMeta: typeof import('./components/TrackPlayMeta.vue')['default']
+    WaveformBars: typeof import('./components/WaveformBars.vue')['default']
+    WaveformProgress: typeof import('./components/WaveformProgress.vue')['default']
   }
 }

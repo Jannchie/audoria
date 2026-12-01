@@ -447,18 +447,16 @@ useEventListener('resize', close)
   margin: 0;
   padding: 0.25rem;
   list-style: none;
-  min-width: 11rem;
+  min-width: 12rem;
   max-width: 20rem;
-  max-height: calc(100vh - 2rem);
+  max-height: calc(100dvh - 1rem);
   overflow-y: auto;
-  background: var(--bg-elevated, var(--bg-surface));
-  border: 1px solid var(--border);
-  border-radius: 0.75rem;
-  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.28), 0 4px 16px rgba(0, 0, 0, 0.18);
-  font-size: 0.8125rem;
-  color: var(--text-primary);
-  backdrop-filter: blur(14px) saturate(1.4);
-  -webkit-backdrop-filter: blur(14px) saturate(1.4);
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  background: var(--pop);
+  box-shadow: var(--shadow-pop);
+  font-size: 0.875rem;
+  color: var(--text);
 }
 
 .ctx-menu:focus,
@@ -466,34 +464,30 @@ useEventListener('resize', close)
   outline: none;
 }
 
-.ctx-menu--submenu {
-  min-width: 12rem;
-}
-
 .ctx-menu-item {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  min-height: 1.875rem;
-  padding: 0.25rem 0.625rem;
-  border-radius: 0.375rem;
+  min-height: 2rem;
+  padding: 0.25rem 0.5rem;
+  border-radius: var(--radius-sm);
   cursor: pointer;
   user-select: none;
-  color: var(--text-primary);
-  transition: background 0.12s ease, color 0.12s ease;
+  color: var(--text);
 }
 
 .ctx-menu-item:hover,
 .ctx-menu-item--active {
-  background: var(--bg-surface);
+  background: var(--surface-4);
 }
 
+/* The parent of an open submenu stays marked, but quieter than the item under the pointer. */
 .ctx-menu-item--parent {
-  background: color-mix(in srgb, var(--bg-surface) 60%, transparent);
+  background: color-mix(in srgb, var(--surface-4) 60%, transparent);
 }
 
 .ctx-menu-item--disabled {
-  color: var(--text-tertiary);
+  color: var(--text-disabled);
   cursor: default;
   pointer-events: none;
 }
@@ -504,7 +498,7 @@ useEventListener('resize', close)
 
 .ctx-menu-item--danger:hover,
 .ctx-menu-item--danger.ctx-menu-item--active {
-  background: color-mix(in srgb, var(--danger) 14%, transparent);
+  background: var(--danger-soft);
 }
 
 .ctx-menu-icon {
@@ -512,9 +506,13 @@ useEventListener('resize', close)
   flex-shrink: 0;
   width: 1rem;
   height: 1rem;
-  font-size: 0.9375rem;
+  font-size: 1rem;
+  color: var(--text-2);
+}
+
+.ctx-menu-item--disabled .ctx-menu-icon,
+.ctx-menu-item--danger .ctx-menu-icon {
   color: currentColor;
-  opacity: 0.85;
 }
 
 .ctx-menu-label {
@@ -526,26 +524,33 @@ useEventListener('resize', close)
 }
 
 .ctx-menu-shortcut {
-  font-size: 0.6875rem;
-  color: var(--text-tertiary);
-  letter-spacing: 0.02em;
+  padding-left: 0.75rem;
+  font-size: 0.75rem;
+  color: var(--text-3);
 }
 
 .ctx-menu-caret {
   flex-shrink: 0;
+  margin-right: -0.125rem;
   font-size: 0.875rem;
-  color: var(--text-tertiary);
+  color: var(--text-3);
 }
 
 .ctx-menu-divider {
   height: 1px;
-  margin: 0.25rem 0.375rem;
-  background: var(--border);
+  margin: 0.25rem 0.5rem;
+  background: var(--line-2);
+}
+
+@media (pointer: coarse) {
+  .ctx-menu-item {
+    min-height: 2.75rem;
+  }
 }
 
 .ctx-menu-fade-enter-active,
 .ctx-menu-fade-leave-active {
-  transition: opacity 0.1s ease;
+  transition: opacity var(--duration-fast) var(--ease);
 }
 
 .ctx-menu-fade-enter-from,

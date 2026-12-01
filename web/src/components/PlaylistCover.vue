@@ -7,7 +7,7 @@ const props = withDefaults(defineProps<{
   thumbhashes?: Array<string | null>
   urls: string[]
   /** `fill` takes the width of its container, e.g. a grid card. */
-  size?: 'sm' | 'md' | 'lg' | 'fill'
+  size?: 'xs' | 'sm' | 'md' | 'lg' | 'fill'
   rounded?: boolean
 }>(), {
   size: 'md',
@@ -97,20 +97,27 @@ const gridCovers = computed(() => {
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  background: var(--bg-elevated, var(--bg-surface));
-  color: var(--text-tertiary);
+  background: var(--surface-2);
+  color: var(--text-3);
   aspect-ratio: 1 / 1;
   flex-shrink: 0;
 }
 
 .playlist-cover--rounded {
-  border-radius: 0.75rem;
+  border-radius: var(--radius-md);
+}
+
+/* Beside a label in the sidebar. */
+.playlist-cover--xs {
+  width: 1.25rem;
+  height: 1.25rem;
+  border-radius: 4px;
 }
 
 .playlist-cover--sm {
   width: 2.5rem;
   height: 2.5rem;
-  border-radius: 0.5rem;
+  border-radius: var(--radius-sm);
 }
 
 .playlist-cover--md {
@@ -121,7 +128,7 @@ const gridCovers = computed(() => {
 .playlist-cover--lg {
   width: min(14rem, 60vw);
   height: min(14rem, 60vw);
-  border-radius: 1rem;
+  border-radius: var(--radius-lg);
 }
 
 .playlist-cover--fill {
@@ -154,16 +161,20 @@ const gridCovers = computed(() => {
   font-size: 40%;
 }
 
+.playlist-cover--xs .playlist-cover-placeholder {
+  font-size: 0.75rem;
+}
+
 .playlist-cover--sm .playlist-cover-placeholder {
   font-size: 1rem;
 }
 
 .playlist-cover--md .playlist-cover-placeholder {
-  font-size: 1.75rem;
+  font-size: 1.5rem;
 }
 
 .playlist-cover--lg .playlist-cover-placeholder,
 .playlist-cover--fill .playlist-cover-placeholder {
-  font-size: 3.5rem;
+  font-size: 2.5rem;
 }
 </style>

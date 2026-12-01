@@ -109,7 +109,6 @@ declare global {
   const setCoverEffect: typeof import('./composables/useSettings').setCoverEffect
   const setCoverEffectEnabled: typeof import('./composables/useSettings').setCoverEffectEnabled
   const setLocalePreference: typeof import('./composables/useSettings').setLocalePreference
-  const setProgressEffectEnabled: typeof import('./composables/useSettings').setProgressEffectEnabled
   const settings: typeof import('./composables/useSettings').settings
   const shallowReactive: typeof import('vue').shallowReactive
   const shallowReadonly: typeof import('vue').shallowReadonly
@@ -122,6 +121,7 @@ declare global {
   const stripReadingNotation: typeof import('./composables/useLyrics').stripReadingNotation
   const syncRef: typeof import('@vueuse/core').syncRef
   const syncRefs: typeof import('@vueuse/core').syncRefs
+  const syncTrackLight: typeof import('./composables/useTrackLight').syncTrackLight
   const templateRef: typeof import('@vueuse/core').templateRef
   const throttledRef: typeof import('@vueuse/core').throttledRef
   const throttledWatch: typeof import('@vueuse/core').throttledWatch
@@ -144,6 +144,7 @@ declare global {
   const useAddTrackToPlaylist: typeof import('./composables/usePlaylists').useAddTrackToPlaylist
   const useAnimate: typeof import('@vueuse/core').useAnimate
   const useAppConfigQuery: typeof import('./composables/useAppConfig').useAppConfigQuery
+  const useAppScroll: typeof import('./composables/useAppScroll').useAppScroll
   const useArrayDifference: typeof import('@vueuse/core').useArrayDifference
   const useArrayEvery: typeof import('@vueuse/core').useArrayEvery
   const useArrayFilter: typeof import('@vueuse/core').useArrayFilter
@@ -223,7 +224,6 @@ declare global {
   const useFurigana: typeof import('./composables/useFurigana').useFurigana
   const useGamepad: typeof import('@vueuse/core').useGamepad
   const useGeolocation: typeof import('@vueuse/core').useGeolocation
-  const useHelloWorld: typeof import('./composables/useHelloWorld').useHelloWorld
   const useId: typeof import('vue').useId
   const useIdle: typeof import('@vueuse/core').useIdle
   const useImage: typeof import('@vueuse/core').useImage
@@ -335,6 +335,7 @@ declare global {
   const useToast: typeof import('./composables/useToast').useToast
   const useToggle: typeof import('@vueuse/core').useToggle
   const useTrackContextMenu: typeof import('./composables/useTrackContextMenu').useTrackContextMenu
+  const useTrackLight: typeof import('./composables/useTrackLight').useTrackLight
   const useTransition: typeof import('@vueuse/core').useTransition
   const useUpdateAppConfig: typeof import('./composables/useAppConfig').useUpdateAppConfig
   const useUpdateCover: typeof import('./composables/useMusic').useUpdateCover
@@ -350,6 +351,7 @@ declare global {
   const useVibrate: typeof import('@vueuse/core').useVibrate
   const useVirtualList: typeof import('@vueuse/core').useVirtualList
   const useWakeLock: typeof import('@vueuse/core').useWakeLock
+  const useWaveform: typeof import('./composables/useWaveform').useWaveform
   const useWebNotification: typeof import('@vueuse/core').useWebNotification
   const useWebSocket: typeof import('@vueuse/core').useWebSocket
   const useWebWorker: typeof import('@vueuse/core').useWebWorker
@@ -415,4 +417,7 @@ declare global {
   // @ts-ignore
   export type { TrackSortKey } from './composables/useTrackSort'
   import('./composables/useTrackSort')
+  // @ts-ignore
+  export type { WaveformOptions } from './composables/useWaveform'
+  import('./composables/useWaveform')
 }

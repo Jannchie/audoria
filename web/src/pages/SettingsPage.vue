@@ -5,6 +5,7 @@ import type { LocalePreference } from '../i18n/locales'
 import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppConfigQuery, useUpdateAppConfig } from '../composables/useAppConfig'
+import { useAppScroll } from '../composables/useAppScroll'
 import { useAuth } from '../composables/useAuth'
 import { useSettings } from '../composables/useSettings'
 import { coverEffectDefinitions } from '../constants/coverEffects'
@@ -66,13 +67,12 @@ const {
   effectiveLocale,
   coverEffect,
   coverEffectEnabled,
-  progressEffectEnabled,
   setLocalePreference,
   setCoverEffect,
   setCoverEffectEnabled,
-  setProgressEffectEnabled,
 } = useSettings()
 const { isGuest } = useAuth()
+const { scrollToTop } = useAppScroll()
 
 const languageOptions = computed<Array<{ value: LocalePreference, label: string, hint?: string }>>(() => [
   {
@@ -146,6 +146,11 @@ watch(isGuest, (now) => {
     activeSection.value = 'runtime'
   }
 })
+
+// A section is a view of its own: it opens at its top. Done before the DOM
+// changes, so the header's scroll-driven hairline is reset while the panel can
+// still scroll (a short section leaves nothing to scroll back from).
+watch(activeSection, () => scrollToTop(), { flush: 'sync' })
 
 watch(appConfig, (config) => {
   if (!config) {
@@ -381,114 +386,116 @@ const activeLanguageHint = computed(() => {
 </script>
 
 <template>
-  <section class="settings-page">
-    <header class="settings-header">
-      <h1 class="settings-title">
-        {{ t('settings.title') }}
-      </h1>
-      <p class="settings-description">
-        {{ t('settings.description') }}
-      </p>
+  <div class="page page--narrow">
+    <header class="page-header">
+      <div class="page-header__title">
+        <h1 class="page-title">
+          {{ t('settings.title') }}
+        </h1>
+      </div>
+      <!-- A guest has one section only, so there is nothing to switch. -->
+      <div
+        v-if="!isGuest"
+        class="page-header__actions"
+      >
+        <div
+          class="segmented"
+          role="group"
+          :aria-label="t('settings.sections.label')"
+        >
+          <button
+            type="button"
+            class="segmented__option"
+            :aria-pressed="activeSection === 'runtime'"
+            @click="activeSection = 'runtime'"
+          >
+            {{ t('settings.groups.runtime') }}
+          </button>
+          <button
+            type="button"
+            class="segmented__option"
+            :aria-pressed="activeSection === 'appearance'"
+            @click="activeSection = 'appearance'"
+          >
+            {{ t('settings.groups.appearance') }}
+          </button>
+        </div>
+      </div>
     </header>
 
-    <div class="settings-shell">
-      <aside
-        class="settings-sidebar"
-        :aria-label="t('settings.sections.label')"
-      >
-        <button
-          v-if="!isGuest"
-          type="button"
-          class="settings-tab"
-          :class="{ 'settings-tab--active': activeSection === 'runtime' }"
-          :aria-current="activeSection === 'runtime' ? 'page' : undefined"
-          @click="activeSection = 'runtime'"
+    <div class="page-body">
+      <template v-if="activeSection === 'runtime' && !isGuest">
+        <div
+          v-if="appConfigLoading"
+          class="panel settings-card"
         >
-          <span
-            class="settings-tab__icon i-jannchie-server-cog"
-            aria-hidden="true"
-          />
-          <span>{{ t('settings.groups.runtime') }}</span>
-        </button>
-        <button
-          type="button"
-          class="settings-tab"
-          :class="{ 'settings-tab--active': activeSection === 'appearance' }"
-          :aria-current="activeSection === 'appearance' ? 'page' : undefined"
-          @click="activeSection = 'appearance'"
-        >
-          <span
-            class="settings-tab__icon i-jannchie-palette"
-            aria-hidden="true"
-          />
-          <span>{{ t('settings.groups.appearance') }}</span>
-        </button>
-      </aside>
-
-      <main class="settings-main">
-        <section
-          v-if="activeSection === 'runtime' && !isGuest"
-          class="settings-group"
-        >
-          <h2 class="group-title">
-            {{ t('settings.groups.runtime') }}
-          </h2>
-          <div class="group-card">
-            <div
-              v-if="appConfigLoading"
-              class="field-row field-row--stacked"
-            >
-              <div class="field-text">
-                <div class="field-label">
+          <div class="settings-item">
+            <div class="form-row">
+              <div class="form-row__text">
+                <p class="form-row__label">
                   {{ t('settings.runtime.loading.title') }}
-                </div>
-                <div class="field-hint">
+                </p>
+                <p class="form-row__hint">
                   {{ t('settings.runtime.loading.description') }}
-                </div>
+                </p>
+              </div>
+              <div class="form-row__control">
+                <span
+                  class="i-jannchie-loading-spinner"
+                  aria-hidden="true"
+                />
               </div>
             </div>
+          </div>
+        </div>
 
-            <div
-              v-else-if="appConfigFailed || !appConfig"
-              class="field-row field-row--stacked"
-            >
-              <div class="field-text">
-                <div class="field-label">
+        <div
+          v-else-if="appConfigFailed || !appConfig"
+          class="panel settings-card"
+        >
+          <div class="settings-item">
+            <div class="form-row">
+              <div class="form-row__text">
+                <p class="form-row__label">
                   {{ t('settings.runtime.loadFailed.title') }}
-                </div>
-                <div class="field-hint">
+                </p>
+                <p class="form-row__hint">
                   {{ t('settings.runtime.loadFailed.description') }}
-                </div>
+                </p>
               </div>
             </div>
+          </div>
+        </div>
 
-            <form
-              v-else
-              class="runtime-form"
-              @submit.prevent="saveRuntimeConfig"
-            >
-              <div class="field-row field-row--stacked">
-                <div class="field-text">
-                  <div class="field-label">
+        <form
+          v-else
+          class="settings-stack"
+          @submit.prevent="saveRuntimeConfig"
+        >
+          <!-- Where music comes from. These two save on every toggle. -->
+          <div class="panel settings-card">
+            <div class="settings-item">
+              <div class="form-row form-row--stack">
+                <div class="form-row__text">
+                  <p class="form-row__label">
                     {{ t('settings.runtime.sources.title') }}
-                  </div>
-                  <div class="field-hint">
+                  </p>
+                  <p class="form-row__hint">
                     {{ t('settings.runtime.sources.description') }}
-                  </div>
+                  </p>
                 </div>
-                <div class="source-list">
+                <div class="settings-chips">
                   <button
                     v-for="source in allMusicSources"
                     :key="source"
                     type="button"
-                    class="source-pill"
-                    :class="{ 'source-pill--active': isMusicSourceSelected(source) }"
+                    class="chip"
                     :disabled="runtimeSaving"
                     :aria-pressed="isMusicSourceSelected(source)"
                     @click="toggleMusicSource(source)"
                   >
                     <span
-                      class="source-pill__icon"
+                      class="settings-chips__icon"
                       :class="getSourceDisplay(source).icon"
                       aria-hidden="true"
                     />
@@ -496,29 +503,30 @@ const activeLanguageHint = computed(() => {
                   </button>
                 </div>
               </div>
+            </div>
 
-              <div class="field-row field-row--stacked">
-                <div class="field-text">
-                  <div class="field-label">
+            <div class="settings-item">
+              <div class="form-row form-row--stack">
+                <div class="form-row__text">
+                  <p class="form-row__label">
                     {{ t('settings.runtime.urlSources.title') }}
-                  </div>
-                  <div class="field-hint">
+                  </p>
+                  <p class="form-row__hint">
                     {{ t('settings.runtime.urlSources.description') }}
-                  </div>
+                  </p>
                 </div>
-                <div class="source-list">
+                <div class="settings-chips">
                   <button
                     v-for="source in allUrlSources"
                     :key="source"
                     type="button"
-                    class="source-pill"
-                    :class="{ 'source-pill--active': isUrlSourceSelected(source) }"
+                    class="chip"
                     :disabled="runtimeSaving"
                     :aria-pressed="isUrlSourceSelected(source)"
                     @click="toggleUrlSource(source)"
                   >
                     <span
-                      class="source-pill__icon"
+                      class="settings-chips__icon"
                       :class="getSourceDisplay(source).icon"
                       aria-hidden="true"
                     />
@@ -526,1189 +534,818 @@ const activeLanguageHint = computed(() => {
                   </button>
                 </div>
               </div>
+            </div>
+          </div>
 
-              <div class="field-row field-row--stacked">
-                <div class="field-text">
-                  <div class="field-label">
+          <!-- Where the library is kept. -->
+          <div class="panel settings-card">
+            <div class="settings-item">
+              <div class="form-row settings-row">
+                <div class="form-row__text">
+                  <p class="form-row__label">
                     {{ t('settings.runtime.metadata.title') }}
-                  </div>
-                  <div class="field-hint">
+                  </p>
+                  <p class="form-row__hint">
                     {{ t('settings.runtime.metadata.description') }}
-                  </div>
+                  </p>
                 </div>
-                <label class="config-field">
-                  <span>DB_PATH</span>
+                <div class="form-row__control settings-row__field">
                   <input
                     v-model="runtimeForm.dbPath"
-                    class="config-input"
+                    class="input"
+                    type="text"
+                    autocomplete="off"
+                    aria-label="DB_PATH"
+                  >
+                </div>
+              </div>
+            </div>
+
+            <div class="settings-item">
+              <div class="form-row settings-row">
+                <div class="form-row__text">
+                  <p class="form-row__label">
+                    {{ t('settings.runtime.storage.title') }}
+                  </p>
+                  <p class="form-row__hint">
+                    {{ t('settings.runtime.storage.description') }}
+                  </p>
+                </div>
+                <div class="form-row__control">
+                  <div
+                    class="segmented"
+                    role="group"
+                    :aria-label="t('settings.runtime.keys.backend')"
+                  >
+                    <button
+                      type="button"
+                      class="segmented__option"
+                      :aria-pressed="runtimeForm.storageBackend === 'fs'"
+                      @click="runtimeForm.storageBackend = 'fs'"
+                    >
+                      {{ t('settings.runtime.storage.backends.fs') }}
+                    </button>
+                    <button
+                      type="button"
+                      class="segmented__option"
+                      :aria-pressed="runtimeForm.storageBackend === 's3'"
+                      @click="runtimeForm.storageBackend = 's3'"
+                    >
+                      {{ t('settings.runtime.storage.backends.s3') }}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="settings-fields">
+                <label
+                  v-if="runtimeForm.storageBackend === 'fs'"
+                  class="settings-field"
+                >
+                  <span class="settings-field__label">{{ t('settings.runtime.storage.fsRootLabel') }}</span>
+                  <input
+                    v-model="runtimeForm.fsRootDir"
+                    class="input"
                     type="text"
                     autocomplete="off"
                   >
                 </label>
-              </div>
 
-              <div class="field-row field-row--stacked">
-                <div class="field-text">
-                  <div class="field-label">
-                    {{ t('settings.runtime.storage.title') }}
-                  </div>
-                  <div class="field-hint">
-                    {{ t('settings.runtime.storage.description') }}
-                  </div>
-                </div>
-
-                <div class="segmented-control">
-                  <button
-                    type="button"
-                    class="segmented-control__item"
-                    :class="{ 'segmented-control__item--active': runtimeForm.storageBackend === 'fs' }"
-                    :aria-pressed="runtimeForm.storageBackend === 'fs'"
-                    @click="runtimeForm.storageBackend = 'fs'"
-                  >
-                    {{ t('settings.runtime.storage.backends.fs') }}
-                  </button>
-                  <button
-                    type="button"
-                    class="segmented-control__item"
-                    :class="{ 'segmented-control__item--active': runtimeForm.storageBackend === 's3' }"
-                    :aria-pressed="runtimeForm.storageBackend === 's3'"
-                    @click="runtimeForm.storageBackend = 's3'"
-                  >
-                    {{ t('settings.runtime.storage.backends.s3') }}
-                  </button>
-                </div>
-
-                <div
-                  v-if="runtimeForm.storageBackend === 'fs'"
-                  class="storage-fields"
-                >
-                  <label class="config-field">
-                    <span>{{ t('settings.runtime.storage.fsRootLabel') }}</span>
+                <template v-else>
+                  <label class="settings-field">
+                    <span class="settings-field__label">{{ t('settings.runtime.storage.bucketLabel') }}</span>
                     <input
-                      v-model="runtimeForm.fsRootDir"
-                      class="config-input"
+                      v-model="runtimeForm.s3Bucket"
+                      class="input"
                       type="text"
                       autocomplete="off"
                     >
                   </label>
-                </div>
+                  <label class="settings-field">
+                    <span class="settings-field__label">{{ t('settings.runtime.storage.endpointLabel') }}</span>
+                    <input
+                      v-model="runtimeForm.s3Endpoint"
+                      class="input"
+                      type="url"
+                      autocomplete="off"
+                    >
+                  </label>
+                  <label class="settings-field">
+                    <span class="settings-field__label">{{ t('settings.runtime.storage.regionLabel') }}</span>
+                    <input
+                      v-model="runtimeForm.s3Region"
+                      class="input"
+                      type="text"
+                      autocomplete="off"
+                    >
+                  </label>
+                  <label class="settings-field">
+                    <span class="settings-field__label">{{ t('settings.runtime.storage.accessKeyLabel') }}</span>
+                    <input
+                      v-model="runtimeForm.s3AccessKeyId"
+                      class="input"
+                      type="password"
+                      autocomplete="new-password"
+                      :placeholder="t('settings.runtime.credentials.keepExisting')"
+                    >
+                  </label>
+                  <label class="settings-field">
+                    <span class="settings-field__label">{{ t('settings.runtime.storage.secretKeyLabel') }}</span>
+                    <input
+                      v-model="runtimeForm.s3SecretAccessKey"
+                      class="input"
+                      type="password"
+                      autocomplete="new-password"
+                      :placeholder="t('settings.runtime.credentials.keepExisting')"
+                    >
+                  </label>
+                  <p
+                    v-if="credentialStatus"
+                    class="field__hint settings-fields__note"
+                  >
+                    {{ credentialStatus }}
+                  </p>
+                </template>
+              </div>
+            </div>
+          </div>
 
-                <div
-                  v-else
-                  class="storage-fields"
+          <!-- Import worker timings, named by the variables they override. -->
+          <div class="panel settings-card">
+            <div class="settings-item">
+              <div class="form-row">
+                <div class="form-row__text">
+                  <p class="form-row__label">
+                    {{ t('settings.runtime.imports.title') }}
+                  </p>
+                  <p class="form-row__hint">
+                    {{ t('settings.runtime.imports.description') }}
+                  </p>
+                </div>
+              </div>
+
+              <div class="settings-fields settings-fields--compact">
+                <label class="settings-field">
+                  <span class="settings-field__label settings-field__label--code">MUSICDL_SEARCH_TIMEOUT_MS</span>
+                  <input
+                    v-model.number="runtimeForm.searchTimeoutMs"
+                    class="input"
+                    type="number"
+                    min="1"
+                  >
+                </label>
+                <label class="settings-field">
+                  <span class="settings-field__label settings-field__label--code">MUSICDL_DOWNLOAD_TIMEOUT_MS</span>
+                  <input
+                    v-model.number="runtimeForm.downloadTimeoutMs"
+                    class="input"
+                    type="number"
+                    min="1"
+                  >
+                </label>
+                <label class="settings-field">
+                  <span class="settings-field__label settings-field__label--code">IMPORT_CANDIDATE_TTL_MS</span>
+                  <input
+                    v-model.number="runtimeForm.candidateTtlMs"
+                    class="input"
+                    type="number"
+                    min="1"
+                  >
+                </label>
+                <label class="settings-field">
+                  <span class="settings-field__label settings-field__label--code">IMPORT_WORKER_POLL_MS</span>
+                  <input
+                    v-model.number="runtimeForm.workerPollMs"
+                    class="input"
+                    type="number"
+                    min="1"
+                  >
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <!-- AI providers: the default one, then each provider's key and model. -->
+          <div class="panel settings-card">
+            <div class="settings-item">
+              <div class="form-row">
+                <div class="form-row__text">
+                  <p class="form-row__label">
+                    {{ t('settings.runtime.ai.title') }}
+                  </p>
+                  <p class="form-row__hint">
+                    {{ t('settings.runtime.ai.description') }}
+                  </p>
+                </div>
+              </div>
+
+              <div class="settings-fields">
+                <label class="settings-field">
+                  <span class="settings-field__label">{{ t('settings.runtime.ai.defaultProvider') }}</span>
+                  <span class="select">
+                    <select
+                      v-model="runtimeForm.defaultProvider"
+                      class="input select__control"
+                    >
+                      <option
+                        v-for="p in knownProviders"
+                        :key="p.key"
+                        :value="p.key"
+                      >
+                        {{ p.label }}
+                      </option>
+                    </select>
+                    <span
+                      class="select__chevron i-jannchie-chevron-down"
+                      aria-hidden="true"
+                    />
+                  </span>
+                </label>
+              </div>
+            </div>
+
+            <ul class="settings-item provider-list">
+              <li
+                v-for="p in knownProviders"
+                :key="p.key"
+              >
+                <button
+                  type="button"
+                  class="provider__head"
+                  :aria-expanded="expandedProvider === p.key"
+                  @click="expandedProvider = expandedProvider === p.key ? null : p.key"
                 >
-                  <div class="storage-fields__grid">
-                    <label class="config-field storage-fields__field">
-                      <span>{{ t('settings.runtime.storage.bucketLabel') }}</span>
+                  <span class="provider__name">
+                    <span class="provider__label">{{ p.label }}</span>
+                    <span
+                      v-if="runtimeForm.defaultProvider === p.key"
+                      class="chip chip--sm"
+                    >{{ t('settings.runtime.ai.defaultTag') }}</span>
+                  </span>
+                  <span
+                    v-if="getProviderStatus(p.key).removePending"
+                    class="chip chip--sm chip--danger"
+                  >{{ t('settings.runtime.apiKeys.removePendingLabel') }}</span>
+                  <span
+                    v-else-if="getProviderStatus(p.key).source === 'environment'"
+                    class="chip chip--sm chip--success"
+                  >{{ t('settings.runtime.apiKeys.envBadge') }}</span>
+                  <span
+                    v-else-if="getProviderStatus(p.key).configured"
+                    class="chip chip--sm chip--success"
+                  >{{ t('settings.runtime.apiKeys.configuredBadge') }}</span>
+                  <span
+                    v-else
+                    class="provider__missing"
+                  >{{ t('settings.runtime.apiKeys.missingBadge') }}</span>
+                  <span
+                    class="provider__chevron i-jannchie-chevron-down"
+                    aria-hidden="true"
+                  />
+                </button>
+                <div
+                  v-show="expandedProvider === p.key"
+                  class="provider__body"
+                >
+                  <div class="settings-fields">
+                    <label class="settings-field">
+                      <span class="settings-field__label">API Key</span>
                       <input
-                        v-model="runtimeForm.s3Bucket"
-                        class="config-input"
-                        type="text"
-                        autocomplete="off"
+                        v-model="runtimeForm.providers[p.key].apiKey"
+                        class="input"
+                        type="password"
+                        autocomplete="new-password"
+                        :disabled="runtimeForm.providers[p.key].removeApiKey || getProviderStatus(p.key).source === 'environment'"
+                        :placeholder="getProviderStatus(p.key).configured ? t('settings.runtime.apiKeys.keepExisting') : ''"
                       >
                     </label>
-                    <label class="config-field storage-fields__field">
-                      <span>{{ t('settings.runtime.storage.endpointLabel') }}</span>
+                    <label class="settings-field">
+                      <span class="settings-field__label">Model</span>
                       <input
-                        v-model="runtimeForm.s3Endpoint"
-                        class="config-input"
+                        v-model="runtimeForm.providers[p.key].defaultModel"
+                        class="input"
+                        type="text"
+                        autocomplete="off"
+                        :placeholder="p.defaultModel"
+                      >
+                    </label>
+                    <label class="settings-field">
+                      <span class="settings-field__label">Base URL</span>
+                      <input
+                        v-model="runtimeForm.providers[p.key].baseUrl"
+                        class="input"
                         type="url"
                         autocomplete="off"
+                        :placeholder="p.defaultBaseUrl"
                       >
                     </label>
-                    <label class="config-field storage-fields__field">
-                      <span>{{ t('settings.runtime.storage.regionLabel') }}</span>
-                      <input
-                        v-model="runtimeForm.s3Region"
-                        class="config-input"
-                        type="text"
-                        autocomplete="off"
-                      >
-                    </label>
-                    <div />
-                  </div>
-                  <div class="storage-fields__section">
-                    <div class="storage-fields__grid">
-                      <label class="config-field storage-fields__field storage-fields__field--wide">
-                        <span>{{ t('settings.runtime.storage.accessKeyLabel') }}</span>
-                        <input
-                          v-model="runtimeForm.s3AccessKeyId"
-                          class="config-input"
-                          type="password"
-                          autocomplete="new-password"
-                          :placeholder="t('settings.runtime.credentials.keepExisting')"
-                        >
-                      </label>
-                      <label class="config-field storage-fields__field storage-fields__field--wide">
-                        <span>{{ t('settings.runtime.storage.secretKeyLabel') }}</span>
-                        <input
-                          v-model="runtimeForm.s3SecretAccessKey"
-                          class="config-input"
-                          type="password"
-                          autocomplete="new-password"
-                          :placeholder="t('settings.runtime.credentials.keepExisting')"
-                        >
-                      </label>
-                    </div>
                     <p
-                      v-if="credentialStatus"
-                      class="storage-fields__note"
+                      v-if="getProviderStatus(p.key).source === 'environment'"
+                      class="field__hint settings-fields__note"
                     >
-                      {{ credentialStatus }}
+                      {{ t('settings.runtime.apiKeys.configuredByProvider', { env: getProviderEnvName(p.key) }) }}
                     </p>
+                    <div
+                      v-if="getProviderStatus(p.key).configured && getProviderStatus(p.key).source !== 'environment'"
+                      class="settings-fields__note"
+                    >
+                      <button
+                        type="button"
+                        class="btn btn--sm"
+                        :class="{ 'btn--danger': !runtimeForm.providers[p.key].removeApiKey }"
+                        @click="toggleProviderKeyRemoval(p.key)"
+                      >
+                        {{ runtimeForm.providers[p.key].removeApiKey ? t('settings.runtime.apiKeys.keep') : t('settings.runtime.apiKeys.remove') }}
+                      </button>
+                    </div>
                   </div>
                 </div>
-              </div>
+              </li>
+            </ul>
+          </div>
 
-              <div class="field-row field-row--stacked">
-                <div class="field-text">
-                  <div class="field-label">
-                    {{ t('settings.runtime.imports.title') }}
-                  </div>
-                  <div class="field-hint">
-                    {{ t('settings.runtime.imports.description') }}
-                  </div>
-                </div>
-                <div class="config-fields config-fields--compact">
-                  <label class="config-field">
-                    <span>MUSICDL_SEARCH_TIMEOUT_MS</span>
-                    <input
-                      v-model.number="runtimeForm.searchTimeoutMs"
-                      class="config-input"
-                      type="number"
-                      min="1"
-                    >
-                  </label>
-                  <label class="config-field">
-                    <span>MUSICDL_DOWNLOAD_TIMEOUT_MS</span>
-                    <input
-                      v-model.number="runtimeForm.downloadTimeoutMs"
-                      class="config-input"
-                      type="number"
-                      min="1"
-                    >
-                  </label>
-                  <label class="config-field">
-                    <span>IMPORT_CANDIDATE_TTL_MS</span>
-                    <input
-                      v-model.number="runtimeForm.candidateTtlMs"
-                      class="config-input"
-                      type="number"
-                      min="1"
-                    >
-                  </label>
-                  <label class="config-field">
-                    <span>IMPORT_WORKER_POLL_MS</span>
-                    <input
-                      v-model.number="runtimeForm.workerPollMs"
-                      class="config-input"
-                      type="number"
-                      min="1"
-                    >
-                  </label>
-                </div>
-              </div>
+          <!-- Stays at the bottom of the panel while the form scrolls under it. -->
+          <div class="settings-save">
+            <p
+              v-if="runtimeSaveError"
+              class="settings-save__status settings-save__status--error"
+              role="alert"
+            >
+              {{ runtimeSaveError }}
+            </p>
+            <p
+              v-else-if="runtimeSaveSucceeded"
+              class="settings-save__status"
+              role="status"
+            >
+              {{ runtimeRestartRequired ? t('settings.runtime.save.savedRestart') : t('settings.runtime.save.saved') }}
+            </p>
+            <button
+              type="submit"
+              class="btn btn--primary"
+              :disabled="runtimeSaveDisabled"
+            >
+              {{ runtimeSaving ? t('settings.runtime.save.saving') : t('settings.runtime.save.action') }}
+            </button>
+          </div>
+        </form>
+      </template>
 
-              <div class="field-row field-row--stacked">
-                <div class="field-text">
-                  <div class="field-label">
-                    {{ t('settings.runtime.ai.title') }}
-                  </div>
-                  <div class="field-hint">
-                    {{ t('settings.runtime.ai.description') }}
-                  </div>
+      <div
+        v-else
+        class="settings-stack"
+      >
+        <section class="settings-group">
+          <!-- Signed in, the section switch in the header already says this. -->
+          <h2
+            v-if="isGuest"
+            class="group-label settings-group__label"
+          >
+            {{ t('settings.groups.appearance') }}
+          </h2>
+          <div class="panel settings-card">
+            <div class="settings-item">
+              <div class="form-row settings-row">
+                <div class="form-row__text">
+                  <p class="form-row__label">
+                    {{ t('settings.language.title') }}
+                  </p>
+                  <p class="form-row__hint">
+                    {{ t('settings.language.description') }}
+                  </p>
                 </div>
-
-                <div class="ai-provider-select">
-                  <label class="ai-provider-select__label">
-                    {{ t('settings.runtime.ai.defaultProvider') }}
-                  </label>
-                  <select
-                    v-model="runtimeForm.defaultProvider"
-                    class="ai-provider-select__dropdown"
-                  >
-                    <option
-                      v-for="p in knownProviders"
-                      :key="p.key"
-                      :value="p.key"
-                    >
-                      {{ p.label }}
-                    </option>
-                  </select>
-                </div>
-
-                <div class="ai-provider-rows">
+                <div class="form-row__control settings-row__choice">
                   <div
-                    v-for="p in knownProviders"
-                    :key="p.key"
-                    class="ai-provider-row"
-                    :class="{
-                      'ai-provider-row--active': runtimeForm.defaultProvider === p.key,
-                      'ai-provider-row--expanded': expandedProvider === p.key,
-                    }"
+                    class="segmented"
+                    role="group"
+                    :aria-label="t('settings.language.title')"
                   >
-                    <div
-                      class="ai-provider-row__head"
-                      @click="expandedProvider = expandedProvider === p.key ? null : p.key"
+                    <button
+                      v-for="option in languageOptions"
+                      :key="option.value"
+                      type="button"
+                      class="segmented__option"
+                      :aria-pressed="localePreference === option.value"
+                      @click="setLocalePreference(option.value)"
                     >
-                      <span
-                        class="ai-provider-row__indicator"
-                        :class="getProviderStatus(p.key).configured || getProviderStatus(p.key).source === 'environment' ? 'ai-provider-row__indicator--on' : 'ai-provider-row__indicator--off'"
-                      />
-                      <span class="ai-provider-row__name">
-                        {{ p.label }}
-                        <span
-                          v-if="runtimeForm.defaultProvider === p.key"
-                          class="ai-provider-row__default-tag"
-                        >{{ t('settings.runtime.ai.defaultTag') }}</span>
-                      </span>
-                      <span class="ai-provider-row__status">
-                        <template v-if="getProviderStatus(p.key).removePending">
-                          {{ t('settings.runtime.apiKeys.removePendingLabel') }}
-                        </template>
-                        <template v-else-if="getProviderStatus(p.key).source === 'environment'">
-                          {{ t('settings.runtime.apiKeys.envBadge') }}
-                        </template>
-                        <template v-else-if="getProviderStatus(p.key).configured">
-                          {{ t('settings.runtime.apiKeys.configuredBadge') }}
-                        </template>
-                        <template v-else>
-                          {{ t('settings.runtime.apiKeys.missingBadge') }}
-                        </template>
-                      </span>
-                      <span
-                        class="ai-provider-row__chevron i-jannchie-chevron-down"
-                        :class="{ 'ai-provider-row__chevron--open': expandedProvider === p.key }"
-                      />
-                    </div>
-                    <div
-                      v-show="expandedProvider === p.key"
-                      class="ai-provider-row__body"
-                    >
-                      <div class="ai-provider-row__fields">
-                        <label class="config-field ai-provider-row__field">
-                          <span>API Key</span>
-                          <input
-                            v-model="runtimeForm.providers[p.key].apiKey"
-                            class="config-input"
-                            type="password"
-                            autocomplete="new-password"
-                            :disabled="runtimeForm.providers[p.key].removeApiKey || getProviderStatus(p.key).source === 'environment'"
-                            :placeholder="getProviderStatus(p.key).configured ? t('settings.runtime.apiKeys.keepExisting') : ''"
-                          >
-                        </label>
-                        <label class="config-field ai-provider-row__field">
-                          <span>Model</span>
-                          <input
-                            v-model="runtimeForm.providers[p.key].defaultModel"
-                            class="config-input"
-                            type="text"
-                            autocomplete="off"
-                            :placeholder="p.defaultModel"
-                          >
-                        </label>
-                        <label class="config-field ai-provider-row__field">
-                          <span>Base URL</span>
-                          <input
-                            v-model="runtimeForm.providers[p.key].baseUrl"
-                            class="config-input"
-                            type="url"
-                            autocomplete="off"
-                            :placeholder="p.defaultBaseUrl"
-                          >
-                        </label>
-                      </div>
-                      <div class="ai-provider-row__actions">
-                        <button
-                          v-if="getProviderStatus(p.key).configured && getProviderStatus(p.key).source !== 'environment'"
-                          type="button"
-                          class="settings-button"
-                          @click="toggleProviderKeyRemoval(p.key)"
-                        >
-                          {{ runtimeForm.providers[p.key].removeApiKey ? t('settings.runtime.apiKeys.keep') : t('settings.runtime.apiKeys.remove') }}
-                        </button>
-                        <p
-                          v-if="getProviderStatus(p.key).source === 'environment'"
-                          class="ai-provider-row__note"
-                        >
-                          {{ t('settings.runtime.apiKeys.configuredByProvider', { env: getProviderEnvName(p.key) }) }}
-                        </p>
-                      </div>
-                    </div>
+                      {{ option.label }}
+                    </button>
                   </div>
+                  <p class="field__hint">
+                    {{ activeLanguageHint }}
+                  </p>
                 </div>
               </div>
-
-              <div class="runtime-actions">
-                <p
-                  v-if="runtimeSaveError"
-                  class="runtime-status runtime-status--error"
-                >
-                  {{ runtimeSaveError }}
-                </p>
-                <p
-                  v-else-if="runtimeSaveSucceeded"
-                  class="runtime-status"
-                >
-                  {{ runtimeRestartRequired ? t('settings.runtime.save.savedRestart') : t('settings.runtime.save.saved') }}
-                </p>
-                <button
-                  type="submit"
-                  class="settings-button settings-button--primary"
-                  :disabled="runtimeSaveDisabled"
-                >
-                  {{ runtimeSaving ? t('settings.runtime.save.saving') : t('settings.runtime.save.action') }}
-                </button>
-              </div>
-            </form>
+            </div>
           </div>
         </section>
 
-        <template v-else>
-          <section class="settings-group">
-            <h2 class="group-title">
-              {{ t('settings.groups.appearance') }}
-            </h2>
-            <div class="group-card">
-              <div class="field-row">
-                <div class="field-text">
-                  <div class="field-label">
-                    {{ t('settings.language.title') }}
-                  </div>
-                  <div class="field-hint">
-                    {{ t('settings.language.description') }}
-                  </div>
-                </div>
-                <div class="field-control field-control--chips">
-                  <button
-                    v-for="option in languageOptions"
-                    :key="option.value"
-                    type="button"
-                    class="chip"
-                    :class="{ 'chip--active': localePreference === option.value }"
-                    :aria-pressed="localePreference === option.value"
-                    @click="setLocalePreference(option.value)"
-                  >
-                    {{ option.label }}
-                  </button>
-                </div>
-              </div>
-              <div class="field-footnote">
-                {{ activeLanguageHint }}
-              </div>
-            </div>
-          </section>
-
-          <section class="settings-group">
-            <h2 class="group-title">
-              {{ t('settings.groups.playback') }}
-            </h2>
-            <div class="group-card">
-              <div class="field-row">
-                <div class="field-text">
-                  <div class="field-label">
+        <section class="settings-group">
+          <h2 class="group-label settings-group__label">
+            {{ t('settings.groups.playback') }}
+          </h2>
+          <div class="panel settings-card">
+            <div class="settings-item">
+              <div class="form-row">
+                <div class="form-row__text">
+                  <p class="form-row__label">
                     {{ t('settings.coverEffectEnabled.title') }}
-                  </div>
-                  <div class="field-hint">
+                  </p>
+                  <p class="form-row__hint">
                     {{ t('settings.coverEffectEnabled.description') }}
-                  </div>
+                  </p>
                 </div>
-                <div class="field-control">
+                <div class="form-row__control">
                   <button
                     type="button"
-                    class="toggle"
-                    :class="{ 'toggle--on': coverEffectEnabled }"
+                    class="switch"
                     :aria-checked="coverEffectEnabled"
                     :aria-label="t('settings.coverEffectEnabled.title')"
                     role="switch"
                     @click="setCoverEffectEnabled(!coverEffectEnabled)"
                   >
-                    <span class="toggle__thumb" />
-                  </button>
-                </div>
-              </div>
-
-              <div
-                class="field-row"
-                :class="{ 'field-row--disabled': !coverEffectEnabled }"
-              >
-                <div class="field-text">
-                  <div class="field-label">
-                    {{ t('settings.coverEffect.title') }}
-                  </div>
-                  <div class="field-hint">
-                    {{ t('settings.coverEffect.description') }}
-                  </div>
-                </div>
-                <div class="field-control field-control--chips">
-                  <button
-                    v-for="option in coverEffectOptions"
-                    :key="option.value"
-                    type="button"
-                    class="chip"
-                    :class="{ 'chip--active': coverEffect === option.value }"
-                    :disabled="!coverEffectEnabled"
-                    :aria-pressed="coverEffect === option.value"
-                    @click="setCoverEffect(option.value)"
-                  >
-                    {{ option.label }}
-                  </button>
-                </div>
-              </div>
-
-              <div class="field-row">
-                <div class="field-text">
-                  <div class="field-label">
-                    {{ t('settings.progressEffectEnabled.title') }}
-                  </div>
-                  <div class="field-hint">
-                    {{ t('settings.progressEffectEnabled.description') }}
-                  </div>
-                </div>
-                <div class="field-control">
-                  <button
-                    type="button"
-                    class="toggle"
-                    :class="{ 'toggle--on': progressEffectEnabled }"
-                    :aria-checked="progressEffectEnabled"
-                    :aria-label="t('settings.progressEffectEnabled.title')"
-                    role="switch"
-                    @click="setProgressEffectEnabled(!progressEffectEnabled)"
-                  >
-                    <span class="toggle__thumb" />
+                    <span class="switch__thumb" />
                   </button>
                 </div>
               </div>
             </div>
-          </section>
-        </template>
-      </main>
+
+            <div
+              class="settings-item"
+              :class="{ 'settings-item--disabled': !coverEffectEnabled }"
+            >
+              <div class="form-row settings-row">
+                <div class="form-row__text">
+                  <p class="form-row__label">
+                    {{ t('settings.coverEffect.title') }}
+                  </p>
+                  <p class="form-row__hint">
+                    {{ t('settings.coverEffect.description') }}
+                  </p>
+                </div>
+                <div class="form-row__control settings-row__choice">
+                  <div
+                    class="segmented segmented--grid"
+                    role="group"
+                    :aria-label="t('settings.coverEffect.title')"
+                  >
+                    <button
+                      v-for="option in coverEffectOptions"
+                      :key="option.value"
+                      type="button"
+                      class="segmented__option"
+                      :disabled="!coverEffectEnabled"
+                      :aria-pressed="coverEffect === option.value"
+                      @click="setCoverEffect(option.value)"
+                    >
+                      {{ option.label }}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
     </div>
-  </section>
+  </div>
 </template>
 
 <style scoped>
-.settings-page {
-  width: 100%;
-  padding: 1rem 0 3rem;
-  display: flex;
-  flex-direction: column;
-  gap: 1.75rem;
-}
-
-.settings-header {
-  display: flex;
-  flex-direction: column;
-  gap: 0.375rem;
-  padding: 0 0.25rem;
-}
-
-.settings-title {
-  margin: 0;
-  font-size: 1.625rem;
-  font-weight: 500;
-  color: var(--text-primary);
-  letter-spacing: -0.01em;
-}
-
-.settings-description {
-  margin: 0;
-  font-size: 0.875rem;
-  color: var(--text-secondary);
-}
-
-.settings-shell {
+/* Cards one under another, a step apart. */
+.settings-stack {
   display: grid;
-  grid-template-columns: minmax(9rem, 13rem) minmax(0, 1fr);
-  gap: 1.25rem;
-  align-items: start;
-}
-
-.settings-sidebar {
-  position: sticky;
-  top: 4.5rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-}
-
-.settings-tab {
-  width: 100%;
-  min-height: 2.5rem;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.625rem;
-  padding: 0 0.75rem;
-  border: 1px solid transparent;
-  border-radius: 0.5rem;
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: 0.875rem;
-  font-weight: 500;
-  text-align: left;
-  cursor: pointer;
-  transition: background 160ms ease, border-color 160ms ease, color 160ms ease;
-}
-
-.settings-tab:hover {
-  background: var(--bg-surface);
-  color: var(--text-primary);
-}
-
-.settings-tab--active {
-  border-color: transparent;
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
-  color: var(--accent);
-}
-
-.settings-tab__icon {
-  flex-shrink: 0;
-  width: 1rem;
-  height: 1rem;
-}
-
-.settings-main {
+  gap: 1rem;
   min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 1.75rem;
 }
 
 .settings-group {
-  display: flex;
+  display: grid;
+  gap: 0.375rem;
+  min-width: 0;
+}
+
+/* Lines up with the text inside the card under it. */
+.settings-group__label {
+  padding-inline: 1rem;
+}
+
+/* A group of settings. Its rows lay themselves out by the width of the card,
+   not of the viewport. */
+.settings-card {
+  --settings-well: var(--surface-4);
+  --settings-well-hover: var(--line-2);
+  min-width: 0;
+  padding: 0.25rem 1rem;
+  container-type: inline-size;
+}
+
+/* One setting of the group: its row, then whatever belongs to it. A faint
+   line keeps it apart from the next one. */
+.settings-item {
+  min-width: 0;
+}
+
+.settings-item + .settings-item {
+  border-top: 1px solid color-mix(in srgb, var(--line-2) 55%, transparent);
+}
+
+.settings-item .form-row__text {
+  transition: opacity var(--duration-base) var(--ease);
+}
+
+.settings-item--disabled .form-row__text {
+  opacity: 0.5;
+}
+
+/* On the card's fill the shared fields and wells would not show: they step up
+   once, the way they do on a dialog. */
+.settings-card .input {
+  background: var(--settings-well);
+  font-variant-numeric: tabular-nums;
+}
+
+.settings-card .input:hover:not(:disabled) {
+  background: var(--settings-well-hover);
+}
+
+.settings-card .input:focus {
+  background: var(--settings-well);
+}
+
+.settings-card .segmented,
+.settings-card .chip:not([aria-pressed='true'], .chip--success, .chip--danger),
+.settings-card .btn:not(.btn--danger) {
+  background: var(--settings-well);
+}
+
+.settings-card button.chip:not([aria-pressed='true']):hover:not(:disabled),
+.settings-card .btn:not(.btn--danger):hover {
+  background: var(--settings-well-hover);
+}
+
+.settings-card .segmented__option[aria-pressed='true'] {
+  background: var(--line-3);
+}
+
+.settings-card .segmented__option[aria-pressed='true']:disabled {
+  background: var(--line-2);
+}
+
+/* A field as the control of a row. */
+.settings-row__field {
+  flex: 0 1 20rem;
+  min-width: 0;
+}
+
+/* Options with a note under them. */
+.settings-row__choice {
   flex-direction: column;
-  gap: 0.5rem;
+  align-items: flex-end;
+  gap: 0.375rem;
+  min-width: 0;
 }
 
-.group-title {
-  margin: 0;
-  padding: 0 0.25rem;
-  font-size: 0.75rem;
-  font-weight: 500;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--text-secondary);
+.settings-row__choice > .field__hint {
+  text-align: right;
 }
 
-.group-card {
-  background: color-mix(in srgb, var(--bg-surface) 25%, var(--bg-base));
-  border: 1px solid color-mix(in srgb, var(--border) 40%, transparent);
-  border-radius: 0.875rem;
+.settings-row .segmented__option {
   overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.runtime-form {
-  margin: 0;
+/* In a narrow card a wide control goes under the text and takes the width. */
+@container (max-width: 30rem) {
+  .settings-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .settings-row__field {
+    flex-basis: auto;
+  }
+
+  .settings-row__choice {
+    align-items: stretch;
+  }
+
+  .settings-row__choice > .field__hint {
+    text-align: left;
+  }
+
+  .settings-row .segmented {
+    display: flex;
+    width: 100%;
+  }
+
+  .settings-row .segmented__option {
+    flex: 1;
+    min-width: 0;
+    padding-inline: 0.375rem;
+  }
+
+  /* Four options do not fit one line, so there they form a 2x2 block. */
+  .settings-row .segmented--grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
-.field-row {
+.settings-chips {
   display: flex;
-  align-items: center;
-  gap: 1rem;
-  padding: 1rem 1.125rem;
-  border-top: 1px solid color-mix(in srgb, var(--border) 40%, transparent);
-  transition: opacity 180ms ease;
-}
-
-.field-row:first-child {
-  border-top: none;
-}
-
-.field-row--disabled {
-  opacity: 0.55;
-}
-
-.field-row--stacked {
-  align-items: stretch;
-  flex-direction: column;
-  gap: 0.75rem;
-}
-
-.field-text {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-}
-
-.field-label {
-  font-size: 0.9375rem;
-  font-weight: 400;
-  color: var(--text-primary);
-  line-height: 1.35;
-}
-
-.field-hint {
-  font-size: 0.8125rem;
-  color: var(--text-secondary);
-  line-height: 1.45;
-}
-
-.field-control {
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 0.5rem;
-}
-
-.field-control--chips {
   flex-wrap: wrap;
-  justify-content: flex-end;
-  max-width: 60%;
+  gap: 0.375rem;
+  padding-bottom: 0.25rem;
 }
 
-.field-control--start {
-  justify-content: flex-start;
-  max-width: 100%;
+.settings-chips__icon {
+  width: 0.875rem;
+  height: 0.875rem;
 }
 
-.field-footnote {
-  padding: 0.5rem 1.125rem 0.875rem;
+/* The fields under a setting's row: name on the left, field on the right. */
+.settings-fields {
+  --settings-field-w: 20rem;
+  display: grid;
+  gap: 0.5rem;
+  padding-bottom: 0.875rem;
+}
+
+/* Short values, long names. */
+.settings-fields--compact {
+  --settings-field-w: 9rem;
+}
+
+.settings-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, var(--settings-field-w));
+  align-items: center;
+  gap: 0.375rem 1.5rem;
+  min-width: 0;
+}
+
+.settings-field__label {
+  min-width: 0;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+/* Environment variable names are identifiers, so they are set as code. */
+.settings-field__label--code {
+  font-family: var(--font-mono);
   font-size: 0.75rem;
-  color: var(--text-secondary);
-}
-
-.source-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-}
-
-.source-pill {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.375rem;
-  min-height: 2rem;
-  padding: 0 0.75rem;
-  border: 1px solid var(--border);
-  border-radius: 0.5rem;
-  background: var(--bg-primary);
-  color: var(--text-primary);
-  font-size: 0.8125rem;
   font-weight: 400;
-  cursor: pointer;
-  transition: border-color 160ms ease, background 160ms ease, color 160ms ease;
-}
-
-.source-pill:hover {
-  background: var(--bg-elevated);
-}
-
-.source-pill:disabled {
-  cursor: not-allowed;
-  opacity: 0.6;
-}
-
-.source-pill--active {
-  border-color: transparent;
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
-  color: var(--accent);
-}
-
-.source-pill--active .source-pill__icon {
-  color: var(--accent);
-}
-
-.source-pill__icon {
-  width: 1rem;
-  height: 1rem;
-  color: var(--text-secondary);
-}
-
-.config-list {
-  margin: 0;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.5rem;
-}
-
-.config-list--compact {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-
-.config-item {
-  min-width: 0;
-  padding: 0.625rem 0.75rem;
-  border: 1px solid var(--border);
-  border-radius: 0.5rem;
-  background: var(--bg-primary);
-}
-
-.config-item dt {
-  font-size: 0.6875rem;
-  font-weight: 500;
-  color: var(--text-secondary);
-  line-height: 1.35;
+  letter-spacing: 0;
   overflow-wrap: anywhere;
 }
 
-.config-item dd {
-  margin: 0.25rem 0 0;
-  font-size: 0.8125rem;
-  color: var(--text-primary);
-  line-height: 1.45;
-  overflow-wrap: anywhere;
+/* A note or an action under the fields, in their column. */
+.settings-fields__note {
+  justify-self: end;
+  width: min(100%, var(--settings-field-w));
 }
 
-.config-fields {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.75rem;
+@container (max-width: 30rem) {
+  .settings-field {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .settings-fields__note {
+    width: 100%;
+  }
+
+  /* Numbers stay beside their names: both are short enough. */
+  .settings-fields--compact {
+    --settings-field-w: 6.5rem;
+  }
+
+  .settings-fields--compact .settings-field {
+    grid-template-columns: minmax(0, 1fr) minmax(0, var(--settings-field-w));
+    gap: 0.375rem 0.75rem;
+  }
 }
 
-.config-fields--compact {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+.select {
+  position: relative;
+  display: block;
 }
 
-.config-field {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.375rem;
-  font-size: 0.6875rem;
-  font-weight: 500;
-  color: var(--text-secondary);
-}
-
-.config-input {
-  width: 100%;
-  min-height: 2.5rem;
-  padding: 0 0.75rem;
-  border: 1px solid var(--border);
-  border-radius: 0.5rem;
-  background: var(--bg-primary);
-  color: var(--text-primary);
-  font: inherit;
-  font-size: 0.8125rem;
-  font-weight: 400;
-}
-
-.config-input:focus {
-  border-color: var(--accent);
-  outline: none;
-}
-
-.config-input:disabled {
-  cursor: not-allowed;
-  opacity: 0.6;
-}
-
-.config-input::placeholder {
-  color: var(--text-secondary);
-}
-
-.config-action-button {
-  align-self: end;
-  min-height: 2.5rem;
-}
-
-/* ── AI Provider Select ── */
-
-.ai-provider-select {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-}
-
-.ai-provider-select__label {
-  font-size: 0.8125rem;
-  font-weight: 400;
-  color: var(--text-primary);
-  white-space: nowrap;
-}
-
-.ai-provider-select__dropdown {
-  min-height: 2.25rem;
-  min-width: 12rem;
-  padding: 0 0.75rem;
-  border: 1px solid var(--border);
-  border-radius: 0.5rem;
-  background: var(--bg-primary);
-  color: var(--text-primary);
-  font: inherit;
-  font-size: 0.8125rem;
-  font-weight: 400;
-  cursor: pointer;
-  appearance: none;
-  background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3e%3cpath fill='%23888' d='M5 6l3 4 3-4'/%3e%3c/svg%3e");
-  background-repeat: no-repeat;
-  background-position: right 0.5rem center;
-  background-size: 1rem;
+.select__control {
   padding-right: 2rem;
-}
-
-.ai-provider-select__dropdown:focus {
-  border-color: var(--accent);
-  outline: none;
-}
-
-/* ── Segmented control (storage backend) ── */
-
-.segmented-control {
-  display: inline-flex;
-  border: 1px solid var(--border);
-  border-radius: 0.5rem;
-  overflow: hidden;
-  align-self: start;
-}
-
-.segmented-control__item {
-  min-height: 2.25rem;
-  padding: 0 1rem;
-  border: none;
-  background: var(--bg-primary);
-  color: var(--text-secondary);
-  font: inherit;
-  font-size: 0.8125rem;
-  font-weight: 400;
+  appearance: none;
   cursor: pointer;
-  transition: background 120ms ease, color 120ms ease;
 }
 
-.segmented-control__item + .segmented-control__item {
-  border-left: 1px solid var(--border);
+.select__chevron {
+  position: absolute;
+  top: 50%;
+  right: 0.625rem;
+  width: 1rem;
+  height: 1rem;
+  color: var(--text-3);
+  transform: translateY(-50%);
+  pointer-events: none;
 }
 
-.segmented-control__item:hover {
-  background: var(--bg-elevated);
-  color: var(--text-primary);
+/* Providers are rows of the card, each opening onto its own fields. */
+.provider-list {
+  margin: 0;
+  padding: 0.375rem 0;
+  list-style: none;
 }
 
-.segmented-control__item--active {
-  background: var(--accent);
-  color: #fff;
-}
-
-.segmented-control__item--active:hover {
-  background: color-mix(in srgb, var(--accent) 85%, #000);
-}
-
-/* ── Storage fields ── */
-
-.storage-fields {
+/* The row's fill reaches past the text column, like a list row. */
+.provider__head {
   display: flex;
-  flex-direction: column;
-  gap: 1rem;
-}
-
-.storage-fields__section {
-  display: flex;
-  flex-direction: column;
+  align-items: center;
   gap: 0.5rem;
+  width: calc(100% + 1rem);
+  min-height: 2.5rem;
+  margin-inline: -0.5rem;
+  padding: 0.25rem 0.5rem;
+  border-radius: var(--radius-md);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease);
 }
 
-.storage-fields__grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0.75rem;
+.provider__head:hover {
+  background: var(--surface-3);
 }
 
-.storage-fields__field {
+.provider__name {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 0.5rem;
   min-width: 0;
 }
 
-.storage-fields__field--wide {
-  grid-column: 1 / -1;
-}
-
-.storage-fields__note {
-  margin: 0;
-  font-size: 0.75rem;
-  color: var(--text-secondary);
-}
-
-/* ── AI Provider Rows ── */
-
-.ai-provider-rows {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  border: 1px solid var(--border);
-  border-radius: 0.625rem;
+.provider__label {
   overflow: hidden;
-  background: var(--border);
-}
-
-.ai-provider-row {
-  background: var(--bg-primary);
-  overflow: hidden;
-}
-
-.ai-provider-row--active {
-  background: color-mix(in srgb, var(--accent) 4%, var(--bg-primary));
-}
-
-.ai-provider-row__head {
-  display: flex;
-  align-items: center;
-  gap: 0.625rem;
-  padding: 0.625rem 0.875rem;
-  cursor: pointer;
-  user-select: none;
-  transition: background 120ms ease;
-}
-
-.ai-provider-row__head:hover {
-  background: color-mix(in srgb, var(--bg-elevated) 50%, transparent);
-}
-
-.ai-provider-row__indicator {
-  flex-shrink: 0;
-  width: 0.5rem;
-  height: 0.5rem;
-  border-radius: 50%;
-  background: var(--text-secondary);
-  opacity: 0.4;
-}
-
-.ai-provider-row__indicator--on {
-  background: #22c55e;
-  opacity: 1;
-}
-
-.ai-provider-row__indicator--off {
-  background: var(--text-secondary);
-  opacity: 0.3;
-}
-
-.ai-provider-row__name {
-  flex: 1;
-  font-size: 0.8125rem;
+  font-size: 0.875rem;
   font-weight: 500;
-  color: var(--text-primary);
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.ai-provider-row__default-tag {
-  font-size: 0.625rem;
-  font-weight: 500;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  padding: 0.0625rem 0.375rem;
-  border-radius: 0.25rem;
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
-  color: var(--accent);
-}
-
-.ai-provider-row__status {
-  font-size: 0.6875rem;
-  font-weight: 400;
-  color: var(--text-secondary);
+  color: var(--text);
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.ai-provider-row__chevron {
+.provider__missing {
+  flex-shrink: 0;
+  font-size: 0.75rem;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.provider__chevron {
   flex-shrink: 0;
   width: 1rem;
   height: 1rem;
-  color: var(--text-secondary);
-  transition: transform 180ms ease;
+  color: var(--text-3);
+  transition: transform var(--duration-base) var(--ease);
 }
 
-.ai-provider-row__chevron--open {
+.provider__head[aria-expanded='true'] .provider__chevron {
   transform: rotate(180deg);
 }
 
-.ai-provider-row__body {
-  border-top: 1px solid color-mix(in srgb, var(--border) 40%, transparent);
+.provider__body {
+  padding-top: 0.375rem;
 }
 
-.ai-provider-row__fields {
-  display: grid;
-  grid-template-columns: 1fr 1fr 1fr;
-  gap: 0.75rem;
-  padding: 0.875rem;
+@media (pointer: coarse) {
+  .provider__head {
+    min-height: 2.75rem;
+  }
 }
 
-.ai-provider-row__field {
-  min-width: 0;
-}
-
-.ai-provider-row__actions {
+/* The save action stays in reach: stuck to the bottom of the panel, over the
+   page's own bottom padding. */
+.settings-save {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
   display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  padding: 0 0.875rem 0.75rem;
-}
-
-.ai-provider-row__note {
-  margin: 0;
-  font-size: 0.75rem;
-  color: var(--text-secondary);
-}
-
-.runtime-actions {
-  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
-  gap: 1rem;
-  padding: 0.875rem 1.125rem;
-  border-top: 1px solid var(--border);
+  gap: 0.5rem 1rem;
+  margin-bottom: -2rem;
+  padding: 0.75rem 0 1rem;
+  background: var(--surface);
+  box-shadow: 0 -1px 0 var(--line);
 }
 
-.runtime-status {
+.settings-save__status {
+  flex: 1 1 12rem;
   margin: 0;
-  flex: 1;
   font-size: 0.8125rem;
-  color: var(--text-secondary);
+  color: var(--text-2);
 }
 
-.runtime-status--error {
-  color: #dc2626;
-}
-
-.settings-button {
-  min-height: 2.25rem;
-  padding: 0 0.875rem;
-  border: 1px solid var(--border);
-  border-radius: 0.5rem;
-  background: var(--bg-primary);
-  color: var(--text-primary);
-  font-size: 0.8125rem;
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.settings-button--primary {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: #fff;
-}
-
-.settings-button:disabled {
-  cursor: not-allowed;
-  opacity: 0.6;
-}
-
-.chip {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 2rem;
-  padding: 0 0.875rem;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--bg-primary);
-  color: var(--text-secondary);
-  font-size: 0.8125rem;
-  font-weight: 400;
-  cursor: pointer;
-  transition: border-color 160ms ease, background 160ms ease, color 160ms ease;
-}
-
-.chip:hover:not(:disabled) {
-  background: var(--bg-elevated);
-  color: var(--text-primary);
-}
-
-.chip--active {
-  border-color: transparent;
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
-  color: var(--accent);
-}
-
-.chip:disabled {
-  cursor: not-allowed;
-}
-
-.toggle {
-  position: relative;
-  width: 2.75rem;
-  height: 1.5rem;
-  padding: 0;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--bg-primary);
-  cursor: pointer;
-  transition: background 180ms ease, border-color 180ms ease;
-}
-
-.toggle__thumb {
-  position: absolute;
-  top: 50%;
-  left: 0.125rem;
-  width: 1.125rem;
-  height: 1.125rem;
-  border-radius: 50%;
-  background: var(--text-secondary);
-  transform: translateY(-50%);
-  transition: transform 180ms ease, background 180ms ease;
-}
-
-.toggle--on {
-  background: var(--accent);
-  border-color: var(--accent);
-}
-
-.toggle--on .toggle__thumb {
-  transform: translate(1.25rem, -50%);
-  background: #fff;
-}
-
-.toggle:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
-@media (max-width: 640px) {
-  .settings-shell {
-    display: flex;
-    flex-direction: column;
-    gap: 1rem;
-  }
-
-  .settings-sidebar {
-    position: static;
-    flex-direction: row;
-    overflow-x: auto;
-    padding-bottom: 0.125rem;
-  }
-
-  .settings-tab {
-    width: auto;
-    flex: 0 0 auto;
-    white-space: nowrap;
-  }
-
-  .field-row {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 0.75rem;
-  }
-
-  .field-control {
-    justify-content: flex-start;
-  }
-
-  .field-control--chips {
-    max-width: 100%;
-    justify-content: flex-start;
-  }
-
-  .config-list,
-  .config-list--compact,
-  .config-fields,
-  .config-fields--compact {
-    grid-template-columns: 1fr;
-  }
-
-  .ai-provider-row__fields {
-    grid-template-columns: 1fr;
-  }
-
-  .ai-provider-select {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .runtime-actions {
-    align-items: stretch;
-    flex-direction: column;
-  }
+.settings-save__status--error {
+  color: var(--danger);
 }
 </style>

@@ -1,28 +1,26 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { findLyricLineAtTime, useLyrics, useLyricsDoc } from '../composables/useLyrics'
 import { buildDownloadUrl, resolveApiUrl, useMusicQuery } from '../composables/useMusic'
 import { usePlayerState } from '../composables/usePlayerState'
 import { usePlayTracker } from '../composables/usePlayTracker'
 import { useQueuePanel } from '../composables/useQueuePanel'
+import { syncTrackLight } from '../composables/useTrackLight'
+import { formatPlaybackTime } from '../utils/audio'
 import { getSourceDisplay } from '../utils/source'
 import IconButton from './IconButton.vue'
 import LazyCoverImage from './LazyCoverImage.vue'
-import ProgressPreviewTooltip from './ProgressPreviewTooltip.vue'
+import WaveformProgress from './WaveformProgress.vue'
 
 const router = useRouter()
 const { t } = useI18n()
 const audioRef = ref<HTMLAudioElement | null>(null)
-const progressTrack = ref<HTMLDivElement | null>(null)
 const volumeSlider = ref<HTMLInputElement | null>(null)
-const isScrubbing = ref(false)
 const isVolumeDragging = ref(false)
-const isProgressHovered = ref(false)
-const previewRatio = ref<number | null>(null)
-const hoverPreviewTime = ref<number | null>(null)
-const scrubPreviewTime = ref<number | null>(null)
+// The position under the pointer while the seek bar is dragged.
+const scrubTime = ref<number | null>(null)
 const volumePreview = ref<number | null>(null)
 const pendingResumeTime = ref<number | null>(null)
 const { data: tracks, isPending: isTracksPending } = useMusicQuery()
@@ -89,18 +87,10 @@ const currentTrackCoverUrl = computed(() => {
   }
   return resolveApiUrl(coverUrl)
 })
+// The one place that knows the current track, so it feeds the shared track colour.
+syncTrackLight(currentTrackCoverUrl, () => currentTrack.value?.coverThumbhash)
 const lyricsDoc = useLyricsDoc(() => currentTrack.value)
 const { parsed } = useLyrics(() => lyricsDoc.value)
-
-const progress = computed(() => {
-  if (isScrubbing.value && scrubPreviewTime.value !== null && duration.value) {
-    return Math.min(100, (scrubPreviewTime.value / duration.value) * 100)
-  }
-  if (!duration.value) {
-    return 0
-  }
-  return Math.min(100, (currentTime.value / duration.value) * 100)
-})
 
 const playModeIcon = computed(() => {
   if (playMode.value === 'sequence') {
@@ -150,30 +140,12 @@ const volumeIcon = computed(() => {
   return 'i-jannchie-volume'
 })
 
-const displayedCurrentTime = computed(() => {
-  if (isScrubbing.value && scrubPreviewTime.value !== null) {
-    return scrubPreviewTime.value
-  }
-  return currentTime.value
-})
-const previewTooltipVisible = computed(() =>
-  previewRatio.value !== null
-  && (hoverPreviewTime.value !== null || scrubPreviewTime.value !== null)
-  && (isScrubbing.value || isProgressHovered.value),
-)
-const previewTooltipLyric = computed(() => {
-  const previewTime = isScrubbing.value
-    ? scrubPreviewTime.value
-    : hoverPreviewTime.value
-  const line = findLyricLineAtTime(parsed.value, previewTime ?? currentTime.value)
-  return line?.text || t('player.noSyncedLyric')
-})
-const previewTooltipTimeLabel = computed(() => {
-  const previewTime = isScrubbing.value
-    ? scrubPreviewTime.value
-    : hoverPreviewTime.value
-  return formattedTime(previewTime ?? currentTime.value)
-})
+const displayedCurrentTime = computed(() => scrubTime.value ?? currentTime.value)
+
+function lyricAt(seconds: number): string | null {
+  return findLyricLineAtTime(parsed.value, seconds)?.text || null
+}
+
 const displayedVolume = computed(() => {
   if (volumePreview.value !== null) {
     return volumePreview.value
@@ -184,18 +156,9 @@ const actualAudioVolume = computed(() => muted.value ? 0 : volume.value)
 const volumeSliderStyle = computed(() => {
   const percent = Math.round(displayedVolume.value * 100)
   return {
-    background: `linear-gradient(to right, var(--accent) 0%, var(--accent) ${percent}%, var(--bg-surface) ${percent}%, var(--bg-surface) 100%)`,
+    background: `linear-gradient(to right, var(--volume-fill) 0%, var(--volume-fill) ${percent}%, var(--surface-4) ${percent}%, var(--surface-4) 100%)`,
   }
 })
-
-function formattedTime(seconds: number): string {
-  if (!Number.isFinite(seconds)) {
-    return '0:00'
-  }
-  const mins = Math.floor(seconds / 60)
-  const secs = Math.floor(seconds % 60)
-  return `${mins}:${secs.toString().padStart(2, '0')}`
-}
 
 // Switching tracks rapidly causes audio.play() to reject with an AbortError
 // while the previous load is still in flight. That's expected — handleLoaded
@@ -292,59 +255,7 @@ function togglePlayPause(): void {
   }
 }
 
-function ratioFromPointer(event: PointerEvent | MouseEvent): number {
-  const track = progressTrack.value
-  if (!track) {
-    return 0
-  }
-  const rect = track.getBoundingClientRect()
-  if (rect.width === 0) {
-    return 0
-  }
-  const clientX = 'clientX' in event ? event.clientX : 0
-  return Math.min(1, Math.max(0, (clientX - rect.left) / rect.width))
-}
-
-function setPreviewByRatio(ratio: number): void {
-  const total = duration.value || audioRef.value?.duration || 0
-  if (!total) {
-    previewRatio.value = null
-    return
-  }
-  const clamped = Math.min(1, Math.max(0, ratio))
-  previewRatio.value = clamped
-  const previewTime = clamped * total
-  if (isScrubbing.value) {
-    scrubPreviewTime.value = previewTime
-    hoverPreviewTime.value = null
-  }
-  else {
-    hoverPreviewTime.value = previewTime
-  }
-}
-
-function clearProgressPreview(): void {
-  if (isScrubbing.value) {
-    return
-  }
-  isProgressHovered.value = false
-  previewRatio.value = null
-  hoverPreviewTime.value = null
-}
-
-function isPointerWithinTrack(event: PointerEvent): boolean {
-  const track = progressTrack.value
-  if (!track) {
-    return false
-  }
-  const rect = track.getBoundingClientRect()
-  return event.clientX >= rect.left
-    && event.clientX <= rect.right
-    && event.clientY >= rect.top
-    && event.clientY <= rect.bottom
-}
-
-function commitSeekByRatio(ratio: number): void {
+function handleSeek(seconds: number): void {
   const audio = audioRef.value
   if (!audio) {
     return
@@ -353,85 +264,9 @@ function commitSeekByRatio(ratio: number): void {
   if (!total) {
     return
   }
-  const clamped = Math.min(1, Math.max(0, ratio))
-  const newTime = clamped * total
-  audio.currentTime = newTime
-  updateProgress(newTime, total)
-  scrubPreviewTime.value = null
-}
-
-function handleProgressKeydown(event: KeyboardEvent): void {
-  const audio = audioRef.value
-  const total = audio?.duration || duration.value || 0
-  if (!total) {
-    return
-  }
-  const step = event.shiftKey ? 10 : 5
-  let next: number | null = null
-  switch (event.key) {
-    case 'ArrowLeft':
-    case 'ArrowDown': { next = currentTime.value - step; break
-    }
-    case 'ArrowRight':
-    case 'ArrowUp': { next = currentTime.value + step; break
-    }
-    case 'Home': { next = 0; break
-    }
-    case 'End': { next = total; break
-    }
-    default: { return
-    }
-  }
-  event.preventDefault()
-  commitSeekByRatio(Math.min(1, Math.max(0, next / total)))
-}
-
-function handleProgressPointerDown(event: PointerEvent): void {
-  isScrubbing.value = true
-  isProgressHovered.value = true
-  setPreviewByRatio(ratioFromPointer(event))
-  globalThis.addEventListener('pointermove', handleProgressPointerMove)
-  globalThis.addEventListener('pointerup', handleProgressPointerUp)
-  globalThis.addEventListener('pointercancel', handleProgressPointerUp)
-}
-
-function handleProgressPointerMove(event: PointerEvent): void {
-  if (!isScrubbing.value) {
-    return
-  }
-  setPreviewByRatio(ratioFromPointer(event))
-}
-
-function handleProgressPointerUp(event: PointerEvent): void {
-  if (!isScrubbing.value) {
-    return
-  }
-  commitSeekByRatio(ratioFromPointer(event))
-  isScrubbing.value = false
-  if (isPointerWithinTrack(event)) {
-    isProgressHovered.value = true
-    hoverPreviewTime.value = null
-    setPreviewByRatio(ratioFromPointer(event))
-  }
-  else {
-    clearProgressPreview()
-  }
-  globalThis.removeEventListener('pointermove', handleProgressPointerMove)
-  globalThis.removeEventListener('pointerup', handleProgressPointerUp)
-  globalThis.removeEventListener('pointercancel', handleProgressPointerUp)
-}
-
-function handleProgressPointerEnter(event: PointerEvent): void {
-  isProgressHovered.value = true
-  setPreviewByRatio(ratioFromPointer(event))
-}
-
-function handleProgressHoverMove(event: PointerEvent): void {
-  if (isScrubbing.value) {
-    return
-  }
-  isProgressHovered.value = true
-  setPreviewByRatio(ratioFromPointer(event))
+  const next = Math.min(total, Math.max(0, seconds))
+  audio.currentTime = next
+  updateProgress(next, total)
 }
 
 function handleEnded(): void {
@@ -453,6 +288,25 @@ function handleEnded(): void {
 
 function goToPlayer(): void {
   router.push('/player')
+}
+
+// The bar stays put on the player page (from 768px), so its expand key
+// doubles as the way back instead of jumping to a second set of controls.
+const route = useRoute()
+const isOnPlayerPage = computed(() => route.path === '/player')
+
+function togglePlayerPage(): void {
+  if (isOnPlayerPage.value) {
+    // Opened straight from a link there is nothing to go back to.
+    if (globalThis.history.state?.back) {
+      router.back()
+    }
+    else {
+      router.push('/')
+    }
+    return
+  }
+  goToPlayer()
 }
 
 function handleVolumeInput(event: Event): void {
@@ -539,194 +393,147 @@ watch([tracks, isTracksPending], ([items, pending]) => {
   syncTrackContext(items ?? [])
   pruneQueue(new Set((items ?? []).map(item => item.id)))
 }, { immediate: true })
-
-onUnmounted(() => {
-  globalThis.removeEventListener('pointermove', handleProgressPointerMove)
-  globalThis.removeEventListener('pointerup', handleProgressPointerUp)
-  globalThis.removeEventListener('pointercancel', handleProgressPointerUp)
-})
 </script>
 
 <template>
+  <!-- One bar, two shapes: across the window on a desktop, a card over the
+       tabs on a phone. -->
   <footer class="playerbar">
-    <!-- Progress bar (top edge) -->
-    <div
-      ref="progressTrack"
-      class="playerbar-progress"
-      role="slider"
-      tabindex="0"
-      :aria-label="t('common.actions.seek')"
-      :aria-valuemin="0"
-      :aria-valuemax="Math.max(1, Math.round(duration))"
-      :aria-valuenow="Math.round(displayedCurrentTime)"
-      :aria-valuetext="t('player.progressValue', { current: formattedTime(displayedCurrentTime), total: formattedTime(duration) })"
-      @pointerenter="handleProgressPointerEnter"
-      @pointerdown.prevent="handleProgressPointerDown"
-      @pointerleave="clearProgressPreview"
-      @pointermove="handleProgressHoverMove"
-      @keydown="handleProgressKeydown"
+    <button
+      type="button"
+      class="playerbar-track"
+      :aria-label="currentTrack ? t('player.openPlayerTrack', { title: currentTrack.title ?? currentTrack.filename }) : t('player.openPlayer')"
+      @click="goToPlayer"
     >
-      <div class="playerbar-progress-track" />
-      <div
-        class="playerbar-progress-fill"
-        :style="{ width: `${progress}%` }"
+      <span class="playerbar-cover">
+        <LazyCoverImage
+          v-if="currentTrackCoverUrl"
+          :alt="currentTrack?.filename ?? t('player.trackCover')"
+          :src="currentTrackCoverUrl"
+          :thumbhash="currentTrack?.coverThumbhash"
+          width="48"
+          height="48"
+          loading="eager"
+        />
+        <span
+          v-else
+          class="i-jannchie-music"
+          aria-hidden="true"
+        />
+      </span>
+      <span class="playerbar-meta">
+        <span class="playerbar-title">
+          {{ currentTrack?.title || currentTrack?.filename || t('player.noTrackSelected') }}
+        </span>
+        <span class="playerbar-sub">
+          <span
+            v-if="currentTrack?.source"
+            class="playerbar-source"
+            :class="getSourceDisplay(currentTrack.source).icon"
+            :title="getSourceDisplay(currentTrack.source).label"
+            aria-hidden="true"
+          />
+          <span
+            v-if="currentTrack?.artists"
+            class="playerbar-artist"
+          >{{ currentTrack.artists }}</span>
+        </span>
+      </span>
+    </button>
+
+    <div class="playerbar-transport">
+      <IconButton
+        class="playerbar-wide"
+        :aria-label="t('common.actions.previousTrack')"
+        :title="`${t('common.actions.previousTrack')} (P)`"
+        aria-keyshortcuts="P"
+        icon="i-jannchie-fill-skip-back"
+        @click="handlePrev"
       />
-      <ProgressPreviewTooltip
-        :lyric="previewTooltipLyric"
-        :ratio="previewRatio"
-        :time-label="previewTooltipTimeLabel"
-        :track-element="progressTrack"
-        :visible="previewTooltipVisible"
+      <IconButton
+        class="playerbar-play"
+        :disabled="!audioSrc"
+        :aria-label="isPlaying ? t('common.actions.pause') : t('common.actions.play')"
+        :title="`${isPlaying ? t('common.actions.pause') : t('common.actions.play')} (${t('shortcuts.space')})`"
+        aria-keyshortcuts="Space K"
+        :icon="isPlaying ? 'i-jannchie-fill-pause' : 'i-jannchie-fill-play'"
+        tone="primary"
+        round
+        @click="togglePlayPause"
+      />
+      <IconButton
+        :aria-label="t('common.actions.nextTrack')"
+        :title="`${t('common.actions.nextTrack')} (N)`"
+        aria-keyshortcuts="N"
+        icon="i-jannchie-fill-skip-forward"
+        @click="handleNext"
       />
     </div>
 
-    <div class="playerbar-content">
-      <!-- Track info -->
-      <button
-        type="button"
-        class="playerbar-track"
-        :aria-label="currentTrack ? t('player.openPlayerTrack', { title: currentTrack.title ?? currentTrack.filename }) : t('player.openPlayer')"
-        @click="goToPlayer"
+    <div class="playerbar-seek">
+      <span class="playerbar-time playerbar-wide">{{ formatPlaybackTime(displayedCurrentTime) }}</span>
+      <WaveformProgress
+        class="playerbar-wave"
+        :track-id="resolvedCurrentTrackId"
+        :current-time="currentTime"
+        :duration="duration"
+        :lyric-at="lyricAt"
+        :load="isPlaying"
+        @seek="handleSeek"
+        @scrub="scrubTime = $event"
+      />
+      <span class="playerbar-time playerbar-time--total playerbar-wide">{{ formatPlaybackTime(duration) }}</span>
+    </div>
+
+    <div class="playerbar-side playerbar-wide">
+      <IconButton
+        class="playerbar-wide"
+        :active="playMode !== 'sequence'"
+        :aria-label="playModeLabel"
+        :title="playModeLabel"
+        :icon="playModeIcon"
+        @click="cyclePlayMode"
+      />
+      <IconButton
+        class="playerbar-wide"
+        :active="isQueueOpen"
+        :aria-label="t('player.toggleQueue')"
+        :aria-expanded="isQueueOpen"
+        :title="`${t('player.toggleQueue')} (Q)`"
+        aria-keyshortcuts="Q"
+        icon="i-jannchie-list-music"
+        @click="toggleQueuePanel"
+      />
+      <IconButton
+        :aria-label="muted ? t('common.actions.unmute') : t('common.actions.mute')"
+        :aria-pressed="muted"
+        :title="`${muted ? t('common.actions.unmute') : t('common.actions.mute')} (M)`"
+        aria-keyshortcuts="M"
+        :icon="volumeIcon"
+        @click="toggleMute"
+      />
+      <input
+        ref="volumeSlider"
+        class="volume-slider"
+        :aria-label="t('common.actions.volume')"
+        max="100"
+        min="0"
+        step="1"
+        type="range"
+        :value="Math.round(displayedVolume * 100)"
+        :style="volumeSliderStyle"
+        @input="handleVolumeInput"
+        @change="handleVolumeCommit"
+        @pointerdown="handleVolumePointerDown"
+        @pointerup="handleVolumeCommit"
       >
-        <div class="playerbar-cover">
-          <LazyCoverImage
-            v-if="currentTrackCoverUrl"
-            :alt="currentTrack?.filename ?? t('player.trackCover')"
-            :src="currentTrackCoverUrl"
-            :thumbhash="currentTrack?.coverThumbhash"
-            width="44"
-            height="44"
-            loading="eager"
-          />
-          <span
-            v-else
-            class="playerbar-cover-placeholder i-jannchie-music"
-          />
-        </div>
-        <div class="playerbar-meta">
-          <p class="playerbar-title">
-            {{ currentTrack?.title || currentTrack?.filename || t('player.noTrackSelected') }}
-          </p>
-          <p class="playerbar-sub">
-            <span
-              v-if="currentTrack?.source"
-              class="playerbar-source"
-              :class="getSourceDisplay(currentTrack.source).icon"
-              :title="getSourceDisplay(currentTrack.source).label"
-              aria-hidden="true"
-            />
-            <span
-              v-if="currentTrack?.artists"
-              class="playerbar-artist"
-            >{{ currentTrack.artists }}</span>
-            <span class="playerbar-time time-code">{{ formattedTime(displayedCurrentTime) }} / {{ formattedTime(duration) }}</span>
-          </p>
-        </div>
-      </button>
-
-      <!-- Mobile compact controls (play + next) -->
-      <div class="playerbar-controls playerbar-controls--mobile">
-        <button
-          type="button"
-          class="playerbar-play-btn"
-          :disabled="!audioSrc"
-          :aria-label="isPlaying ? t('common.actions.pause') : t('common.actions.play')"
-          @click.stop="togglePlayPause"
-        >
-          <span
-            :class="isPlaying ? 'i-jannchie-fill-pause' : 'i-jannchie-fill-play'"
-            aria-hidden="true"
-          />
-        </button>
-        <button
-          type="button"
-          class="playerbar-skip-btn"
-          :aria-label="t('common.actions.nextTrack')"
-          @click.stop="handleNext"
-        >
-          <span
-            class="i-jannchie-fill-skip-forward"
-            aria-hidden="true"
-          />
-        </button>
-      </div>
-
-      <!-- Desktop controls -->
-      <div class="playerbar-controls playerbar-controls--desktop">
-        <IconButton
-          :aria-label="t('common.actions.previousTrack')"
-          :title="`${t('common.actions.previousTrack')} (P)`"
-          aria-keyshortcuts="P"
-          icon="i-jannchie-fill-skip-back"
-          size="sm"
-          @click="handlePrev"
-        />
-        <IconButton
-          :disabled="!audioSrc"
-          :aria-label="isPlaying ? t('common.actions.pause') : t('common.actions.play')"
-          :title="`${isPlaying ? t('common.actions.pause') : t('common.actions.play')} (${t('shortcuts.space')})`"
-          aria-keyshortcuts="Space K"
-          :icon="isPlaying ? 'i-jannchie-fill-pause' : 'i-jannchie-fill-play'"
-          tone="primary"
-          size="lg"
-          @click="togglePlayPause"
-        />
-        <IconButton
-          :aria-label="t('common.actions.nextTrack')"
-          :title="`${t('common.actions.nextTrack')} (N)`"
-          aria-keyshortcuts="N"
-          icon="i-jannchie-fill-skip-forward"
-          size="sm"
-          @click="handleNext"
-        />
-        <IconButton
-          :active="playMode !== 'sequence'"
-          :aria-label="playModeLabel"
-          :title="playModeLabel"
-          :icon="playModeIcon"
-          size="sm"
-          class="hidden lg:flex"
-          @click="cyclePlayMode"
-        />
-      </div>
-
-      <!-- Volume (desktop only) -->
-      <div class="playerbar-volume">
-        <IconButton
-          :active="isQueueOpen"
-          :aria-label="t('player.toggleQueue')"
-          :aria-expanded="isQueueOpen"
-          :title="`${t('player.toggleQueue')} (Q)`"
-          aria-keyshortcuts="Q"
-          icon="i-jannchie-list-music"
-          size="sm"
-          @click="toggleQueuePanel"
-        />
-        <IconButton
-          :aria-label="muted ? t('common.actions.unmute') : t('common.actions.mute')"
-          :aria-pressed="muted"
-          :title="`${muted ? t('common.actions.unmute') : t('common.actions.mute')} (M)`"
-          aria-keyshortcuts="M"
-          :icon="volumeIcon"
-          size="sm"
-          @click="toggleMute"
-        />
-        <input
-          ref="volumeSlider"
-          class="volume-slider"
-          :aria-label="t('common.actions.volume')"
-          max="100"
-          min="0"
-          step="1"
-          type="range"
-          :value="Math.round(displayedVolume * 100)"
-          :style="volumeSliderStyle"
-          @input="handleVolumeInput"
-          @change="handleVolumeCommit"
-          @pointerdown="handleVolumePointerDown"
-          @pointerup="handleVolumeCommit"
-        >
-      </div>
+      <IconButton
+        :aria-label="isOnPlayerPage ? t('common.actions.close') : t('player.openPlayer')"
+        :title="isOnPlayerPage ? t('common.actions.close') : t('player.openPlayer')"
+        :active="isOnPlayerPage"
+        icon="i-jannchie-fullscreen"
+        @click="togglePlayerPage"
+      />
     </div>
   </footer>
   <audio
@@ -743,175 +550,93 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
+/* ── Phone: the top of one sheet with the tab bar (App.vue paints the sheet).
+   Track and two keys; the waveform under them only shows progress — seeking
+   is for the full player, so a thumb on its way to a key cannot jump the song. ── */
 .playerbar {
-  background: var(--bg-primary);
-}
-
-/* Desktop: fixed at the bottom of the viewport, independent of mobile-tabs */
-@media (min-width: 768px) {
-  .playerbar {
-    position: fixed;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    z-index: 40;
-    border-top: 1px solid var(--border);
-  }
-}
-
-/* ── Progress bar ── */
-.playerbar-progress {
-  position: relative;
-  width: 100%;
-  height: 0.1875rem;
-  cursor: pointer;
-  touch-action: none;
-}
-
-.playerbar-progress-track {
-  position: absolute;
-  inset: 0;
-  background: rgba(255, 255, 255, 0.09);
-}
-
-.playerbar-progress-fill {
-  position: absolute;
-  inset: 0;
-  background: var(--accent);
-}
-
-@media (min-width: 768px) {
-  .playerbar-progress {
-    height: 0.25rem;
-    transition: height 0.15s ease;
-  }
-  .playerbar-progress-track {
-    background: var(--bg-elevated);
-  }
-  @media (hover: hover) {
-    .playerbar-progress:hover {
-      height: 0.375rem;
-    }
-  }
-}
-
-/* ── Content layout ── */
-.playerbar-content {
-  display: flex;
+  display: grid;
+  grid-template:
+    'track transport' auto
+    'seek seek' auto / minmax(0, 1fr) auto;
+  gap: 0.375rem 0.25rem;
   align-items: center;
-  gap: 0.625rem;
-  margin: 0 auto;
-  padding: 0.75rem 0.75rem 0.75rem 0.625rem;
+  padding: 0.625rem 0.75rem 0.25rem;
 }
 
-@media (min-width: 768px) {
-  .playerbar-content {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-    gap: 0.75rem;
-    padding: 1rem 1.5rem;
+@media (max-width: 767.98px) {
+  .playerbar-seek {
+    padding: 0 0.25rem;
+    pointer-events: none;
   }
 }
 
-/* ── Track info ── */
+/* Shown from 768px on. */
+.playerbar-wide {
+  display: none;
+}
+
+/* ── Track ── */
 .playerbar-track {
+  grid-area: track;
   display: flex;
   align-items: center;
   gap: 0.625rem;
   min-width: 0;
-  flex: 1;
-  padding: 0.25rem;
-  margin: -0.25rem;
+  padding: 0;
   border: none;
+  border-radius: var(--radius-md);
   background: none;
+  color: inherit;
   text-align: left;
   cursor: pointer;
-  color: inherit;
-  -webkit-tap-highlight-color: transparent;
-  border-radius: 0.625rem;
-  transition: background 0.15s ease;
-}
-
-.playerbar-track:active {
-  background: rgba(255, 255, 255, 0.05);
-}
-
-@media (min-width: 768px) {
-  .playerbar-track {
-    flex: none;
-    padding: 0;
-    margin: 0;
-  }
-  .playerbar-track:active {
-    background: none;
-  }
 }
 
 .playerbar-cover {
   display: flex;
   flex-shrink: 0;
-  width: 2.5rem;
-  height: 2.5rem;
   align-items: center;
   justify-content: center;
+  width: 2.5rem;
+  height: 2.5rem;
   overflow: hidden;
-  border-radius: 0.5rem;
-  background: var(--bg-elevated);
-}
-
-@media (min-width: 768px) {
-  .playerbar-cover {
-    width: 2.75rem;
-    height: 2.75rem;
-  }
-}
-
-.playerbar-cover img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.playerbar-cover-placeholder {
+  border-radius: var(--radius-sm);
+  background: var(--surface-3);
   font-size: 1.125rem;
-  color: var(--text-tertiary);
+  color: var(--text-3);
 }
 
 .playerbar-meta {
-  min-width: 0;
-  flex: 1;
   display: flex;
+  flex: 1;
   flex-direction: column;
-  gap: 0.0625rem;
+  min-width: 0;
 }
 
 .playerbar-title {
-  margin: 0;
-  font-size: 0.8125rem;
-  font-weight: 500;
-  color: var(--text-primary);
-  font-family: var(--font-display, inherit);
-  white-space: nowrap;
   overflow: hidden;
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--text);
   text-overflow: ellipsis;
-  line-height: 1.25;
+  white-space: nowrap;
 }
 
 .playerbar-sub {
-  margin: 0;
   display: flex;
   align-items: center;
   gap: 0.3125rem;
-  font-size: 0.6875rem;
-  color: var(--text-tertiary);
-  white-space: nowrap;
+  min-height: 1.125rem;
   overflow: hidden;
-  line-height: 1.25;
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  color: var(--text-3);
+  white-space: nowrap;
 }
 
 .playerbar-source {
   flex-shrink: 0;
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
 }
 
 .playerbar-artist {
@@ -919,142 +644,213 @@ onUnmounted(() => {
   text-overflow: ellipsis;
 }
 
-.playerbar-time {
-  flex-shrink: 0;
-  font-variant-numeric: tabular-nums;
-  display: none;
-}
-
-@media (min-width: 768px) {
-  .playerbar-time {
-    display: inline;
-  }
-}
-
-/* ── Mobile compact controls ── */
-.playerbar-controls--mobile {
+/* ── Transport ── */
+.playerbar-transport {
+  grid-area: transport;
   display: flex;
   align-items: center;
   gap: 0.125rem;
-  flex-shrink: 0;
 }
 
-@media (min-width: 768px) {
-  .playerbar-controls--mobile {
-    display: none;
-  }
+/* On the card the play key is as quiet as the one beside it. */
+.playerbar-play {
+  background: transparent;
+  font-size: 1.25rem;
+  color: var(--text);
 }
 
-.playerbar-play-btn,
-.playerbar-skip-btn {
+.playerbar-play:hover,
+.playerbar-play:active {
+  background: var(--surface-4);
+  color: var(--text);
+}
+
+.playerbar-play:disabled {
+  background: transparent;
+  color: var(--text-disabled);
+}
+
+/* ── Seek ── */
+.playerbar-seek {
+  grid-area: seek;
   display: flex;
   align-items: center;
-  justify-content: center;
-  border: none;
-  background: none;
-  color: var(--text-primary);
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-  transition: opacity 0.15s ease, transform 0.1s ease, background 0.15s ease;
+  gap: 0.625rem;
+  min-width: 0;
 }
 
-.playerbar-play-btn {
-  width: 2.5rem;
-  height: 2.5rem;
-  border-radius: 999px;
-  font-size: 1.125rem;
+.playerbar-wave {
+  --wave-h: 0.875rem;
+
+  flex: 1;
 }
 
-.playerbar-play-btn:active:not(:disabled) {
-  transform: scale(0.92);
-  background: rgba(255, 255, 255, 0.08);
+.playerbar-time {
+  flex: 0 0 2.5rem;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-3);
+  text-align: right;
 }
 
-.playerbar-play-btn:disabled {
-  color: var(--text-tertiary);
-  cursor: not-allowed;
+.playerbar-time--total {
+  text-align: left;
 }
 
-.playerbar-skip-btn {
-  width: 2.25rem;
-  height: 2.25rem;
-  border-radius: 999px;
-  font-size: 1rem;
-  color: var(--text-secondary);
-}
-
-.playerbar-skip-btn:active {
-  transform: scale(0.92);
-  background: rgba(255, 255, 255, 0.06);
-}
-
-/* ── Desktop controls ── */
-.playerbar-controls--desktop {
-  display: none;
-}
-
+/* ── Desktop: one row across the window, under the sidebar and the page.
+   Keys and waveform sit side by side rather than stacked, so a click aimed
+   at a key never lands on the waveform and vice versa. ── */
 @media (min-width: 768px) {
-  .playerbar-controls--desktop {
+  .playerbar {
+    grid-template: 'track transport seek side' auto / minmax(0, 15rem) auto minmax(0, 1fr) auto;
+    gap: 1.5rem;
+    min-height: var(--player-h);
+    padding: 0 1rem;
+  }
+
+  .playerbar-wide {
+    display: inline-flex;
+  }
+
+  .playerbar-time {
+    display: block;
+  }
+
+  .playerbar-track {
+    justify-self: start;
+    max-width: 100%;
+    gap: 0.75rem;
+  }
+
+  .playerbar-cover {
+    width: 3rem;
+    height: 3rem;
+    border-radius: var(--radius-md);
+    background: var(--surface-2);
+  }
+
+  .playerbar-track:hover .playerbar-title {
+    color: var(--accent-hover);
+  }
+
+  .playerbar-transport {
+    gap: 0.25rem;
+  }
+
+  /* On a tablet the rail and the keys leave little room: the track keeps its cover. */
+  @media (max-width: 1023.98px) {
+    .playerbar {
+      grid-template-columns: auto auto minmax(0, 1fr) auto;
+      gap: 1rem;
+    }
+
+    .playerbar-meta {
+      display: none;
+    }
+  }
+
+  /* The one filled key of the bar. */
+  .playerbar-play,
+  .playerbar-play:active {
+    margin: 0 0.375rem;
+    background: var(--accent);
+    font-size: 1rem;
+    color: var(--accent-contrast);
+  }
+
+  .playerbar-play:hover {
+    background: var(--accent-hover);
+    color: var(--accent-contrast);
+  }
+
+  .playerbar-play:disabled {
+    background: var(--surface-3);
+    color: var(--text-3);
+  }
+
+  .playerbar-seek {
+    gap: 0.75rem;
+  }
+
+  .playerbar-wave {
+    --wave-h: 1.75rem;
+  }
+
+  .playerbar-side {
+    grid-area: side;
     display: flex;
     align-items: center;
+    justify-content: flex-end;
     gap: 0.25rem;
-    flex-shrink: 0;
-    justify-self: center;
+    min-width: 0;
   }
 }
 
-/* ── Volume (desktop only) ── */
-.playerbar-volume {
-  display: none;
-}
-
-@media (min-width: 768px) {
-  .playerbar-volume {
-    display: flex;
-    align-items: center;
-    gap: 0.25rem;
-    justify-self: end;
-  }
-}
-
+/* ── Volume ── */
 .volume-slider {
+  --volume-fill: var(--text-2);
+
   -webkit-appearance: none;
   appearance: none;
-  width: 90px;
-  height: 3px;
-  background: var(--bg-surface);
-  border-radius: 2px;
+  display: none;
+  width: 5.5rem;
+  height: 4px;
+  margin-right: 0.5rem;
+  border-radius: var(--radius-full);
   outline: none;
   cursor: pointer;
 }
 
+@media (min-width: 1024px) {
+  .volume-slider {
+    display: block;
+  }
+}
+
+.volume-slider:hover,
+.volume-slider:focus-visible {
+  --volume-fill: var(--text);
+}
+
+.volume-slider:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 6px;
+}
+
+/* The knob shows up when the slider is in use. */
 .volume-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
   width: 12px;
   height: 12px;
   border-radius: 50%;
-  background: white;
+  background: var(--text);
+  opacity: 0;
   cursor: pointer;
-  transition: background 0.15s ease;
 }
 
-.volume-slider::-webkit-slider-thumb:hover {
-  background: white;
+.volume-slider:hover::-webkit-slider-thumb,
+.volume-slider:focus-visible::-webkit-slider-thumb {
+  opacity: 1;
 }
 
 .volume-slider::-moz-range-thumb {
   width: 12px;
   height: 12px;
-  border-radius: 50%;
-  background: white;
   border: none;
+  border-radius: 50%;
+  background: var(--text);
+  opacity: 0;
   cursor: pointer;
 }
 
+.volume-slider:hover::-moz-range-thumb,
+.volume-slider:focus-visible::-moz-range-thumb {
+  opacity: 1;
+}
+
 .volume-slider::-moz-range-track {
-  height: 3px;
-  background: var(--bg-surface);
-  border-radius: 2px;
+  height: 4px;
+  background: transparent;
 }
 </style>

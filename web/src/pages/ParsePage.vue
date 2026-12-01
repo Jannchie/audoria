@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/vue-query'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useImportJobQuery, useImportMusic, useMusicQuery, useParseMusicUrl } from '../composables/useMusic'
-import { formatTrackSpecs } from '../utils/audio'
+import { formatBytes, formatTrackSpecs } from '../utils/audio'
 
 interface PersistedState {
   url: string
@@ -97,16 +97,6 @@ const detectedSource = computed<'Bilibili' | 'Youtube' | null>(() => {
 
 const canParse = computed(() => Boolean(url.value.trim()) && !isParsing.value)
 
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) {
-    return `${bytes} B`
-  }
-  if (bytes < 1024 * 1024) {
-    return `${(bytes / 1024).toFixed(1)} KB`
-  }
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
-}
-
 const importProgress = computed(() => {
   const job = currentJob.value
   if (!job || job.status !== 'running') {
@@ -161,6 +151,12 @@ const statusMessage = computed<{ text: string, type: 'error' | 'success' | 'info
     type: s === 'failed' ? 'error' : s === 'succeeded' ? 'success' : 'info',
   }
 })
+
+const statusIcons = {
+  error: 'i-jannchie-alert-circle',
+  success: 'i-jannchie-check',
+  info: 'i-jannchie-loading-spinner',
+} as const
 
 function handleParse(): void {
   const raw = url.value.trim()
@@ -231,475 +227,490 @@ watch(
 </script>
 
 <template>
-  <section class="parse-page">
-    <!-- URL input -->
-    <div class="parse-bar-wrapper">
-      <div class="parse-bar">
+  <div class="page page--narrow">
+    <header class="page-header">
+      <div class="page-header__title add-title">
+        <h1 class="page-title">
+          {{ t('nav.parse') }}
+        </h1>
+      </div>
+      <!-- A phone has no sidebar, and its tab bar has no entry for this page. -->
+      <nav class="segmented segmented--wide add-nav">
+        <RouterLink
+          class="segmented__option"
+          to="/import"
+        >
+          {{ t('nav.explore') }}
+        </RouterLink>
+        <RouterLink
+          class="segmented__option"
+          to="/parse"
+        >
+          {{ t('nav.parse') }}
+        </RouterLink>
+        <RouterLink
+          class="segmented__option"
+          to="/upload"
+        >
+          {{ t('nav.upload') }}
+        </RouterLink>
+      </nav>
+    </header>
+
+    <div class="page-toolbar">
+      <label class="search-field url-field">
         <span
-          class="parse-bar-icon i-jannchie-link"
+          class="i-jannchie-link"
           aria-hidden="true"
         />
         <input
           v-model="url"
-          class="parse-bar-input"
+          class="search-field__input"
           type="url"
+          enterkeyhint="go"
           :placeholder="t('parse.urlPlaceholder')"
           :aria-label="t('parse.urlLabel')"
           @keydown.enter.prevent="handleParse"
         >
         <span
           v-if="detectedSource"
-          class="parse-source-hint"
+          class="url-field__source"
           :class="[sourceDisplay(detectedSource).icon]"
+          role="img"
           :aria-label="sourceDisplay(detectedSource).label"
         />
-        <button
-          v-if="url"
-          type="button"
-          class="parse-bar-action"
-          :disabled="!canParse"
-          :aria-label="isParsing ? t('common.actions.parsing') : t('common.actions.parseUrl')"
-          @click="handleParse"
-        >
-          <span
-            :class="isParsing ? 'i-jannchie-loading-spinner' : 'i-jannchie-arrow-right'"
-            aria-hidden="true"
-          />
-        </button>
-      </div>
+      </label>
+      <!-- Once there is a result, downloading it is the main action. -->
+      <button
+        type="button"
+        class="btn"
+        :class="{ 'btn--primary': !parsedResult }"
+        :disabled="!canParse"
+        @click="handleParse"
+      >
+        <span
+          v-if="isParsing"
+          class="i-jannchie-loading-spinner"
+          aria-hidden="true"
+        />
+        {{ isParsing ? t('common.actions.parsing') : t('common.actions.parseUrl') }}
+      </button>
+    </div>
 
+    <div class="page-body">
       <div
         v-if="statusMessage"
-        class="status-pill"
-        :class="{
-          'status-pill--error': statusMessage.type === 'error',
-          'status-pill--success': statusMessage.type === 'success',
-          'status-pill--info': statusMessage.type === 'info',
-        }"
+        class="status"
+        :class="`status--${statusMessage.type}`"
         role="status"
         aria-live="polite"
       >
-        {{ statusMessage.text }}
-      </div>
-    </div>
-
-    <!-- Parsed card -->
-    <div
-      v-if="parsedResult"
-      class="preview-card"
-    >
-      <div class="preview-cover">
-        <img
-          v-if="parsedResult.coverUrl"
-          :src="parsedResult.coverUrl"
-          :alt="parsedResult.songName"
-          class="preview-cover-img"
-          referrerpolicy="no-referrer"
-        >
         <span
-          v-else
-          class="preview-cover-icon i-jannchie-music"
+          class="status__icon"
+          :class="statusIcons[statusMessage.type]"
           aria-hidden="true"
         />
-      </div>
-      <div class="preview-meta">
-        <p class="preview-title">
-          {{ parsedResult.songName }}
-        </p>
-        <p class="preview-sub">
-          {{ parsedResult.singers || t('parse.unknownUploader') }}
-        </p>
-        <div class="preview-tags">
-          <span class="preview-tag">
-            <span
-              class="preview-tag-icon"
-              :class="sourceDisplay(parsedResult.source).icon"
-              aria-hidden="true"
-            />
-            {{ sourceDisplay(parsedResult.source).label }}
-          </span>
+        <span class="status__text">{{ statusMessage.text }}</span>
+        <span
+          v-if="importProgress?.totalBytes"
+          class="status__meta"
+        >
+          {{ formatBytes(importProgress.progressBytes) }} / {{ formatBytes(importProgress.totalBytes) }}
+        </span>
+        <span
+          v-if="importProgress"
+          class="status__bar"
+          role="progressbar"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          :aria-valuenow="importProgress.progressPercent ?? undefined"
+        >
           <span
-            v-if="parsedResult.duration && parsedResult.duration !== '-'"
-            class="preview-tag"
+            class="status__fill"
+            :class="{ 'status__fill--indeterminate': importProgress.progressPercent == null }"
+            :style="{ width: `${importProgress.progressPercent ?? 35}%` }"
+          />
+        </span>
+      </div>
+
+      <!-- Parsed result -->
+      <article
+        v-if="parsedResult"
+        class="panel preview"
+      >
+        <div class="preview__cover">
+          <img
+            v-if="parsedResult.coverUrl"
+            :src="parsedResult.coverUrl"
+            :alt="parsedResult.songName"
+            referrerpolicy="no-referrer"
           >
-            <span
-              class="preview-tag-icon i-jannchie-clock"
-              aria-hidden="true"
-            />
-            {{ parsedResult.duration }}
-          </span>
-          <span
-            v-if="parsedResult.ext && parsedResult.ext !== 'audio'"
-            class="preview-tag"
-          >{{ parsedResult.ext.toUpperCase() }}</span>
-        </div>
-      </div>
-      <div class="preview-actions">
-        <button
-          type="button"
-          class="btn-ghost"
-          :disabled="isImporting"
-          @click="handleReset"
-        >
-          <span
-            class="i-jannchie-x"
-            aria-hidden="true"
-          />
-          {{ t('common.actions.reset') }}
-        </button>
-        <button
-          type="button"
-          class="btn-primary"
-          :disabled="!parsedResult.downloadable || isImporting"
-          @click="handleImport"
-        >
-          <span
-            v-if="isImporting"
-            class="i-jannchie-loading-spinner"
-            aria-hidden="true"
-          />
           <span
             v-else
-            class="i-jannchie-download"
+            class="i-jannchie-music"
             aria-hidden="true"
           />
-          {{ isImporting ? t('common.actions.downloading') : t('common.actions.download') }}
-        </button>
+        </div>
+        <div class="preview__meta">
+          <h2 class="section-title preview__title">
+            {{ parsedResult.songName }}
+          </h2>
+          <p class="preview__sub">
+            {{ parsedResult.singers || t('parse.unknownUploader') }}
+          </p>
+          <p class="preview__facts">
+            <span class="preview__fact">
+              <span
+                :class="sourceDisplay(parsedResult.source).icon"
+                aria-hidden="true"
+              />
+              {{ sourceDisplay(parsedResult.source).label }}
+            </span>
+            <span
+              v-if="parsedResult.duration && parsedResult.duration !== '-'"
+              class="preview__fact"
+            >{{ parsedResult.duration }}</span>
+            <span
+              v-if="parsedResult.ext && parsedResult.ext !== 'audio'"
+              class="preview__fact"
+            >{{ parsedResult.ext.toUpperCase() }}</span>
+          </p>
+        </div>
+        <div class="preview__actions">
+          <button
+            type="button"
+            class="btn btn--ghost"
+            :disabled="isImporting"
+            @click="handleReset"
+          >
+            <span
+              class="i-jannchie-x"
+              aria-hidden="true"
+            />
+            {{ t('common.actions.reset') }}
+          </button>
+          <button
+            type="button"
+            class="btn btn--primary"
+            :disabled="!parsedResult.downloadable || isImporting"
+            @click="handleImport"
+          >
+            <span
+              :class="isImporting ? 'i-jannchie-loading-spinner' : 'i-jannchie-download'"
+              aria-hidden="true"
+            />
+            {{ isImporting ? t('common.actions.downloading') : t('common.actions.download') }}
+          </button>
+        </div>
+      </article>
+
+      <!-- Idle -->
+      <div
+        v-else-if="!isParsing"
+        class="empty-state guide"
+      >
+        <span class="empty-icon">
+          <span
+            class="i-jannchie-link"
+            aria-hidden="true"
+          />
+        </span>
+        <p class="empty-title">
+          {{ t('parse.emptyTitle') }}
+        </p>
+        <p class="empty-text">
+          {{ t('parse.emptyText') }}
+        </p>
+        <ul class="panel guide__list">
+          <li class="guide__row">
+            <span
+              class="guide__icon i-simple-icons-bilibili"
+              aria-hidden="true"
+            />
+            <span class="guide__name">Bilibili</span>
+            <span class="guide__url">https://www.bilibili.com/video/BVxxxxx</span>
+          </li>
+          <li class="guide__row">
+            <span
+              class="guide__icon i-simple-icons-youtube"
+              aria-hidden="true"
+            />
+            <span class="guide__name">YouTube</span>
+            <span class="guide__url">https://youtu.be/xxxxxxxxxxx</span>
+          </li>
+        </ul>
       </div>
-    </div>
 
-    <!-- Idle -->
-    <div
-      v-else-if="!isParsing"
-      class="empty-state"
-    >
-      <span
-        class="i-jannchie-link text-4xl text-[var(--text-tertiary)]/30"
-        aria-hidden="true"
-      />
-      <p class="empty-title">
-        {{ t('parse.emptyTitle') }}
-      </p>
-      <p class="empty-text">
-        {{ t('parse.emptyText') }}
-      </p>
-      <ul class="empty-hints">
-        <li>
-          <span
-            class="i-simple-icons-bilibili"
-            aria-hidden="true"
-          />
-          https://www.bilibili.com/video/BVxxxxx
-        </li>
-        <li>
-          <span
-            class="i-simple-icons-youtube"
-            aria-hidden="true"
-          />
-          https://youtu.be/xxxxxxxxxxx
-        </li>
-      </ul>
-    </div>
-
-    <!-- Parsing skeleton -->
-    <div
-      v-else
-      class="preview-card preview-card--skeleton"
-    >
-      <div class="skeleton preview-cover preview-cover--skel" />
-      <div class="preview-meta">
-        <div class="skeleton rounded h-4 w-48" />
-        <div class="skeleton mt-2 rounded h-3 w-32" />
-        <div class="mt-3 flex gap-2">
-          <div class="skeleton rounded-full h-5 w-14" />
-          <div class="skeleton rounded-full h-5 w-12" />
+      <!-- Parsing skeleton -->
+      <div
+        v-else
+        class="panel preview"
+        aria-busy="true"
+      >
+        <div class="skeleton preview__cover" />
+        <div class="preview__meta">
+          <div class="skeleton h-4 max-w-full w-48" />
+          <div class="skeleton mt-2.5 h-3 w-32" />
+          <div class="skeleton mt-3.5 h-3 w-40" />
         </div>
       </div>
     </div>
-  </section>
+  </div>
 </template>
 
 <style scoped>
-.parse-page {
-  display: flex;
-  flex-direction: column;
-  gap: 1.25rem;
-  padding-top: 0.75rem;
+/* ---- Explore / Parse / Upload switch (phones only) ---- */
+.add-nav {
+  display: none;
 }
 
-.parse-bar-wrapper {
-  position: sticky;
-  top: env(safe-area-inset-top, 0px);
-  z-index: 10;
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  padding: 0.5rem 0;
-  background: var(--bg-base);
-}
+@media (max-width: 767px) {
+  .add-nav {
+    display: flex;
+    flex: 1;
+  }
 
-@media (min-width: 768px) {
-  .parse-bar-wrapper {
-    top: 3.5rem;
-    padding: 0.75rem 0 0.5rem;
+  /* The switch already names the page. */
+  .add-title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 }
 
-.parse-bar {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  height: 2.75rem;
-  padding: 0 0.5rem 0 1rem;
-  border-radius: 1.375rem;
-  background: var(--bg-surface);
-  transition: background 0.15s ease;
+/* ---- URL ---- */
+/* min-width: an <input> is wide by default and would push the button to a second row. */
+.url-field {
+  flex: 1 1 10rem;
+  width: auto;
+  min-width: 0;
 }
 
-.parse-bar:focus-within {
-  background: var(--bg-elevated);
-}
-
-.parse-bar-icon {
-  font-size: 1rem;
-  color: var(--text-tertiary);
+/* Which site the pasted link belongs to. */
+.url-field__source {
   flex-shrink: 0;
+  font-size: 1rem;
+  color: var(--text);
 }
 
-.parse-bar-input {
+/* ---- Status ---- */
+.status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.625rem;
+  min-width: 0;
+  margin-bottom: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+  color: var(--text-2);
+}
+
+.status__icon {
+  flex-shrink: 0;
+  align-self: flex-start;
+  margin-top: 0.125rem;
+  font-size: 1rem;
+  color: var(--text-3);
+}
+
+.status--error {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.status--error .status__icon {
+  color: inherit;
+}
+
+.status--success .status__icon {
+  color: var(--success);
+}
+
+.status__text {
   flex: 1;
   min-width: 0;
-  height: 100%;
-  background: none;
-  border: none;
-  outline: none;
-  color: var(--text-primary);
-  font-size: 0.875rem;
-  font-family: inherit;
+  overflow-wrap: anywhere;
 }
 
-.parse-bar-input::placeholder {
-  color: var(--text-tertiary);
-}
-
-.parse-source-hint {
-  font-size: 1.125rem;
-  color: var(--accent);
+.status__meta {
   flex-shrink: 0;
-}
-
-.parse-bar-action {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 2rem;
-  height: 2rem;
-  border: none;
-  border-radius: 999px;
-  background: var(--accent);
-  color: white;
-  cursor: pointer;
-  transition: background 0.15s ease, opacity 0.15s ease;
-}
-
-.parse-bar-action:hover {
-  background: var(--accent-hover);
-}
-
-.parse-bar-action:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.status-pill {
   font-size: 0.75rem;
-  padding: 0.375rem 0.75rem;
-  border-radius: 0.5rem;
-  text-align: center;
+  color: var(--text-3);
 }
 
-.status-pill--error {
-  color: var(--danger);
-  background: var(--danger-soft);
+.status__bar {
+  flex: 0 0 100%;
+  height: 4px;
+  overflow: hidden;
+  border-radius: var(--radius-full);
+  background: var(--surface-4);
 }
 
-.status-pill--success {
-  color: var(--success);
-  background: var(--success-soft);
+.status__fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width var(--duration-base) var(--ease);
 }
 
-.status-pill--info {
-  color: var(--accent);
-  background: var(--accent-soft);
+.status__fill--indeterminate {
+  animation: status-slide 1.4s linear infinite;
 }
 
-.preview-card {
-  display: flex;
-  gap: 1rem;
-  padding: 1rem;
-  border-radius: 1rem;
-  background: var(--bg-surface);
-  align-items: center;
-}
+@keyframes status-slide {
+  from {
+    transform: translateX(-100%);
+  }
 
-@media (min-width: 768px) {
-  .preview-card {
-    padding: 1.25rem;
-    gap: 1.25rem;
+  to {
+    transform: translateX(300%);
   }
 }
 
-.preview-cover {
-  width: 6rem;
-  height: 6rem;
-  flex-shrink: 0;
-  border-radius: 0.75rem;
-  overflow: hidden;
-  background: var(--bg-elevated);
+/* ---- Parsed result ---- */
+.preview {
+  display: grid;
+  grid-template-columns: 4.5rem minmax(0, 1fr);
+  gap: 0.875rem;
+  align-items: center;
+  padding: 0.875rem;
+}
+
+.preview__cover {
   display: flex;
   align-items: center;
   justify-content: center;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: var(--radius-md);
+  background: var(--surface-4);
+  font-size: 1.5rem;
+  color: var(--text-3);
 }
 
-@media (min-width: 768px) {
-  .preview-cover {
-    width: 7rem;
-    height: 7rem;
-  }
-}
-
-.preview-cover-img {
+.preview__cover img {
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
 
-.preview-cover-icon {
-  font-size: 2rem;
-  color: var(--text-tertiary);
+/* The panel is --surface-2 itself, so what lies on it steps up. */
+.preview .skeleton {
+  background: var(--surface-4);
 }
 
-.preview-cover--skel {
-  animation-delay: 0s;
+.preview .btn--ghost:hover {
+  background: var(--surface-4);
 }
 
-.preview-meta {
-  flex: 1;
+.preview__meta {
   min-width: 0;
-  display: flex;
-  flex-direction: column;
 }
 
-.preview-title {
-  font-size: 1rem;
-  font-weight: 500;
-  color: var(--text-primary);
-  font-family: var(--font-display);
-  overflow: hidden;
-  text-overflow: ellipsis;
+.preview__title {
   display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   line-clamp: 2;
-  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
+  /* Headings balance their lines by default, which wastes a clamped title's room. */
+  text-wrap: wrap;
 }
 
-.preview-sub {
-  font-size: 0.8125rem;
-  color: var(--text-secondary);
-  margin-top: 0.25rem;
+.preview__sub {
+  margin: 0.125rem 0 0;
   overflow: hidden;
+  font-size: 0.8125rem;
+  color: var(--text-2);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.preview-tags {
+.preview__facts {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.375rem;
-  margin-top: 0.625rem;
+  gap: 0.125rem 0.75rem;
+  margin: 0.5rem 0 0;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-3);
 }
 
-.preview-tag {
+.preview__fact {
   display: inline-flex;
   align-items: center;
-  gap: 0.25rem;
-  padding: 0.2rem 0.5rem;
-  border-radius: 999px;
-  background: var(--bg-elevated);
-  color: var(--text-tertiary);
-  font-size: 0.6875rem;
-  font-weight: 400;
-  letter-spacing: 0.02em;
+  gap: 0.375rem;
   white-space: nowrap;
 }
 
-.preview-tag-icon {
-  font-size: 0.875rem;
-}
-
-.preview-actions {
-  display: flex;
-  flex-direction: column;
+.preview__actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-column: 1 / -1;
   gap: 0.5rem;
-  flex-shrink: 0;
 }
 
-.btn-ghost,
-.btn-primary {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.375rem;
-  min-height: 2.75rem;
-  padding: 0 1rem;
-  border-radius: 0.75rem;
-  border: none;
-  cursor: pointer;
-  font-size: 0.8125rem;
-  font-weight: 400;
-  transition: background 0.15s ease, opacity 0.15s ease;
-  font-family: inherit;
+@media (min-width: 640px) {
+  .preview {
+    grid-template-columns: 5rem minmax(0, 1fr) auto;
+    gap: 1rem;
+  }
+
+  .preview__actions {
+    display: flex;
+    grid-column: auto;
+  }
 }
 
-.btn-ghost {
-  background: var(--bg-elevated);
-  color: var(--text-secondary);
+/* ---- Idle ---- */
+.guide {
+  padding-block: 3rem;
 }
 
-.btn-ghost:hover {
-  background: var(--bg-hover);
-  color: var(--text-primary);
-}
-
-.btn-primary {
-  background: var(--accent);
-  color: white;
-}
-
-.btn-primary:hover {
-  background: var(--accent-hover);
-}
-
-.btn-primary:disabled,
-.btn-ghost:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.empty-hints {
-  list-style: none;
-  padding: 0;
+/* Reference rows, not controls. */
+.guide__list {
+  width: min(100%, 26rem);
   margin: 1.25rem 0 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  font-size: 0.75rem;
-  color: var(--text-tertiary);
+  padding: 0.25rem 0.75rem;
+  list-style: none;
+  text-align: left;
 }
 
-.empty-hints li {
-  display: inline-flex;
+.guide__row {
+  display: flex;
   align-items: center;
-  gap: 0.375rem;
+  gap: 0.625rem;
+  min-height: 2.25rem;
+  font-size: 0.8125rem;
+}
+
+.guide__icon {
+  flex-shrink: 0;
+  font-size: 1rem;
+  color: var(--text-3);
+}
+
+.guide__name {
+  flex: 0 0 4.25rem;
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+.guide__url {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 </style>

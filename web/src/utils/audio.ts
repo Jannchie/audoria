@@ -83,6 +83,20 @@ function paddedTimePart(value: number): string {
   return value.toString().padStart(2, '0')
 }
 
+/** A playback position: `0:00` until there is one, minutes never padded. */
+export function formatPlaybackTime(seconds: number | null | undefined): string {
+  if (seconds === null || seconds === undefined || !Number.isFinite(seconds) || seconds < 0) {
+    return '0:00'
+  }
+  const hours = Math.floor(seconds / 3600)
+  const minutes = Math.floor((seconds % 3600) / 60)
+  const secs = Math.floor(seconds % 60)
+  if (hours > 0) {
+    return `${hours}:${paddedTimePart(minutes)}:${paddedTimePart(secs)}`
+  }
+  return `${minutes}:${paddedTimePart(secs)}`
+}
+
 export function formatTrackDuration(seconds: number | null | undefined): string {
   if (seconds === null || seconds === undefined || !Number.isFinite(seconds) || seconds <= 0) {
     return '--:--'

@@ -11,6 +11,16 @@ const props = defineProps<{
 const { t, locale } = useI18n()
 const hoveredIndex = ref<number | null>(null)
 
+// 2px between bars, which for a year of days is wider than a phone:
+// longer ranges get a thinner gap, then none.
+const barGap = computed(() => {
+  const count = props.daily.length
+  if (count > 120) {
+    return '0px'
+  }
+  return count > 45 ? '1px' : '2px'
+})
+
 const maxSeconds = computed(() => Math.max(1, ...props.daily.map(day => day.listenedSeconds)))
 
 function formatDate(date: string, options: Intl.DateTimeFormatOptions): string {
@@ -49,6 +59,7 @@ const axisLabels = computed(() => {
     </div>
     <div
       class="history-plot"
+      :style="{ gap: barGap }"
       role="img"
       :aria-label="t('stats.history.title')"
       @pointerleave="hoveredIndex = null"
@@ -88,29 +99,29 @@ const axisLabels = computed(() => {
 <style scoped>
 .history {
   display: grid;
-  gap: 0.5rem;
+  gap: 0.75rem;
   margin: 0;
 }
 
 .history-readout {
   min-height: 1.25rem;
   font-size: 0.8125rem;
-  color: var(--text-secondary);
+  color: var(--text-2);
   font-variant-numeric: tabular-nums;
 }
 
+/* Round-capped bars, like the waveform: quiet at rest, light under the pointer. */
 .history-plot {
   display: flex;
   align-items: stretch;
-  gap: 2px;
   height: 160px;
-  border-bottom: 1px solid var(--border);
 }
 
 .history-slot {
   display: flex;
   flex: 1 1 0;
   align-items: flex-end;
+  justify-content: center;
   min-width: 0;
   cursor: default;
 }
@@ -118,26 +129,24 @@ const axisLabels = computed(() => {
 .history-bar {
   display: block;
   width: 100%;
-  border-radius: 4px 4px 0 0;
-  background: var(--accent);
-  opacity: 0.75;
-  transition: opacity 120ms ease;
+  max-width: 0.75rem;
+  /* A day without plays still leaves a dot on the baseline. */
+  min-height: 2px;
+  border-radius: var(--radius-full);
+  background: var(--line-3);
+  transition: background-color var(--duration-fast) var(--ease);
 }
 
 .history-slot--active .history-bar {
-  opacity: 1;
-}
-
-.history-slot--active {
-  background: var(--bg-hover);
-  border-radius: 4px 4px 0 0;
+  background: var(--text);
 }
 
 .history-axis {
   display: flex;
   justify-content: space-between;
-  font-size: 0.6875rem;
-  color: var(--text-tertiary);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-3);
 }
 
 .sr-only {

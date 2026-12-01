@@ -53,18 +53,58 @@ const { now, peaks, peaksState, vocals, showVocals, t } = session
 
 const root = ref<HTMLElement | null>(null)
 const canvas = ref<HTMLCanvasElement | null>(null)
+const ruler = ref<HTMLElement | null>(null)
+const blockRow = ref<HTMLElement | null>(null)
 
 const pct = (ms: number): number => (ms - props.start) / props.span * 100
 
-const ticks = computed(() => {
-  const step = props.span > 12_000 ? 2000 : props.span > 5000 ? 1000 : 500
+/** The ruler's labelled step, and the unlabelled one between. */
+const tickStep = computed(() => {
+  if (props.span > 30_000) {
+    return { major: 5000, minor: 1000 }
+  }
+  if (props.span > 12_000) {
+    return { major: 2000, minor: 500 }
+  }
+  return props.span > 5000 ? { major: 1000, minor: 250 } : { major: 500, minor: 100 }
+})
+
+function ticksAt(step: number): number[] {
   const first = Math.ceil(props.start / step) * step
   return Array.from({ length: Math.max(0, Math.floor((props.start + props.span - first) / step) + 1) }, (_, i) => first + i * step)
+}
+
+const ticks = computed(() => ticksAt(tickStep.value.major))
+
+// A narrow lane has no room to label every tick: it labels every second or third, so that no
+// label runs into the next.
+const TICK_LABEL_WIDTH = 44
+const laneWidth = ref(0)
+const labelledTicks = computed(() => {
+  const step = tickStep.value.major
+  const apart = laneWidth.value / (props.span / step)
+  const every = apart > 0 ? Math.max(1, Math.ceil(TICK_LABEL_WIDTH / apart)) : 1
+  return ticks.value.filter(tick => Math.round(tick / step) % every === 0)
 })
 
 const playhead = computed(() => pct(now.value))
 
 const visibleMarkers = computed(() => props.markers?.filter(marker => marker.at >= props.start && marker.at <= props.start + props.span) ?? [])
+
+// A canvas can't use CSS variables, so the lane's colours are read off the element as it mounts.
+const palette = { grid: '#38383f', axis: '#38383f', tick: '#48484f', wave: '#ededf0', vocals: '#6fcbb2' }
+function readPalette(): void {
+  const style = getComputedStyle(root.value!)
+  const read = (name: string, fallback: string): string => style.getPropertyValue(name).trim() || fallback
+  // The lane's ground is a step lighter than the stage, so its rules are the stronger lines.
+  palette.grid = read('--lte-line-strong', palette.grid)
+  palette.axis = read('--lte-line-strong', palette.axis)
+  palette.tick = read('--lte-line-hi', palette.tick)
+  palette.wave = read('--lte-text', palette.wave)
+  palette.vocals = read('--lte-word', palette.vocals)
+}
+
+const MINOR_TICK = 4
 
 function draw(): void {
   const element = canvas.value
@@ -81,22 +121,43 @@ function draw(): void {
   }
   context.setTransform(ratio, 0, 0, ratio, 0, 0)
   context.clearRect(0, 0, cssWidth, cssHeight)
-  const middle = cssHeight / 2
-  context.fillStyle = 'rgba(255, 255, 255, 0.08)'
+  // The waveform lies between the ruler and the blocks.
+  const top = ruler.value?.offsetHeight ?? 0
+  const bottom = blockRow.value?.offsetTop ?? cssHeight
+  const middle = Math.round((top + bottom) / 2)
+  const reach = (bottom - top) / 2 * 0.86
+
+  // The grid: every labelled tick runs the lane's height, so a block's edge can be read against
+  // the ruler; the ticks between only notch the ruler. Whole pixels keep the lines sharp.
+  const at = (ms: number): number => Math.round((ms - props.start) / props.span * cssWidth)
+  context.fillStyle = palette.tick
+  for (const tick of ticksAt(tickStep.value.minor)) {
+    context.fillRect(at(tick), top - 1 - MINOR_TICK, 1, MINOR_TICK)
+  }
+  for (const tick of ticks.value) {
+    context.fillStyle = palette.tick
+    context.fillRect(at(tick), 0, 1, top)
+    context.fillStyle = palette.grid
+    context.fillRect(at(tick), top, 1, cssHeight - top)
+  }
+  context.fillStyle = palette.axis
   context.fillRect(0, middle, cssWidth, 1)
   if (!data) {
     return
   }
-  context.fillStyle = 'rgba(214, 218, 230, 0.42)'
-  drawPeaks(context, data, cssWidth, middle)
+  context.fillStyle = palette.wave
+  context.globalAlpha = 0.3
+  drawPeaks(context, data, cssWidth, middle, reach)
   // The separated vocals at the same scale, so they sit inside the song's waveform.
   if (vocals.value && showVocals.value) {
-    context.fillStyle = 'rgba(127, 209, 185, 0.8)'
-    drawPeaks(context, vocals.value.peaks, cssWidth, middle)
+    context.fillStyle = palette.vocals
+    context.globalAlpha = 0.7
+    drawPeaks(context, vocals.value.peaks, cssWidth, middle, reach)
   }
+  context.globalAlpha = 1
 }
 
-function drawPeaks(context: CanvasRenderingContext2D, data: Peaks, cssWidth: number, middle: number): void {
+function drawPeaks(context: CanvasRenderingContext2D, data: Peaks, cssWidth: number, middle: number, reach: number): void {
   const bucketsPerPixel = props.span / 1000 * data.rate / cssWidth
   for (let x = 0; x < cssWidth; x++) {
     const from = Math.floor((props.start / 1000) * data.rate + x * bucketsPerPixel)
@@ -107,16 +168,18 @@ function drawPeaks(context: CanvasRenderingContext2D, data: Peaks, cssWidth: num
       low = Math.min(low, data.min[b])
       high = Math.max(high, data.max[b])
     }
-    const top = middle - high * middle * 0.92
-    const bottom = middle - low * middle * 0.92
+    const top = middle - high * reach
+    const bottom = middle - low * reach
     context.fillRect(x, top, 1, Math.max(1, bottom - top))
   }
 }
 
 let observer: ResizeObserver | undefined
 onMounted(() => {
+  readPalette()
   // Resizing the backing store clears it, so it happens only when the element's size changes.
   observer = new ResizeObserver(() => {
+    laneWidth.value = root.value?.clientWidth ?? 0
     const element = canvas.value
     if (element) {
       const ratio = window.devicePixelRatio || 1
@@ -224,7 +287,20 @@ function cancelPan(): void {
     @pointercancel="cancelPan"
     @wheel.prevent="onWheel"
   >
-    <div class="wl-ruler">
+    <canvas
+      ref="canvas"
+      class="wl-wave"
+    />
+    <div
+      ref="ruler"
+      class="wl-ruler"
+    >
+      <span
+        v-for="tick in labelledTicks"
+        :key="tick"
+        class="wl-tick lte-timecode"
+        :style="{ left: `${pct(tick)}%` }"
+      >{{ formatTimecode(tick).replace(/\.\d+$/, '') }}<template v-if="tick % 1000">.5</template></span>
       <div
         class="wl-zoom"
         @pointerdown.stop
@@ -232,14 +308,20 @@ function cancelPan(): void {
       >
         <button
           type="button"
+          class="lte-icon-btn wl-zoom-btn"
           :title="t.zoomOut"
+          :aria-label="t.zoomOut"
           @click="zoomBy(1 / 1.5)"
         >
-          −
+          <svg
+            class="lte-glyph"
+            viewBox="0 0 24 24"
+            aria-hidden="true"
+          ><path d="M6 12h12" /></svg>
         </button>
         <button
           type="button"
-          class="wl-zoom-span"
+          class="wl-zoom-span lte-timecode"
           :title="t.zoomReset"
           @click="zoom = 1"
         >
@@ -247,30 +329,29 @@ function cancelPan(): void {
         </button>
         <button
           type="button"
+          class="lte-icon-btn wl-zoom-btn"
           :title="t.zoomIn"
+          :aria-label="t.zoomIn"
           @click="zoomBy(1.5)"
         >
-          +
+          <svg
+            class="lte-glyph"
+            viewBox="0 0 24 24"
+            aria-hidden="true"
+          ><path d="M6 12h12M12 6v12" /></svg>
         </button>
       </div>
-      <span
-        v-for="tick in ticks"
-        :key="tick"
-        class="wl-tick"
-        :style="{ left: `${pct(tick)}%` }"
-      >{{ formatTimecode(tick).replace(/\.\d+$/, '') }}<small v-if="tick % 1000">.5</small></span>
     </div>
-    <canvas
-      ref="canvas"
-      class="wl-wave"
-    />
     <p
       v-if="peaksState === 'loading' || peaksState === 'failed'"
       class="wl-state"
     >
       {{ peaksState === 'loading' ? t.waveLoading : t.waveFailed }}
     </p>
-    <div class="wl-blocks">
+    <div
+      ref="blockRow"
+      class="wl-blocks"
+    >
       <div
         v-for="block in blocks"
         :key="block.key"
@@ -326,14 +407,19 @@ function cancelPan(): void {
 </template>
 
 <style scoped>
+/* The timeline: a card on the stage, the ruler along its top and the blocks along its foot. */
 .wl {
+  --wl-ground: var(--lte-panel);
+  --wl-ruler: 1.5rem;
+  --wl-blocks: 2.25rem;
+  --wl-foot: 0.5rem;
+
   position: relative;
   height: 11rem;
+  margin-inline: var(--lte-pad);
   overflow: hidden;
-  border: 1px solid var(--lte-line);
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.025), transparent 40%),
-    var(--lte-bg);
+  border-radius: var(--lte-radius-lg);
+  background: var(--wl-ground);
   cursor: grab;
   touch-action: pan-y;
   user-select: none;
@@ -341,199 +427,239 @@ function cancelPan(): void {
 .wl:active {
   cursor: grabbing;
 }
+/* Grid, ruler ticks and waveform, under everything else. */
+.wl-wave {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
 .wl-ruler {
   position: absolute;
   inset: 0 0 auto;
-  height: 1.5rem;
-  border-bottom: 1px solid var(--lte-line);
-}
-.wl-zoom {
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 3;
-  display: flex;
-  align-items: center;
-  padding: 0 0.25rem 0 1.5rem;
-  background: linear-gradient(90deg, transparent, var(--lte-bg) 1.25rem);
-  cursor: default;
-}
-.wl-zoom button {
-  height: 1.125rem;
-  min-width: 1.125rem;
-  padding: 0 0.25rem;
-  border: none;
-  border-radius: 3px;
-  background: none;
-  color: var(--lte-muted);
-  font-family: inherit;
-  font-size: 0.75rem;
-  line-height: 1;
-  transition: background 120ms ease, color 120ms ease;
-}
-.wl-zoom button:hover {
-  background: var(--lte-hover);
-  color: var(--lte-text);
-}
-.wl-zoom .wl-zoom-span {
-  min-width: 2.75rem;
-  color: var(--lte-faint);
-  font-size: 0.625rem;
-  font-variant-numeric: tabular-nums;
+  height: var(--wl-ruler);
 }
 .wl-tick {
   position: absolute;
-  top: 0.3rem;
+  top: 0.4rem;
   padding-left: 0.3rem;
-  border-left: 1px solid var(--lte-line-strong);
   color: var(--lte-faint);
   font-size: 0.625rem;
-  font-variant-numeric: tabular-nums;
   line-height: 1;
   white-space: nowrap;
 }
-.wl-tick small {
-  font-size: inherit;
-}
-.wl-wave {
+/* A small pill in the ruler's corner, a step up from the card it floats on. */
+.wl-zoom {
   position: absolute;
-  top: 1.5rem;
-  left: 0;
-  width: 100%;
-  height: 5.5rem;
+  top: 0.25rem;
+  right: 0.25rem;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  padding: 0 0.125rem;
+  border-radius: var(--lte-radius-sm);
+  background: var(--lte-raised);
+  cursor: default;
+}
+.wl-zoom-btn {
+  width: 1.25rem;
+  height: 1.25rem;
+  border-radius: 4px;
+}
+.wl-zoom-btn:hover:not(:disabled) {
+  background: var(--lte-line-hi);
+}
+.wl-zoom-btn .lte-glyph {
+  width: 0.75rem;
+  height: 0.75rem;
+}
+/* The pill stays a ruler's height; under a finger its buttons reach past it instead. */
+@media (pointer: coarse) {
+  .wl-zoom-btn,
+  .wl-zoom-span {
+    position: relative;
+    width: 1.75rem;
+    height: 1.25rem;
+  }
+  .wl-zoom-span {
+    width: auto;
+  }
+  .wl-zoom-btn::after,
+  .wl-zoom-span::after {
+    content: '';
+    position: absolute;
+    inset: -0.5rem 0 -0.875rem;
+  }
+}
+.wl-zoom-span {
+  min-width: 2.75rem;
+  height: 1.25rem;
+  padding: 0 0.25rem;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: var(--lte-muted);
+  font-size: 0.625rem;
+  line-height: 1;
+  transition: color var(--lte-fast) var(--lte-ease);
+}
+.wl-zoom-span:hover {
+  color: var(--lte-text);
 }
 .wl-state {
   position: absolute;
-  top: 3.6rem;
+  top: calc(var(--wl-ruler) + 0.75rem);
   left: 0;
   right: 0;
   margin: 0;
   color: var(--lte-muted);
   font-size: 0.75rem;
   text-align: center;
+  pointer-events: none;
 }
 .wl-blocks {
   position: absolute;
   left: 0;
   right: 0;
-  bottom: 0.6rem;
-  height: 2.6rem;
+  bottom: var(--wl-foot);
+  height: var(--wl-blocks);
 }
+/*
+ * A block is a filled, rounded stretch of the timeline. Its sides are a clear border the fill
+ * stops short of, so two blocks that meet are still seen as two.
+ */
 .wl-block {
   position: absolute;
   top: 0;
   bottom: 0;
   display: flex;
   align-items: center;
-  min-width: 4px;
-  border: 1px solid;
+  min-width: 5px;
+  border: solid transparent;
+  border-width: 0 1px;
+  border-radius: 7px;
+  background-clip: padding-box;
+  color: var(--lte-text);
   cursor: grab;
   touch-action: none;
 }
 .wl-block:active {
   cursor: grabbing;
 }
+/* Mixed with the lane's own ground, so the grid doesn't show through a block's label. */
 .wl-block--word {
-  border-color: rgba(127, 209, 185, 0.55);
-  background: var(--lte-word-soft);
+  background-color: color-mix(in srgb, var(--lte-word) 26%, var(--wl-ground));
 }
 .wl-block--line {
-  border-color: rgba(232, 184, 107, 0.55);
-  background: var(--lte-whole-soft);
+  background-color: color-mix(in srgb, var(--lte-whole) 26%, var(--wl-ground));
 }
+/* Its end not set yet: it fades out towards where that will be. */
 .wl-block--open {
-  border-right-style: dashed;
+  mask-image: linear-gradient(90deg, #000 35%, transparent);
 }
 .wl-block--selected {
   z-index: 1;
-  border-color: var(--lte-accent);
-  background: var(--lte-accent-soft);
-  box-shadow: 0 0 0 1px var(--lte-accent), 0 4px 18px -6px var(--lte-accent);
+  background-color: var(--lte-accent);
+  color: var(--lte-on-accent);
 }
 .wl-label {
   flex: 1;
   overflow: hidden;
-  padding: 0 0.35rem;
-  font-family: var(--lte-sans);
-  font-size: 1rem;
+  padding: 0 0.4rem;
+  font-size: 0.875rem;
   white-space: nowrap;
   pointer-events: none;
 }
+.wl-block--selected .wl-label {
+  font-weight: 500;
+}
 .wl-edge {
   position: absolute;
-  top: -1px;
-  bottom: -1px;
+  top: 0;
+  bottom: 0;
   width: 9px;
   cursor: ew-resize;
 }
+/* The grip: a short round-ended stroke just inside the edge. */
 .wl-edge::after {
   content: '';
   position: absolute;
-  top: 25%;
-  bottom: 25%;
-  left: 3px;
-  width: 3px;
-  border-radius: 2px;
+  top: 28%;
+  bottom: 28%;
+  width: 2px;
+  border-radius: var(--lte-radius-full);
   background: currentColor;
   opacity: 0;
-  transition: opacity 120ms ease;
+  transition: opacity var(--lte-fast) var(--lte-ease);
 }
 .wl-block:hover .wl-edge::after,
 .wl-block--selected .wl-edge::after {
-  opacity: 0.7;
+  opacity: 0.55;
 }
 .wl-edge--begin {
-  left: -5px;
+  left: -4px;
+}
+.wl-edge--begin::after {
+  left: 6px;
 }
 .wl-edge--end {
-  right: -5px;
+  right: -4px;
+}
+.wl-edge--end::after {
+  right: 6px;
 }
 .wl-block--muted {
-  opacity: 0.4;
+  opacity: 0.45;
 }
 .wl-block--muted:hover {
-  opacity: 0.7;
+  opacity: 0.75;
 }
 /* From the ruler down to the blocks, through the waveform, at each word's start. */
 .wl-guide {
   position: absolute;
-  top: 1.5rem;
-  bottom: 3.2rem;
+  top: var(--wl-ruler);
+  bottom: calc(var(--wl-foot) + var(--wl-blocks));
   width: 0;
-  border-left: 1px solid rgba(127, 209, 185, 0.45);
+  border-left: 1px solid var(--lte-word-line);
   pointer-events: none;
   z-index: 1;
 }
 .wl-guide--muted {
-  border-left-color: rgba(255, 255, 255, 0.12);
+  border-left-color: var(--lte-line-hi);
 }
 .wl-guide--selected {
   border-left-color: var(--lte-accent);
 }
 .wl-marker {
   position: absolute;
-  top: 1.5rem;
+  top: var(--wl-ruler);
   bottom: 0;
   width: 0;
-  border-left: 1.5px dashed var(--lte-muted);
-  opacity: 0.6;
+  border-left: 1px dashed var(--lte-faint);
   pointer-events: none;
   z-index: 2;
 }
 .wl-marker--on {
   border-left-color: var(--lte-word);
-  opacity: 1;
 }
+/* Where the song is: a hairline the lane's height, with a round head in the ruler. */
 .wl-playhead {
   position: absolute;
   top: 0;
   bottom: 0;
-  width: 2px;
-  margin-left: -1px;
+  width: 1px;
   background: var(--lte-accent);
-  box-shadow: 0 0 12px var(--lte-accent);
   pointer-events: none;
   z-index: 2;
+}
+.wl-playhead::before {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: -3px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--lte-accent);
 }
 </style>

@@ -68,7 +68,6 @@ export const messages = {
     },
     common: {
       unknown: 'Unknown',
-      or: 'or',
       actions: {
         search: 'Search',
         searching: 'Searching',
@@ -122,7 +121,6 @@ export const messages = {
     },
     settings: {
       title: 'Settings',
-      description: 'Manage interface preferences for this browser.',
       groups: {
         runtime: 'Runtime configuration',
         appearance: 'Appearance',
@@ -154,10 +152,6 @@ export const messages = {
           vMax: 'VMAX',
           vStar: 'VSTAR',
         },
-      },
-      progressEffectEnabled: {
-        title: 'Progress bar shader',
-        description: 'Turn off to use a minimal progress bar instead of the animated shader.',
       },
       runtime: {
         loading: {
@@ -363,7 +357,6 @@ export const messages = {
     player: {
       noTrackSelected: 'No track selected',
       unknownArtist: 'Unknown Artist',
-      noSyncedLyric: 'No synced lyric',
       noLyricsAvailable: 'No lyrics available',
       trackCover: 'Track cover',
       playModeLabel: 'Play mode: {mode}',
@@ -581,7 +574,6 @@ export const messages = {
     },
     common: {
       unknown: '不明',
-      or: 'または',
       actions: {
         search: '検索',
         searching: '検索中',
@@ -635,7 +627,6 @@ export const messages = {
     },
     settings: {
       title: '設定',
-      description: 'このブラウザの画面設定を管理します。',
       groups: {
         runtime: '実行構成',
         appearance: '外観',
@@ -667,10 +658,6 @@ export const messages = {
           vMax: 'VMAX',
           vStar: 'VSTAR',
         },
-      },
-      progressEffectEnabled: {
-        title: 'プログレスバーシェーダー',
-        description: 'オフにすると、アニメーションシェーダーの代わりにシンプルなプログレスバーが表示されます。',
       },
       runtime: {
         loading: {
@@ -876,7 +863,6 @@ export const messages = {
     player: {
       noTrackSelected: 'トラックが選択されていません',
       unknownArtist: '不明なアーティスト',
-      noSyncedLyric: '同期歌詞なし',
       noLyricsAvailable: '歌詞がありません',
       trackCover: 'トラックカバー',
       playModeLabel: '再生モード：{mode}',
@@ -1094,7 +1080,6 @@ export const messages = {
     },
     common: {
       unknown: '未知',
-      or: '或',
       actions: {
         search: '搜索',
         searching: '搜索中',
@@ -1148,7 +1133,6 @@ export const messages = {
     },
     settings: {
       title: '设置',
-      description: '管理当前浏览器中的界面偏好。',
       groups: {
         runtime: '运行配置',
         appearance: '外观',
@@ -1180,10 +1164,6 @@ export const messages = {
           vMax: 'VMAX',
           vStar: 'VSTAR',
         },
-      },
-      progressEffectEnabled: {
-        title: '进度条着色器特效',
-        description: '关闭后使用简洁进度条替代动态着色器。',
       },
       runtime: {
         loading: {
@@ -1389,7 +1369,6 @@ export const messages = {
     player: {
       noTrackSelected: '未选择音轨',
       unknownArtist: '未知艺术家',
-      noSyncedLyric: '没有同步歌词',
       noLyricsAvailable: '暂无歌词',
       trackCover: '音轨封面',
       playModeLabel: '播放模式：{mode}',

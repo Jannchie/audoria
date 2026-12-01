@@ -68,23 +68,30 @@ onMounted(() => {
 <style scoped>
 .pv {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
   height: 100%;
 }
 .pv-hint {
   margin: 0;
-  padding: 0.7rem 1.25rem;
-  color: var(--lte-muted);
-  font-family: var(--lte-sans);
-  font-size: 0.8125rem;
+  padding: 0.125rem var(--lte-pad) 0.5rem;
+  color: var(--lte-faint);
+  font-size: 0.75rem;
+  line-height: 1.6;
 }
 .pv-list {
   max-width: 48rem;
   width: 100%;
   margin: 0 auto;
-  padding: 35vh 1.5rem 45vh;
+  padding: 0 calc(var(--lte-pad) - 0.5rem);
   overflow-y: auto;
   scrollbar-width: none;
-  mask-image: linear-gradient(transparent, #000 20%, #000 75%, transparent);
+}
+/* Room to bring the first and last lines to the middle, measured off the list itself. */
+.pv-list::before,
+.pv-list::after {
+  content: '';
+  display: block;
+  height: 45%;
 }
 </style>

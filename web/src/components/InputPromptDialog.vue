@@ -53,10 +53,10 @@ function handleKey(event: KeyboardEvent): void {
 
 <template>
   <Teleport to="body">
-    <Transition name="input-prompt-fade">
+    <Transition name="overlay">
       <div
         v-if="isOpen && options"
-        class="input-prompt-backdrop"
+        class="overlay-backdrop input-prompt-backdrop"
         role="dialog"
         aria-modal="true"
         aria-labelledby="input-prompt-title"
@@ -65,19 +65,19 @@ function handleKey(event: KeyboardEvent): void {
       >
         <div
           ref="panelRef"
-          class="input-prompt-panel"
+          class="dialog input-prompt-panel"
           @mousedown.stop
         >
           <h3
             id="input-prompt-title"
-            class="input-prompt-title"
+            class="dialog__title"
           >
             {{ options.title }}
           </h3>
           <input
             ref="inputRef"
             v-model="value"
-            class="input-prompt-input"
+            class="input input--lg"
             type="text"
             :maxlength="options.maxLength ?? 120"
             :placeholder="options.placeholder ?? ''"
@@ -87,14 +87,14 @@ function handleKey(event: KeyboardEvent): void {
           <div class="input-prompt-actions">
             <button
               type="button"
-              class="input-prompt-btn"
+              class="btn btn--ghost"
               @click="cancel"
             >
               {{ options.cancelLabel ?? t('common.actions.cancel') }}
             </button>
             <button
               type="button"
-              class="input-prompt-btn input-prompt-btn--primary"
+              class="btn btn--primary"
               @click="submit"
             >
               {{ options.confirmLabel ?? t('common.actions.save') }}
@@ -108,51 +108,13 @@ function handleKey(event: KeyboardEvent): void {
 
 <style scoped>
 .input-prompt-backdrop {
-  position: fixed;
-  inset: 0;
   z-index: 140;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 1rem;
-  background: rgba(8, 10, 16, 0.45);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
 }
 
 .input-prompt-panel {
-  display: flex;
-  flex-direction: column;
   gap: 0.75rem;
-  width: min(100%, 22rem);
+  width: min(100%, 23rem);
   padding: 1.25rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--bg-primary);
-  box-shadow: var(--shadow-overlay);
-}
-
-.input-prompt-title {
-  margin: 0;
-  font-size: 0.9375rem;
-  font-weight: 500;
-  color: var(--text-primary);
-}
-
-.input-prompt-input {
-  width: 100%;
-  padding: 0.625rem 0.875rem;
-  border: 1px solid var(--border);
-  border-radius: 0.625rem;
-  background: var(--bg-surface);
-  color: var(--text-primary);
-  font-size: 0.875rem;
-  outline: none;
-  transition: border-color var(--duration-fast) ease;
-}
-
-.input-prompt-input:focus {
-  border-color: var(--accent);
 }
 
 .input-prompt-actions {
@@ -160,44 +122,5 @@ function handleKey(event: KeyboardEvent): void {
   justify-content: flex-end;
   gap: 0.5rem;
   margin-top: 0.375rem;
-}
-
-.input-prompt-btn {
-  min-height: 2.5rem;
-  padding: 0 1.125rem;
-  border: 1px solid var(--border-strong);
-  border-radius: 999px;
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: 0.8125rem;
-  cursor: pointer;
-  transition: background var(--duration-fast) ease, color var(--duration-fast) ease;
-}
-
-.input-prompt-btn:hover {
-  background: var(--bg-surface);
-  color: var(--text-primary);
-}
-
-.input-prompt-btn--primary {
-  border-color: transparent;
-  background: var(--accent);
-  color: white;
-  font-weight: 500;
-}
-
-.input-prompt-btn--primary:hover {
-  background: var(--accent-hover);
-  color: white;
-}
-
-.input-prompt-fade-enter-active,
-.input-prompt-fade-leave-active {
-  transition: opacity 0.15s ease;
-}
-
-.input-prompt-fade-enter-from,
-.input-prompt-fade-leave-to {
-  opacity: 0;
 }
 </style>

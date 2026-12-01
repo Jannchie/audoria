@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { TrackSortKey } from '../composables/useTrackSort'
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import LazyCoverImage from '../components/LazyCoverImage.vue'
@@ -57,6 +57,7 @@ const name = ref('')
 const description = ref('')
 const formError = ref('')
 const isEditing = ref(false)
+const nameInput = ref<HTMLInputElement | null>(null)
 const dragTrackId = ref<string | null>(null)
 const dragOverTrackId = ref<string | null>(null)
 const pendingOrder = ref<string[] | null>(null)
@@ -121,6 +122,9 @@ function formatDuration(seconds: number): string {
 function isTrackActive(trackId: string): boolean {
   return currentTrackId.value === trackId && isCurrentPlaylistContext.value
 }
+
+// The index column is as wide as the longest row number.
+const indexDigits = computed(() => Math.max(2, String(tracks.value.length).length))
 
 function playTrack(trackId: string, event?: MouseEvent): void {
   if (!playlist.value || !playlistId.value) {
@@ -201,6 +205,14 @@ async function savePlaylist(): Promise<void> {
     formError.value = error_ instanceof Error ? error_.message : t('playlist.updateFailed')
   }
 }
+
+// Editing starts in the name field.
+watch(isEditing, async (editing) => {
+  if (editing) {
+    await nextTick()
+    nameInput.value?.focus()
+  }
+})
 
 function cancelEdit(): void {
   name.value = playlist.value?.name ?? ''
@@ -415,101 +427,162 @@ function handleDragEnd(): void {
   dragTrackId.value = null
   dragOverTrackId.value = null
 }
+
+// Which edge of the hovered row the dragged one will land on: dropping moves
+// it past the target when dragging down, in front of it when dragging up.
+const dropEdge = computed<'before' | 'after' | null>(() => {
+  const sourceId = dragTrackId.value
+  const targetId = dragOverTrackId.value
+  if (!sourceId || !targetId || sourceId === targetId) {
+    return null
+  }
+  const ids = tracks.value.map(track => track.id)
+  return ids.indexOf(sourceId) < ids.indexOf(targetId) ? 'after' : 'before'
+})
+
+function dropPosition(trackId: string): 'before' | 'after' | null {
+  return dragOverTrackId.value === trackId ? dropEdge.value : null
+}
 </script>
 
 <template>
-  <section class="playlist-detail-page">
+  <div class="page playlist-detail">
+    <!-- Error -->
     <div
       v-if="playlistQuery.isError.value"
-      class="empty-state"
-      role="alert"
+      class="page-body track-body track-body--state"
     >
-      <span
-        class="empty-state-icon i-jannchie-alert-circle"
-        aria-hidden="true"
-      />
-      <p class="empty-title">
-        {{ t('playlist.loadFailed') }}
-      </p>
-      <p
-        v-if="(playlistQuery.error.value as Error)?.message"
-        class="empty-hint"
+      <div
+        class="empty-state"
+        role="alert"
       >
-        {{ (playlistQuery.error.value as Error).message }}
-      </p>
+        <span class="empty-icon empty-icon--danger">
+          <span
+            class="i-jannchie-alert-circle"
+            aria-hidden="true"
+          />
+        </span>
+        <p class="empty-title">
+          {{ t('playlist.loadFailed') }}
+        </p>
+        <p
+          v-if="(playlistQuery.error.value as Error)?.message"
+          class="empty-text"
+        >
+          {{ (playlistQuery.error.value as Error).message }}
+        </p>
+        <RouterLink
+          class="btn"
+          to="/playlists"
+        >
+          {{ t('nav.playlists') }}
+        </RouterLink>
+      </div>
     </div>
 
     <template v-else-if="playlist">
-      <header class="playlist-hero">
-        <PlaylistCover
-          :urls="playlist.previewCoverUrls"
-          :thumbhashes="playlist.previewCoverThumbhashes"
-          size="lg"
-        />
-        <div class="playlist-hero-body">
-          <p class="playlist-hero-kicker">
-            {{ t('nav.playlists') }}
-          </p>
-          <template v-if="isEditing">
-            <input
-              v-model="name"
-              class="playlist-hero-name-input"
-              type="text"
-              maxlength="120"
-              :disabled="updatePlaylistMutation.isPending.value"
-            >
-            <textarea
-              v-model="description"
-              class="playlist-hero-description-input"
-              rows="2"
-              maxlength="2000"
-              :placeholder="t('metadata.placeholders.title')"
-              :disabled="updatePlaylistMutation.isPending.value"
+      <!-- Cover, name, facts and the main actions in one row. -->
+      <div class="page-top detail-top">
+        <header
+          class="detail-head"
+          :class="{ 'detail-head--editing': isEditing }"
+        >
+          <div class="detail-head__cover">
+            <PlaylistCover
+              :urls="playlist.previewCoverUrls"
+              :thumbhashes="playlist.previewCoverThumbhashes"
+              size="fill"
+              :rounded="false"
             />
-          </template>
-          <template v-else>
-            <h1 class="playlist-hero-name">
-              {{ playlist.name }}
-            </h1>
-            <p
-              v-if="playlist.description"
-              class="playlist-hero-description"
-            >
-              {{ playlist.description }}
-            </p>
-          </template>
-          <div class="playlist-hero-stats">
-            <span>{{ t('playlist.trackCount', { n: playlist.trackCount }) }}</span>
-            <span>·</span>
-            <span>{{ formatDuration(playlist.totalDurationSeconds) }}</span>
           </div>
 
-          <div class="playlist-hero-actions">
+          <div class="detail-head__text">
+            <template v-if="isEditing">
+              <input
+                ref="nameInput"
+                v-model="name"
+                class="input"
+                type="text"
+                maxlength="120"
+                :aria-label="t('metadata.fields.title')"
+                :aria-invalid="formError ? 'true' : undefined"
+                :disabled="updatePlaylistMutation.isPending.value"
+                @keydown.enter.prevent="savePlaylist"
+                @keydown.esc.stop.prevent="cancelEdit"
+              >
+              <textarea
+                v-model="description"
+                class="input"
+                rows="2"
+                maxlength="2000"
+                :placeholder="t('playlist.descriptionPlaceholder')"
+                :aria-label="t('playlist.descriptionPlaceholder')"
+                :disabled="updatePlaylistMutation.isPending.value"
+                @keydown.esc.stop.prevent="cancelEdit"
+              />
+            </template>
+            <template v-else>
+              <h1 class="page-title">
+                {{ playlist.name }}
+              </h1>
+              <p
+                v-if="playlist.description"
+                class="detail-head__description"
+                :title="playlist.description"
+              >
+                {{ playlist.description }}
+              </p>
+            </template>
+            <p
+              v-if="formError"
+              class="field__hint field__hint--danger"
+              role="alert"
+            >
+              {{ formError }}
+            </p>
+            <p class="detail-head__meta">
+              <RouterLink
+                class="text-link"
+                to="/playlists"
+              >
+                {{ t('nav.playlists') }}
+              </RouterLink>
+              <span aria-hidden="true">·</span>
+              <span>{{ t('playlist.trackCount', { n: playlist.trackCount }) }}</span>
+              <template v-if="playlist.trackCount > 0">
+                <span aria-hidden="true">·</span>
+                <span>{{ formatDuration(playlist.totalDurationSeconds) }}</span>
+              </template>
+            </p>
+          </div>
+
+          <div class="detail-head__actions">
             <template v-if="isEditing">
               <button
                 type="button"
-                class="playlist-hero-btn playlist-hero-btn--primary"
+                class="btn btn--ghost"
+                :disabled="updatePlaylistMutation.isPending.value"
+                @click="cancelEdit"
+              >
+                {{ t('common.actions.cancel') }}
+              </button>
+              <button
+                type="button"
+                class="btn btn--primary"
                 :disabled="updatePlaylistMutation.isPending.value"
                 @click="savePlaylist"
               >
                 <span
-                  class="i-jannchie-check"
+                  :class="updatePlaylistMutation.isPending.value ? 'i-jannchie-loading-spinner' : 'i-jannchie-check'"
                   aria-hidden="true"
                 />
-                <span>{{ t('common.actions.save') }}</span>
-              </button>
-              <button
-                type="button"
-                class="playlist-hero-btn"
-                @click="cancelEdit"
-              >
-                <span>{{ t('common.actions.cancel') }}</span>
+                {{ t('common.actions.save') }}
               </button>
             </template>
             <template v-else>
               <button
                 type="button"
-                class="playlist-hero-btn playlist-hero-btn--primary"
+                class="detail-head__grow btn btn--primary"
                 :disabled="tracks.length === 0"
                 @click="playAll"
               >
@@ -517,11 +590,11 @@ function handleDragEnd(): void {
                   class="i-jannchie-fill-play"
                   aria-hidden="true"
                 />
-                <span>{{ t('playlist.playAll') }}</span>
+                {{ t('playlist.playAll') }}
               </button>
               <button
                 type="button"
-                class="playlist-hero-btn"
+                class="detail-head__grow btn"
                 :disabled="tracks.length === 0"
                 @click="shuffleAll"
               >
@@ -529,13 +602,28 @@ function handleDragEnd(): void {
                   class="i-jannchie-shuffle"
                   aria-hidden="true"
                 />
-                <span>{{ t('playlist.shuffle') }}</span>
+                {{ t('playlist.shuffle') }}
+              </button>
+              <button
+                v-if="tracks.length > 0"
+                type="button"
+                class="btn btn--ghost"
+                :aria-label="t('library.sort.label')"
+                :title="t('library.sort.label')"
+                @click="openSortMenu($event)"
+              >
+                <span
+                  class="i-jannchie-arrows-up-down"
+                  aria-hidden="true"
+                />
+                <span class="detail-head__sort-text">{{ t(`playlist.trackSort.${sortKey}`) }}</span>
               </button>
               <button
                 v-if="!isGuest"
                 type="button"
-                class="playlist-hero-btn playlist-hero-btn--icon"
+                class="icon-btn"
                 :aria-label="t('common.actions.moreOptions')"
+                :title="t('common.actions.moreOptions')"
                 @click="openHeaderMenu($event)"
               >
                 <span
@@ -543,835 +631,344 @@ function handleDragEnd(): void {
                   aria-hidden="true"
                 />
               </button>
-              <button
-                v-if="tracks.length > 0"
-                type="button"
-                class="sort-button"
-                :aria-label="t('library.sort.label')"
-                @click="openSortMenu($event)"
-              >
-                <span
-                  class="i-jannchie-arrows-up-down"
-                  aria-hidden="true"
-                />
-                <span class="sort-button-text">{{ t(`playlist.trackSort.${sortKey}`) }}</span>
-              </button>
             </template>
           </div>
-          <p
-            v-if="formError"
-            class="playlist-detail-error"
-          >
-            {{ formError }}
-          </p>
-        </div>
-      </header>
-
-      <div
-        v-if="selection.hasSelection.value"
-        class="playlist-selection-toolbar"
-      >
-        <span class="playlist-selection-count">
-          {{ t('library.selectedCount', { n: selection.size.value }) }}
-        </span>
-        <button
-          type="button"
-          class="playlist-selection-action"
-          @click="openSelectionMenu($event)"
-        >
-          <span
-            class="i-jannchie-dots"
-            aria-hidden="true"
-          />
-          <span>{{ t('common.actions.moreOptions') }}</span>
-        </button>
-        <button
-          type="button"
-          class="playlist-selection-action"
-          @click="selection.clear"
-        >
-          <span
-            class="i-jannchie-x"
-            aria-hidden="true"
-          />
-          <span>{{ t('common.actions.cancel') }}</span>
-        </button>
+        </header>
       </div>
 
+      <!-- Empty -->
       <div
         v-if="tracks.length === 0"
-        class="playlist-detail-empty"
+        class="page-body track-body track-body--state"
       >
-        <span
-          class="playlist-detail-empty-icon i-jannchie-list-music"
-          aria-hidden="true"
-        />
-        <p>{{ t('playlist.empty') }}</p>
-        <RouterLink
-          class="playlist-detail-empty-link"
-          to="/library"
-        >
-          <span
-            class="i-jannchie-vinyl"
-            aria-hidden="true"
-          />
-          <span>{{ t('playlist.addTracks') }}</span>
-        </RouterLink>
+        <div class="empty-state">
+          <span class="empty-icon">
+            <span
+              class="i-jannchie-list-music"
+              aria-hidden="true"
+            />
+          </span>
+          <p class="empty-text">
+            {{ t('playlist.empty') }}
+          </p>
+          <RouterLink
+            class="btn"
+            to="/library"
+          >
+            <span
+              class="i-jannchie-list-music-plus"
+              aria-hidden="true"
+            />
+            {{ t('playlist.addTracks') }}
+          </RouterLink>
+        </div>
       </div>
+
+      <!-- Track list -->
       <div
         v-else
-        class="track-list"
+        class="page-body track-body"
+        :class="{ 'track-body--selecting': selection.hasSelection.value }"
       >
+        <!-- Numbered at every width: the order of a playlist is part of it. -->
         <div
-          class="tr-head"
-          aria-hidden="true"
+          class="list track-list--numbered"
+          :style="{ '--index-ch': indexDigits }"
         >
-          <span class="tr-head-index">#</span>
-          <span class="tr-head-title">{{ t('metadata.fields.title') }}</span>
-          <span>{{ t('metadata.fields.album') }}</span>
-          <span class="tr-head-duration i-jannchie-clock" />
-        </div>
-        <div
-          v-for="(track, index) in tracks"
-          :key="track.id"
-          class="tr tr--pl"
-          :class="{
-            'tr--dragging': dragTrackId === track.id,
-            'tr--drag-over': dragOverTrackId === track.id && dragTrackId !== track.id,
-            'tr--selected': selection.isSelected(track.id),
-            'tr--active': isTrackActive(track.id),
-          }"
-          :draggable="canReorder"
-          role="button"
-          tabindex="0"
-          :aria-label="isTrackActive(track.id) && isPlaying ? t('library.pauseTrack', { title: track.title || track.filename }) : t('library.playTrack', { title: track.title || track.filename })"
-          :aria-current="isTrackActive(track.id) ? 'true' : undefined"
-          @click="playTrack(track.id, $event)"
-          @keydown.enter.self.prevent="playTrack(track.id)"
-          @keydown.space.self.prevent="playTrack(track.id)"
-          @contextmenu="handleTrackContextMenu(track.id, $event)"
-          @dragstart="handleDragStart(track.id, $event)"
-          @dragover="handleDragOver(track.id, $event)"
-          @drop="handleDrop(track.id, $event)"
-          @dragend="handleDragEnd"
-        >
-          <span class="tr-lead">
+          <div
+            v-for="(track, index) in tracks"
+            :key="track.id"
+            class="track-row list-row"
+            :class="{
+              'is-current': isTrackActive(track.id),
+              'is-selected': selection.isSelected(track.id),
+              'is-dragging': dragTrackId === track.id,
+              'is-drop-before': dropPosition(track.id) === 'before',
+              'is-drop-after': dropPosition(track.id) === 'after',
+            }"
+            :draggable="canReorder"
+            role="button"
+            tabindex="0"
+            :aria-label="isTrackActive(track.id) && isPlaying ? t('library.pauseTrack', { title: track.title || track.filename }) : t('library.playTrack', { title: track.title || track.filename })"
+            :aria-current="isTrackActive(track.id) ? 'true' : undefined"
+            @click="playTrack(track.id, $event)"
+            @keydown.enter.self.prevent="playTrack(track.id)"
+            @keydown.space.self.prevent="playTrack(track.id)"
+            @contextmenu="handleTrackContextMenu(track.id, $event)"
+            @dragstart="handleDragStart(track.id, $event)"
+            @dragover="handleDragOver(track.id, $event)"
+            @drop="handleDrop(track.id, $event)"
+            @dragend="handleDragEnd"
+          >
             <span
-              class="tr-index"
-              aria-hidden="true"
-            >{{ index + 1 }}</span>
-          </span>
-
-          <div class="tr-cover">
-            <LazyCoverImage
-              v-if="track.coverUrl"
-              :src="trackCoverUrl(track)"
-              :alt="track.title || track.filename"
-              :thumbhash="track.coverThumbhash"
-              width="44"
-              height="44"
-            />
-            <span
-              v-else
-              class="tr-cover-placeholder i-jannchie-music"
-              aria-hidden="true"
-            />
-            <span
-              class="tr-cover-overlay"
+              class="track-row__index list-row__index"
               aria-hidden="true"
             >
+              <span
+                v-if="selection.isSelected(track.id)"
+                class="i-jannchie-check"
+              />
               <SoundWave
-                v-if="isTrackActive(track.id)"
+                v-else-if="isTrackActive(track.id)"
                 :playing="isPlaying"
+              />
+              <template v-else>{{ index + 1 }}</template>
+            </span>
+
+            <div class="track-row__cover list-row__cover">
+              <LazyCoverImage
+                v-if="track.coverUrl"
+                :src="trackCoverUrl(track)"
+                :alt="track.title || track.filename"
+                :thumbhash="track.coverThumbhash"
+                width="40"
+                height="40"
               />
               <span
                 v-else
-                class="tr-cover-play i-jannchie-fill-play"
+                class="i-jannchie-music"
+                aria-hidden="true"
               />
+            </div>
+
+            <div class="list-row__main">
+              <p class="list-row__title">
+                {{ track.title || track.filename }}
+              </p>
+              <p class="list-row__sub">
+                {{ track.artists || track.filename }}
+              </p>
+            </div>
+
+            <span class="track-row__album">{{ track.album }}</span>
+
+            <div class="track-row__info">
+              <TrackPlayMeta :track="track" />
+            </div>
+
+            <span class="track-row__duration list-row__meta">{{ formatTrackDuration(track.durationSeconds) }}</span>
+
+            <span class="list-row__actions">
+              <button
+                type="button"
+                class="icon-btn icon-btn--sm"
+                :aria-label="t('common.actions.moreOptions')"
+                @click.stop="openTrackMoreMenu(track.id, $event)"
+              >
+                <span
+                  class="i-jannchie-dots"
+                  aria-hidden="true"
+                />
+              </button>
             </span>
           </div>
-
-          <div class="tr-primary">
-            <p class="tr-title">
-              {{ track.title || track.filename }}
-            </p>
-            <p class="tr-artist">
-              <span>{{ track.artists || track.filename }}</span>
-            </p>
-          </div>
-
-          <div class="tr-secondary">
-            <span
-              v-if="track.album"
-              class="tr-album"
-            >{{ track.album }}</span>
-            <TrackPlayMeta :track="track" />
-          </div>
-
-          <span class="tr-duration time-code">{{ formatTrackDuration(track.durationSeconds) }}</span>
-
-          <button
-            type="button"
-            class="tr-action"
-            :aria-label="t('common.actions.moreOptions')"
-            @click.stop="openTrackMoreMenu(track.id, $event)"
-          >
-            <span
-              class="i-jannchie-dots"
-              aria-hidden="true"
-            />
-          </button>
         </div>
+      </div>
+
+      <!-- Batch bar -->
+      <div class="selection-dock">
+        <Transition name="selection-bar">
+          <div
+            v-if="selection.hasSelection.value"
+            class="selection-bar popover"
+            role="toolbar"
+          >
+            <p class="selection-bar__count">
+              {{ t('library.selectedCount', { n: selection.size.value }) }}
+            </p>
+            <button
+              type="button"
+              class="btn btn--sm"
+              @click="openSelectionMenu($event)"
+            >
+              <span
+                class="i-jannchie-dots"
+                aria-hidden="true"
+              />
+              {{ t('common.actions.moreOptions') }}
+            </button>
+            <button
+              type="button"
+              class="btn btn--ghost btn--sm"
+              @click="selection.clear"
+            >
+              {{ t('common.actions.cancel') }}
+            </button>
+          </div>
+        </Transition>
       </div>
     </template>
 
-    <div
-      v-else-if="playlistQuery.isPending.value"
-      class="playlist-detail-loading"
-      aria-busy="true"
-    >
-      <div class="playlist-hero">
-        <div class="skeleton playlist-hero-cover-skeleton" />
-        <div class="playlist-hero-body">
-          <div class="skeleton playlist-skel-line playlist-skel-line--kicker" />
-          <div class="skeleton playlist-skel-line playlist-skel-line--title" />
-          <div class="skeleton playlist-skel-line playlist-skel-line--meta" />
+    <!-- Loading -->
+    <template v-else-if="playlistQuery.isPending.value">
+      <div
+        class="detail-head"
+        aria-busy="true"
+      >
+        <div class="detail-head__cover skeleton" />
+        <div class="detail-head__text">
+          <div class="detail-head__skel-line detail-head__skel-line--title skeleton" />
+          <div class="detail-head__skel-line detail-head__skel-line--meta skeleton" />
         </div>
       </div>
-      <div class="track-list">
-        <div
-          v-for="i in 6"
-          :key="i"
-          class="tr tr--pl tr--skeleton"
-        >
-          <span class="tr-lead" />
-          <div class="skeleton tr-cover-skeleton" />
-          <div class="tr-primary">
-            <div
-              class="skeleton tr-skel-line"
-              :style="{ width: `${skeletonTitleWidths[i % skeletonTitleWidths.length]}%` }"
-            />
-            <div
-              class="skeleton tr-skel-line tr-skel-line--sub"
-              :style="{ width: `${skeletonMetaWidths[i % skeletonMetaWidths.length]}%` }"
-            />
+      <div class="page-body track-body">
+        <div class="list track-list--numbered">
+          <div
+            v-for="i in 6"
+            :key="i"
+            class="track-row track-row--skeleton list-row"
+          >
+            <span class="track-row__index list-row__index" />
+            <div class="track-row__skel-cover skeleton" />
+            <div class="list-row__main">
+              <div
+                class="track-row__skel-line skeleton"
+                :style="{ width: `${skeletonTitleWidths[i % skeletonTitleWidths.length]}%` }"
+              />
+              <div
+                class="track-row__skel-line track-row__skel-line--sub skeleton"
+                :style="{ width: `${skeletonMetaWidths[i % skeletonMetaWidths.length]}%` }"
+              />
+            </div>
           </div>
         </div>
       </div>
-    </div>
-  </section>
+    </template>
+  </div>
 </template>
 
+<style scoped src="./track-list.css" />
+
 <style scoped>
-.playlist-detail-page {
+/* ---- Head: cover, name and facts, actions ----
+   One row from 768px up, where it also sticks (it is a .page-top). On a phone
+   the actions take a second row and the head scrolls away with the page. */
+.detail-head {
   display: grid;
-  gap: 1rem;
-  padding: 1rem 0;
+  grid-template-areas:
+    'cover text'
+    'actions actions';
+  grid-template-columns: 4rem minmax(0, 1fr);
+  align-items: center;
+  gap: 0.875rem;
+  padding: 0.75rem var(--page-pad);
 }
 
-.playlist-hero {
+.detail-head__cover {
+  grid-area: cover;
+  overflow: hidden;
+  aspect-ratio: 1;
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+}
+
+.detail-head__text {
+  display: grid;
+  grid-area: text;
+  gap: 0.125rem;
+  min-width: 0;
+}
+
+.detail-head__description {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  color: var(--text-2);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.detail-head__meta {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 1.25rem;
-  padding: 0.5rem 0 1rem;
+  align-items: baseline;
+  gap: 0.375rem;
+  margin: 0;
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-3);
+  white-space: nowrap;
 }
 
-.playlist-hero > :deep(.playlist-cover) {
-  box-shadow: 0 0 0 1px var(--border), 0 16px 40px rgba(0, 0, 0, 0.45);
-}
-
-@media (min-width: 720px) {
-  .playlist-hero {
-    flex-direction: row;
-    align-items: flex-end;
-    gap: 2rem;
-  }
-}
-
-.playlist-hero-body {
+.detail-head__actions {
   display: flex;
-  flex-direction: column;
+  grid-area: actions;
+  align-items: center;
   gap: 0.5rem;
   min-width: 0;
-  flex: 1;
 }
 
-.playlist-hero-kicker {
-  margin: 0;
-  font-size: 0.75rem;
-  font-weight: 500;
-  letter-spacing: 0.15em;
-  text-transform: uppercase;
-  color: var(--text-tertiary);
+/* On a phone the two play buttons share the row. */
+.detail-head__grow {
+  flex: 1 1 0;
+  min-width: 0;
 }
 
-.playlist-hero-name {
-  margin: 0;
-  font-size: clamp(1.75rem, 4.5vw, 3rem);
-  font-weight: 600;
-  color: var(--text-primary);
-  line-height: 1.1;
-  letter-spacing: -0.01em;
-  font-family: var(--font-display, inherit);
+.detail-head__sort-text {
+  display: none;
 }
 
-.playlist-hero-name-input {
-  margin: 0;
-  padding: 0.25rem 0.5rem;
-  font-size: clamp(1.5rem, 4vw, 2.5rem);
-  font-weight: 600;
-  color: var(--text-primary);
-  line-height: 1.1;
-  background: var(--bg-base);
-  border: 1px solid var(--border);
-  border-radius: 0.5rem;
-  width: 100%;
+/* Edit mode: the name and description fields take the text column. */
+.detail-head--editing {
+  align-items: start;
 }
 
-.playlist-hero-description {
-  margin: 0;
-  max-width: 40rem;
-  font-size: 0.9375rem;
-  color: var(--text-secondary);
-  line-height: 1.5;
-}
-
-.playlist-hero-description-input {
-  margin: 0;
-  padding: 0.5rem 0.625rem;
-  font-size: 0.875rem;
-  color: var(--text-primary);
-  background: var(--bg-base);
-  border: 1px solid var(--border);
-  border-radius: 0.5rem;
-  resize: vertical;
-  width: 100%;
-}
-
-.playlist-hero-stats {
-  display: flex;
-  align-items: center;
-  gap: 0.375rem;
-  font-size: 0.875rem;
-  color: var(--text-tertiary);
-  margin-top: 0.25rem;
-}
-
-.playlist-hero-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+.detail-head--editing .detail-head__text {
   gap: 0.5rem;
-  margin-top: 0.75rem;
 }
 
-/* Sorting belongs to the track list, so it sits at the far end of the action row. */
-.playlist-hero-actions .sort-button {
-  margin-left: auto;
+.detail-head--editing .detail-head__actions {
+  justify-content: flex-end;
 }
 
-.playlist-hero-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.5rem;
-  min-height: 2.5rem;
-  padding: 0 1.125rem;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--bg-base);
-  color: var(--text-primary);
-  font-size: 0.875rem;
-  font-weight: 400;
-  cursor: pointer;
-  transition: background 0.15s ease, transform 0.1s ease, border-color 0.15s ease;
-}
-
-.playlist-hero-btn:hover:not(:disabled) {
-  background: var(--bg-surface);
-}
-
-.playlist-hero-btn:active:not(:disabled) {
-  transform: scale(0.97);
-}
-
-.playlist-hero-btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.playlist-hero-btn--primary {
-  border-color: transparent;
-  background: var(--accent);
-  color: white;
-  font-weight: 500;
-}
-
-.playlist-hero-btn--primary:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--accent) 90%, white);
-}
-
-.playlist-hero-btn--icon {
-  padding: 0;
-  width: 2.5rem;
-  min-height: 2.5rem;
-  font-size: 1rem;
-}
-
-.playlist-detail-error {
-  margin: 0;
-  font-size: 0.8125rem;
-  color: var(--danger);
-}
-
-.playlist-detail-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.75rem;
-  padding: 2.5rem 1rem;
-  border: 1px dashed var(--border-strong);
-  border-radius: var(--radius-lg);
-  text-align: center;
-  color: var(--text-secondary);
-  font-size: 0.875rem;
-}
-
-.playlist-detail-empty p {
-  margin: 0;
-  max-width: 24rem;
-  line-height: 1.5;
-}
-
-.playlist-detail-empty-icon {
-  font-size: 1.75rem;
-  color: var(--text-tertiary);
-}
-
-.playlist-detail-empty-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 0.5rem 1.125rem;
-  border-radius: 999px;
-  background: var(--bg-surface);
-  color: var(--text-secondary);
-  font-size: 0.8125rem;
-  text-decoration: none;
-  transition: background var(--duration-fast) ease, color var(--duration-fast) ease;
-}
-
-.playlist-detail-empty-link:hover {
-  background: var(--bg-elevated);
-  color: var(--text-primary);
-}
-
-.empty-state-icon {
-  font-size: 1.875rem;
-  color: color-mix(in srgb, var(--danger) 60%, transparent);
-}
-
-.playlist-detail-loading {
-  display: grid;
-  gap: 1rem;
-}
-
-.playlist-hero-cover-skeleton {
-  flex-shrink: 0;
-  width: 8rem;
-  height: 8rem;
-  border-radius: var(--radius-lg);
-}
-
-.playlist-skel-line {
-  height: 0.75rem;
-  border-radius: 0.25rem;
-}
-
-.playlist-skel-line--kicker {
-  width: 4rem;
-}
-
-.playlist-skel-line--title {
-  width: min(18rem, 70%);
-  height: 1.75rem;
-  border-radius: 0.375rem;
-}
-
-.playlist-skel-line--meta {
-  width: 7rem;
-}
-
-.tr--skeleton {
-  cursor: default;
-}
-
-.tr--skeleton:hover {
-  background: transparent;
-}
-
-.tr-cover-skeleton {
-  width: 44px;
-  height: 44px;
-  border-radius: 5px;
-}
-
-@media (min-width: 768px) {
-  .tr-cover-skeleton {
-    width: 40px;
-    height: 40px;
-  }
-}
-
-.tr-skel-line {
-  height: 11px;
+.detail-head__skel-line {
+  height: 0.625rem;
   border-radius: 3px;
 }
 
-.tr-skel-line--sub {
-  margin-top: 6px;
+.detail-head__skel-line--title {
+  width: min(14rem, 70%);
+  height: 1rem;
 }
 
-.track-list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin-top: 0.25rem;
+.detail-head__skel-line--meta {
+  width: 7rem;
+  margin-top: 0.5rem;
 }
 
-.sort-button {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.375rem;
-  height: 2.5rem;
-  padding: 0 0.875rem;
-  border: none;
-  border-radius: 999px;
-  background: var(--bg-surface);
-  color: var(--text-secondary);
-  font-size: 0.8125rem;
-  cursor: pointer;
-  white-space: nowrap;
+@media (max-width: 767px) {
+  .detail-top {
+    position: static;
+    animation: none;
+  }
 }
 
-.sort-button:hover {
-  background: var(--bg-elevated, var(--bg-surface));
-  color: var(--text-primary);
+@media (min-width: 768px) {
+  .detail-head {
+    grid-template-areas: 'cover text actions';
+    grid-template-columns: 4.5rem minmax(0, 1fr) auto;
+    gap: 1rem;
+  }
+
+  .detail-head__description {
+    -webkit-line-clamp: 1;
+    line-clamp: 1;
+  }
+
+  .detail-head__grow {
+    flex: 0 0 auto;
+  }
+
+  .detail-head--editing .detail-head__text {
+    max-width: 32rem;
+  }
 }
 
-.sort-button-text {
-  display: none;
-}
-
-@media (min-width: 640px) {
-  .sort-button-text {
+@media (min-width: 1024px) {
+  .detail-head__sort-text {
     display: inline;
   }
-}
-
-/* Column labels, desktop only; columns mirror .tr so labels line up with the rows. */
-.tr-head {
-  display: none;
-}
-
-@media (min-width: 768px) {
-  .tr-head {
-    display: grid;
-    grid-template-columns: 22px 40px minmax(0, 1.1fr) minmax(0, 1fr) 44px 28px;
-    align-items: center;
-    gap: 12px;
-    height: 36px;
-    padding: 0 12px 0 6px;
-    margin-bottom: 4px;
-    border-bottom: 1px solid var(--border);
-    font-size: 0.75rem;
-    letter-spacing: 0.04em;
-    color: var(--text-tertiary);
-  }
-  .tr-head-index {
-    text-align: center;
-  }
-  .tr-head-title {
-    grid-column: span 2;
-  }
-  .tr-head-duration {
-    justify-self: end;
-    font-size: 0.875rem;
-  }
-}
-
-/* ===========================================================
- * Shared track row — "Editorial Quiet" design system.
- * Playlist variant adds a leading index/handle column.
- * =========================================================== */
-
-.tr {
-  display: grid;
-  grid-template-columns: 22px 44px minmax(0, 1fr) 40px 28px;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  height: 56px;
-  padding: 0 10px 0 6px;
-  border: none;
-  background: transparent;
-  border-radius: 10px;
-  text-align: left;
-  color: inherit;
-  cursor: pointer;
-  position: relative;
-  transition: background 120ms ease, opacity 120ms ease;
-}
-
-.tr-secondary {
-  display: none;
-}
-
-@media (min-width: 768px) {
-  .tr {
-    grid-template-columns: 22px 40px minmax(0, 1.1fr) minmax(0, 1fr) 44px 28px;
-    height: 52px;
-    padding: 0 12px 0 6px;
-  }
-  .tr-secondary {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    min-width: 0;
-    color: var(--text-tertiary);
-    font-size: 0.8125rem;
-    line-height: 1.3;
-    overflow: hidden;
-  }
-}
-
-.tr:hover {
-  background: var(--bg-surface);
-}
-
-.tr--active:hover {
-  background: color-mix(in srgb, var(--accent) 6%, var(--bg-surface));
-}
-.tr--active .tr-title {
-  color: var(--accent);
-}
-.tr--active .tr-cover-overlay {
-  opacity: 1;
-  background: color-mix(in srgb, var(--accent) 40%, rgba(0, 0, 0, 0.55));
-}
-
-.tr--selected {
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 36%, transparent);
-}
-.tr--active.tr--selected {
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 36%, transparent);
-}
-
-.tr--dragging {
-  opacity: 0.4;
-}
-.tr--drag-over {
-  box-shadow: inset 0 0 0 2px var(--accent);
-}
-
-/* --- Lead column: handle or index --- */
-.tr-lead {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  color: var(--text-tertiary);
-  font-size: 0.8125rem;
-  font-variant-numeric: tabular-nums;
-  user-select: none;
-}
-
-.tr-index {
-  font-size: 0.8125rem;
-  color: var(--text-tertiary);
-}
-.tr--active .tr-index {
-  color: var(--accent);
-}
-
-/* --- Cover --- */
-.tr-cover {
-  position: relative;
-  width: 44px;
-  height: 44px;
-  border-radius: 5px;
-  overflow: hidden;
-  background: var(--bg-elevated);
-  display: grid;
-  place-items: center;
-}
-
-@media (min-width: 768px) {
-  .tr-cover {
-    width: 40px;
-    height: 40px;
-  }
-}
-
-.tr-cover-placeholder {
-  font-size: 1.125rem;
-  color: var(--text-tertiary);
-}
-
-.tr-cover-overlay {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  background: rgba(0, 0, 0, 0.55);
-  color: white;
-  opacity: 0;
-  transition: opacity 120ms ease, background 120ms ease;
-  pointer-events: none;
-}
-
-.tr:hover .tr-cover-overlay {
-  opacity: 1;
-}
-
-.tr-cover-play {
-  font-size: 1rem;
-  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.5));
-}
-
-/* --- Primary (title + artist) --- */
-.tr-primary {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.tr-title {
-  margin: 0;
-  font-family: var(--font-display);
-  font-size: 0.9375rem;
-  font-weight: 400;
-  letter-spacing: -0.005em;
-  line-height: 1.3;
-  color: var(--text-primary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.tr-artist {
-  margin: 0;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  font-size: 0.8125rem;
-  line-height: 1.3;
-  color: var(--text-tertiary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.tr-artist > span:last-child {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* --- Secondary (album) --- */
-.tr-album {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* --- Duration --- */
-.tr-duration {
-  justify-self: end;
-  font-size: 0.75rem;
-  color: var(--text-tertiary);
-}
-.tr--active .tr-duration {
-  color: var(--accent);
-  opacity: 0.85;
-}
-
-/* --- Action --- */
-.tr-action {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border: none;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--text-tertiary);
-  cursor: pointer;
-  opacity: 0;
-  transition: opacity 120ms ease, background 120ms ease, color 120ms ease;
-}
-
-.tr:hover .tr-action,
-.tr:focus-within .tr-action,
-.tr--active .tr-action,
-.tr--selected .tr-action {
-  opacity: 1;
-}
-
-.tr-action:hover {
-  background: var(--bg-elevated);
-  color: var(--text-primary);
-}
-
-@media (hover: none) {
-  .tr-action { opacity: 1 }
-  .tr-cover-overlay { opacity: 0 }
-  .tr-index { opacity: 1 !important }
-  /* Larger hit area without changing the grid column. */
-  .tr-action {
-    width: 40px;
-    height: 40px;
-    margin: -6px;
-  }
-}
-
-.playlist-selection-toolbar {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  padding: 0.5rem 0.75rem;
-  margin: 0.25rem 0;
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--accent) 10%, var(--bg-surface));
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent);
-  font-size: 0.8125rem;
-}
-
-.playlist-selection-count {
-  flex: 1;
-  color: var(--text-primary);
-  font-weight: 400;
-}
-
-.playlist-selection-action {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.375rem;
-  padding: 0.375rem 0.75rem;
-  border: none;
-  border-radius: 999px;
-  background: var(--bg-base);
-  color: var(--text-primary);
-  cursor: pointer;
-  font-size: 0.75rem;
-}
-
-.playlist-selection-action:hover {
-  background: var(--bg-elevated);
 }
 </style>

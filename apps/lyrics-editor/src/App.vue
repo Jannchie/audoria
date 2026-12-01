@@ -219,42 +219,48 @@ onBeforeUnmount(() => URL.revokeObjectURL(audioUrl.value))
     class="app app--editing"
   >
     <header class="bar">
-      <span class="brand"><i />{{ text.title }}</span>
-      <span class="files">{{ audioName }} <b>+</b> {{ lyricsName }}</span>
+      <span class="brand"><i
+        class="mark"
+        aria-hidden="true"
+      ><b /><b /><b /><b /><b /></i>{{ text.title }}</span>
+      <span class="files">{{ audioName }}<b aria-hidden="true">·</b>{{ lyricsName }}</span>
       <span
         v-if="error"
         class="bar-error"
         role="alert"
+        :title="error"
       >{{ error }}</span>
       <button
         type="button"
-        class="btn"
+        class="btn btn--sm btn--ghost"
+        @click="closeSong"
+      >
+        {{ text.close }}
+      </button>
+      <button
+        type="button"
+        class="btn btn--sm"
         @click="exportAs('lrc')"
       >
         {{ text.exportLrc }}
       </button>
       <button
         type="button"
-        class="btn btn--accent"
+        class="btn btn--sm btn--primary"
         @click="exportAs('ttml')"
       >
         {{ text.exportTtml }}
       </button>
-      <button
-        type="button"
-        class="btn btn--quiet"
-        @click="closeSong"
-      >
-        {{ text.close }}
-      </button>
     </header>
-    <LyricsTimingEditor
-      v-model:doc="doc"
-      class="editor"
-      :audio="audio"
-      :load-audio-data="audioFile ? () => audioFile!.arrayBuffer() : undefined"
-      :locale="locale"
-    />
+    <div class="panel">
+      <LyricsTimingEditor
+        v-model:doc="doc"
+        class="editor"
+        :audio="audio"
+        :load-audio-data="audioFile ? () => audioFile!.arrayBuffer() : undefined"
+        :locale="locale"
+      />
+    </div>
   </main>
 
   <main
@@ -263,231 +269,350 @@ onBeforeUnmount(() => URL.revokeObjectURL(audioUrl.value))
     @dragover.prevent
     @drop.prevent="onDrop"
   >
-    <section class="hero">
-      <p class="brand brand--big">
-        <i />{{ text.title }}
-      </p>
-      <p class="tagline">
-        {{ text.tagline }}
-      </p>
-    </section>
+    <div class="panel panel--scroll">
+      <div class="start">
+        <header class="hero">
+          <span class="hero-mark"><i
+            class="mark"
+            aria-hidden="true"
+          ><b /><b /><b /><b /><b /></i></span>
+          <h1 class="title">
+            {{ text.title }}
+          </h1>
+          <p class="tagline">
+            {{ text.tagline }}
+          </p>
+        </header>
 
-    <section class="slots">
-      <label
-        class="slot"
-        :class="{ 'slot--filled': audioUrl }"
-      >
-        <span class="slot-index">01</span>
-        <span class="slot-kind">{{ text.audio }}</span>
-        <span class="slot-name">{{ audioUrl ? audioName : `${text.pick} · ${text.drop}` }}</span>
-        <input
-          type="file"
-          accept="audio/*"
-          @change="onFiles(($event.target as HTMLInputElement).files, 'audio')"
+        <section class="slots">
+          <label
+            class="slot"
+            :class="{ 'slot--filled': audioUrl }"
+          >
+            <span class="slot-icon"><svg
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+            ><path d="M9 17.5V6.5l10-2v11" /><circle
+              cx="6.5"
+              cy="17.5"
+              r="2.5"
+            /><circle
+              cx="16.5"
+              cy="15.5"
+              r="2.5"
+            /></svg></span>
+            <span class="slot-main">
+              <span class="slot-kind">{{ text.audio }}</span>
+              <span class="slot-name">{{ audioUrl ? audioName : `${text.pick} · ${text.drop}` }}</span>
+            </span>
+            <svg
+              v-if="audioUrl"
+              class="slot-check"
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+            ><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
+            <input
+              type="file"
+              accept="audio/*"
+              @change="onFiles(($event.target as HTMLInputElement).files, 'audio')"
+            >
+          </label>
+          <label
+            class="slot"
+            :class="{ 'slot--filled': doc }"
+          >
+            <span class="slot-icon"><svg
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+            ><path d="M5 7h14M5 12h14M5 17h9" /></svg></span>
+            <span class="slot-main">
+              <span class="slot-kind">{{ text.lyrics }}</span>
+              <span class="slot-name">{{ doc ? lyricsName || '—' : `${text.pick} · ${text.drop}` }}</span>
+            </span>
+            <svg
+              v-if="doc"
+              class="slot-check"
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+            ><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
+            <input
+              type="file"
+              accept=".lrc,.ttml,.xml,.txt,text/*"
+              @change="onFiles(($event.target as HTMLInputElement).files, 'lyrics')"
+            >
+          </label>
+          <div class="paste">
+            <textarea
+              v-model="pasted"
+              :placeholder="text.paste"
+              spellcheck="false"
+            />
+            <button
+              type="button"
+              class="btn"
+              :disabled="!pasted.trim()"
+              @click="loadLyricsText(pasted, 'pasted.lrc')"
+            >
+              {{ text.usePaste }}
+            </button>
+          </div>
+        </section>
+
+        <p
+          v-if="restored && !audioUrl"
+          class="note"
         >
-      </label>
-      <label
-        class="slot"
-        :class="{ 'slot--filled': doc }"
-      >
-        <span class="slot-index">02</span>
-        <span class="slot-kind">{{ text.lyrics }}</span>
-        <span class="slot-name">{{ doc ? lyricsName || '—' : `${text.pick} · ${text.drop}` }}</span>
-        <input
-          type="file"
-          accept=".lrc,.ttml,.xml,.txt,text/*"
-          @change="onFiles(($event.target as HTMLInputElement).files, 'lyrics')"
+          {{ text.restored }}
+        </p>
+        <p
+          v-if="error"
+          class="note note--error"
+          role="alert"
         >
-      </label>
-      <div class="paste">
-        <textarea
-          v-model="pasted"
-          :placeholder="text.paste"
-          spellcheck="false"
-        />
-        <button
-          type="button"
-          class="btn"
-          :disabled="!pasted.trim()"
-          @click="loadLyricsText(pasted, 'pasted.lrc')"
-        >
-          {{ text.usePaste }}
-        </button>
+          {{ error }}
+        </p>
+
+        <footer class="go">
+          <button
+            type="button"
+            class="btn btn--primary btn--lg"
+            :disabled="!ready"
+            @click="editing = true"
+          >
+            {{ text.start }}
+          </button>
+          <p class="privacy">
+            {{ text.privacy }}
+          </p>
+        </footer>
       </div>
-    </section>
-
-    <p
-      v-if="restored && !audioUrl"
-      class="note"
-    >
-      {{ text.restored }}
-    </p>
-    <p
-      v-if="error"
-      class="note note--error"
-      role="alert"
-    >
-      {{ error }}
-    </p>
-
-    <button
-      type="button"
-      class="btn btn--accent btn--big"
-      :disabled="!ready"
-      @click="editing = true"
-    >
-      {{ text.start }} →
-    </button>
-    <p class="privacy">
-      {{ text.privacy }}
-    </p>
+    </div>
   </main>
 </template>
 
 <style scoped>
+/*
+ * The window is the app base; the work sits in a panel one step lighter, inset from the
+ * window's edge, as a page does in Audoria's shell.
+ */
 .app {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   height: 100%;
 }
 .app--editing {
-  display: grid;
   grid-template-rows: auto minmax(0, 1fr);
 }
+.panel {
+  min-height: 0;
+  margin: 0 0.5rem 0.5rem;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+.app--start .panel {
+  margin-top: 0.5rem;
+}
+.panel--scroll {
+  overflow-y: auto;
+}
 .editor {
+  height: 100%;
   min-height: 0;
 }
 
+/* The mark: five round-ended bars, the editor's own strip of lines in small. */
 .brand {
   display: inline-flex;
+  flex: none;
   align-items: center;
-  gap: 0.6rem;
-  font-weight: 700;
-  letter-spacing: 0.04em;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+  white-space: nowrap;
 }
-.brand i {
-  width: 0.7rem;
-  height: 0.7rem;
-  border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0 0 4px var(--accent-soft), 0 0 16px var(--accent);
+.mark {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 14px;
 }
+.mark b {
+  width: 2px;
+  height: 100%;
+  border-radius: var(--radius-full);
+  background: currentColor;
+}
+.mark b:nth-child(1) {
+  height: 43%;
+}
+.mark b:nth-child(2) {
+  height: 72%;
+}
+.mark b:nth-child(4) {
+  height: 57%;
+}
+.mark b:nth-child(5) {
+  height: 29%;
+}
+
+/* ── Editing: one bar over the editor's panel ── */
 
 .bar {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
-  padding: 0.6rem 1rem;
-  border-bottom: 1px solid var(--border);
-  background: var(--bg-base);
-  font-size: 0.8125rem;
+  gap: 0.375rem;
+  min-height: 2.75rem;
+  padding: 0 0.75rem 0 1rem;
 }
 .files {
-  flex: 1;
+  flex: 1 1 0;
   min-width: 0;
+  margin-left: 0.5rem;
   overflow: hidden;
-  color: var(--text-tertiary);
+  color: var(--text-3);
+  font-size: 0.8125rem;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .files b {
-  color: var(--accent);
+  margin: 0 0.375rem;
+  color: var(--text-disabled);
   font-weight: 400;
 }
 .bar-error {
-  color: #ff8a80;
-  font-size: 0.75rem;
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-right: 0.25rem;
+  overflow: hidden;
+  color: var(--danger);
+  font-size: 0.8125rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
+/* Buttons have no outline: light for the one action, a quiet fill otherwise, none for a ghost. */
 .btn {
-  padding: 0.45rem 0.85rem;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
-  background: var(--bg-surface);
-  color: var(--text-primary);
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  height: 2rem;
+  padding: 0 0.75rem;
+  border: none;
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  color: var(--text);
   font: inherit;
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
   cursor: pointer;
-  transition: background 120ms ease, border-color 120ms ease;
+  transition:
+    background-color var(--duration-fast) var(--ease),
+    color var(--duration-fast) var(--ease);
 }
 .btn:hover:not(:disabled) {
-  background: var(--bg-hover);
+  background: var(--surface-3);
+}
+.btn:active:not(:disabled) {
+  background: var(--surface-4);
 }
 .btn:disabled {
-  opacity: 0.35;
-  cursor: default;
+  opacity: 0.45;
+  cursor: not-allowed;
 }
-.btn--accent {
-  border-color: var(--accent);
+.btn--primary,
+.btn--primary:active:not(:disabled) {
   background: var(--accent);
-  color: #fff;
+  color: var(--accent-contrast);
 }
-.btn--accent:hover:not(:disabled) {
-  background: #d44d41;
+.btn--primary:hover:not(:disabled) {
+  background: var(--accent-hover);
 }
-.btn--quiet {
-  border-color: transparent;
-  background: none;
-  color: var(--text-tertiary);
+.btn--ghost {
+  background: transparent;
+  color: var(--text-2);
 }
-.btn--big {
-  padding: 0.85rem 1.6rem;
-  font-size: 1rem;
+.btn--ghost:hover:not(:disabled) {
+  background: var(--surface-3);
+  color: var(--text);
+}
+.btn--sm {
+  height: 1.75rem;
+  padding: 0 0.625rem;
+  font-size: 0.8125rem;
+}
+.btn--lg {
+  height: 2.5rem;
+  padding: 0 1.25rem;
+}
+@media (pointer: coarse) {
+  .btn,
+  .btn--sm {
+    height: 2.5rem;
+  }
 }
 
-.app--start {
+/* ── Start: a narrow column in the panel ── */
+
+.start {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 2rem;
-  max-width: 56rem;
+  gap: 1.25rem;
+  max-width: 34rem;
   margin: 0 auto;
-  padding: 12vh 1.5rem 4rem;
-  overflow-y: auto;
-  background:
-    radial-gradient(60rem 30rem at 85% -10%, rgba(232, 87, 74, 0.1), transparent 60%),
-    repeating-linear-gradient(90deg, transparent 0 79px, rgba(255, 255, 255, 0.025) 79px 80px);
+  padding: clamp(2rem, 10vh, 6rem) var(--page-pad) 3rem;
 }
-.brand--big {
-  margin: 0;
-  font-size: clamp(2rem, 6vw, 3.75rem);
-  letter-spacing: -0.02em;
+.hero-mark {
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 10px;
+  background: var(--surface-2);
 }
-.brand--big i {
-  width: 1.1rem;
-  height: 1.1rem;
+/* Small on purpose: weight carries the title, not size. */
+.title {
+  margin: 1rem 0 0;
+  font-size: 1.125rem;
+  font-weight: 500;
+  letter-spacing: -0.012em;
+  line-height: 1.4;
 }
 .tagline {
-  max-width: 34rem;
-  margin: 0.75rem 0 0;
-  color: var(--text-tertiary);
-  font-family: var(--font-sans);
-  line-height: 1.7;
+  margin: 0.25rem 0 0;
+  color: var(--text-2);
+  line-height: 1.6;
 }
 
 .slots {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0.75rem;
-  width: 100%;
+  gap: 0.5rem;
 }
+/* A file to choose: a filled row, lighter under the pointer, ticked once its file is in. */
 .slot {
   position: relative;
-  display: grid;
-  grid-template-columns: auto 1fr;
-  grid-template-rows: auto auto;
-  column-gap: 1rem;
-  padding: 1.25rem;
-  border: 1px dashed var(--border-strong);
-  border-radius: 0.75rem;
-  background: rgba(255, 255, 255, 0.015);
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 3.5rem;
+  padding: 0.5rem 0.875rem 0.5rem 0.625rem;
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
   cursor: pointer;
-  transition: border-color 150ms ease, background 150ms ease;
+  transition:
+    background-color var(--duration-fast) var(--ease),
+    box-shadow var(--duration-fast) var(--ease);
 }
 .slot:hover {
-  border-color: var(--accent);
+  background: var(--surface-3);
 }
-.slot--filled {
-  border-style: solid;
-  border-color: rgba(127, 209, 185, 0.45);
-  background: rgba(127, 209, 185, 0.05);
+.slot:has(input:focus-visible) {
+  box-shadow: var(--focus-ring);
 }
 .slot input {
   position: absolute;
@@ -495,67 +620,144 @@ onBeforeUnmount(() => URL.revokeObjectURL(audioUrl.value))
   opacity: 0;
   cursor: pointer;
 }
-.slot-index {
-  grid-row: 1 / 3;
-  color: var(--accent);
-  font-size: 1.75rem;
-  line-height: 1;
+.slot-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: var(--radius-md);
+  background: var(--surface-4);
+  color: var(--text-2);
+}
+.slot-icon svg,
+.slot-check {
+  width: 1.125rem;
+  height: 1.125rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.slot--filled .slot-icon {
+  color: var(--text);
+}
+.slot-main {
+  display: grid;
+  flex: 1;
+  min-width: 0;
 }
 .slot-kind {
+  color: var(--text-3);
   font-size: 0.75rem;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--text-tertiary);
+  font-weight: 500;
+  line-height: 1.4;
 }
 .slot-name {
-  margin-top: 0.3rem;
   overflow: hidden;
-  font-family: var(--font-sans);
+  color: var(--text-2);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.slot--filled .slot-name {
+  color: var(--text);
+  font-weight: 500;
+}
+.slot-check {
+  flex: none;
+  color: var(--success);
+  stroke-width: 2;
+}
 .paste {
-  grid-column: 1 / -1;
   display: grid;
   gap: 0.5rem;
   justify-items: start;
+  margin-top: 0.25rem;
 }
 .paste textarea {
   width: 100%;
   min-height: 7rem;
-  padding: 0.75rem;
-  border: 1px solid var(--border-strong);
-  border-radius: 0.75rem;
-  background: var(--bg-primary);
-  color: var(--text-primary);
+  padding: 0.5rem 0.625rem;
+  border: none;
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  color: var(--text);
   font: inherit;
   font-size: 0.8125rem;
+  line-height: 1.6;
   resize: vertical;
   outline: none;
+  transition:
+    background-color var(--duration-fast) var(--ease),
+    box-shadow var(--duration-fast) var(--ease);
+}
+.paste textarea::placeholder {
+  color: var(--text-3);
+}
+.paste textarea:hover {
+  background: var(--surface-3);
 }
 .paste textarea:focus {
-  border-color: var(--accent);
+  background: var(--surface-2);
+  box-shadow: var(--focus-ring);
 }
 .note {
   margin: 0;
-  color: var(--text-tertiary);
-  font-family: var(--font-sans);
+  color: var(--text-2);
+  font-size: 0.8125rem;
 }
 .note--error {
-  color: #ff8a80;
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--radius-md);
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.go {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1rem;
+  margin-top: 0.25rem;
 }
 .privacy {
-  margin: -1rem 0 0;
-  color: rgba(255, 255, 255, 0.3);
+  flex: 1 1 12rem;
+  margin: 0;
+  color: var(--text-3);
   font-size: 0.75rem;
 }
 
+/* A phone has no room to inset the panel: it is the whole screen. */
+@media (max-width: 767px) {
+  .panel,
+  .app--start .panel {
+    margin: 0;
+    border: none;
+    border-radius: 0;
+  }
+  .app--editing {
+    background: var(--surface);
+  }
+  .bar {
+    padding: env(safe-area-inset-top, 0px) 0.75rem 0;
+  }
+}
 @media (max-width: 640px) {
-  .slots {
-    grid-template-columns: 1fr;
+  .bar .brand {
+    display: none;
   }
   .files {
+    margin-left: 0;
+  }
+  /* The room goes to the buttons, and to an error when there is one. */
+  .bar-error + .btn {
+    margin-left: 0;
+  }
+  .bar:has(.bar-error) .files {
     display: none;
+  }
+  .bar-error {
+    flex: 1 1 0;
   }
 }
 </style>

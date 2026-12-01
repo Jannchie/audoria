@@ -7,6 +7,8 @@ import App from './App.vue'
 import { i18n } from './i18n'
 import router from './router'
 import '@unocss/reset/tailwind.css'
+// Shared classes go in before the utilities, tokens after: see the note in style.css.
+import './styles/components.css'
 import 'virtual:uno.css'
 import './style.css'
 

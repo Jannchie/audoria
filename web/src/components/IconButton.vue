@@ -1,52 +1,35 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-
-const props = defineProps<{
+defineProps<{
   icon: string
   active?: boolean
   disabled?: boolean
   ariaLabel?: string
-  tone?: 'primary' | 'ghost'
+  /** `primary` is the light filled key, `filled` a quiet filled one; default has no fill until hovered. */
+  tone?: 'primary' | 'filled' | 'ghost'
   size?: 'sm' | 'md' | 'lg'
+  /** A circle instead of a rounded square: the play key. */
+  round?: boolean
 }>()
-
-const sizeClass = computed(() => {
-  if (props.size === 'sm') {
-    return 'h-10 w-10 text-lg'
-  }
-  if (props.size === 'lg') {
-    return 'h-12 w-12 text-xl'
-  }
-  return 'h-11 w-11 text-lg'
-})
-
-const toneClass = computed(() => {
-  if (props.tone === 'primary') {
-    return props.disabled
-      ? 'bg-[var(--bg-elevated)] text-[var(--text-tertiary)] cursor-not-allowed'
-      : 'bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)]'
-  }
-  if (props.disabled) {
-    return 'text-[var(--text-tertiary)] cursor-not-allowed'
-  }
-  if (props.active) {
-    return 'text-[var(--accent)] hover:bg-[var(--bg-surface)]'
-  }
-  return 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface)]'
-})
 </script>
 
 <template>
   <button
-    class="rounded-full flex transition-[color,background-color,transform] duration-150 ease-out items-center justify-center enabled:active:scale-94"
-    :class="[toneClass, sizeClass]"
+    class="icon-btn"
+    :class="{
+      'icon-btn--sm': size === 'sm',
+      'icon-btn--lg': size === 'lg',
+      'icon-btn--primary': tone === 'primary',
+      'icon-btn--filled': tone === 'filled',
+      'icon-btn--round': round,
+      'is-active': active,
+    }"
     :aria-label="ariaLabel"
     :disabled="disabled"
     type="button"
   >
     <span
-      class="inline-block"
       :class="icon"
+      aria-hidden="true"
     />
     <slot />
   </button>

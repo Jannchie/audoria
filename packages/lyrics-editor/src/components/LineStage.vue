@@ -267,39 +267,38 @@ onMounted(() => {
 <template>
   <div class="ls">
     <div class="ls-hint">
-      <kbd>Space</kbd>
-      <span>{{ playing ? t.pause : t.play }}</span>
-      <kbd>[</kbd>
-      <span>{{ t.lineKeyStart }}</span>
-      <kbd>]</kbd>
-      <span>{{ t.lineKeyEnd }}</span>
-      <span class="ls-hint-spacer" />
+      <span class="ls-keys">
+        <kbd class="lte-kbd">Space</kbd>
+        <span>{{ playing ? t.pause : t.play }}</span>
+        <kbd class="lte-kbd">[</kbd>
+        <span>{{ t.lineKeyStart }}</span>
+        <kbd class="lte-kbd">]</kbd>
+        <span>{{ t.lineKeyEnd }}</span>
+      </span>
       <button
         type="button"
-        class="ls-suggest"
+        class="lte-btn ls-suggest"
         :disabled="!session.vocals.value"
         :title="session.vocals.value ? t.suggestRunHint : t.suggestNeedVocals"
         @click="suggest"
       >
         {{ t.suggestRun }}
       </button>
-      <span class="ls-count">{{ remaining }} {{ t.lines }}</span>
+      <span class="ls-count"><b>{{ remaining }}</b> {{ t.lines }}</span>
     </div>
 
-    <div class="ls-lane">
-      <WaveformLane
-        v-model:zoom="zoom"
-        :start="laneStart"
-        :span="laneSpan"
-        :blocks="blocks"
-        :markers="markers"
-        @select="session.selectLine"
-        @drag="onDrag"
-        @dragging="onDragging"
-        @seek="session.seek"
-        @pan="panOffset += $event"
-      />
-    </div>
+    <WaveformLane
+      v-model:zoom="zoom"
+      :start="laneStart"
+      :span="laneSpan"
+      :blocks="blocks"
+      :markers="markers"
+      @select="session.selectLine"
+      @drag="onDrag"
+      @dragging="onDragging"
+      @seek="session.seek"
+      @pan="panOffset += $event"
+    />
 
     <ol
       ref="listEl"
@@ -330,7 +329,7 @@ onMounted(() => {
           <button
             v-if="cue.begin !== undefined"
             type="button"
-            class="ls-time ls-play"
+            class="ls-time ls-play lte-timecode"
             :title="t.linePlayFrom"
             @click.stop="playFrom(i)"
           >
@@ -352,7 +351,7 @@ onMounted(() => {
             {{ cueText(cue) }}
             <span
               v-if="isCreditLine(cue)"
-              class="ls-tag"
+              class="lte-tag ls-tag"
             >{{ t.credit }}</span>
           </span>
         </template>
@@ -365,14 +364,14 @@ onMounted(() => {
 
     <section
       v-if="review"
-      class="ls-review"
+      class="ls-review lte-float"
     >
       <header class="ls-review-head">
-        <span>{{ t.suggestTitle }} · {{ review.length }}</span>
+        <span>{{ t.suggestTitle }} <b>{{ review.length }}</b></span>
         <button
           v-if="review.length > 0"
           type="button"
-          class="ls-review-all"
+          class="lte-link"
           @click="toggleAll"
         >
           {{ t.suggestAll }}
@@ -404,11 +403,11 @@ onMounted(() => {
             class="ls-review-line"
             @click="focusSuggestion(item)"
           >
-            <span class="ls-review-num">{{ String(item.cue + 1).padStart(2, '0') }}</span>
+            <span class="ls-review-num">{{ item.cue + 1 }}</span>
             <span class="ls-review-edge">{{ item.edge === 'begin' ? t.suggestBegin : t.suggestEnd }}</span>
             <span class="ls-review-text">{{ cueText(doc.cues[item.cue]) }}</span>
             <span
-              class="ls-review-delta"
+              class="ls-review-delta lte-timecode"
               :title="item.from === undefined ? formatTimecode(item.to) : `${formatTimecode(item.from)} → ${formatTimecode(item.to)}`"
             >{{ item.from === undefined ? formatTimecode(item.to) : `${signed(item.to - item.from)} ms` }}</span>
             <span
@@ -422,7 +421,7 @@ onMounted(() => {
       <footer class="ls-review-foot">
         <button
           type="button"
-          class="ls-undo"
+          class="lte-btn lte-btn--ghost"
           @click="review = null"
         >
           {{ t.suggestCancel }}
@@ -430,7 +429,7 @@ onMounted(() => {
         <button
           v-if="review.length > 0"
           type="button"
-          class="ls-review-apply"
+          class="lte-btn lte-btn--primary"
           :disabled="!review.some(item => item.on)"
           @click="applyReview"
         >
@@ -442,19 +441,19 @@ onMounted(() => {
     <div class="ls-pad">
       <button
         type="button"
-        class="ls-undo"
+        class="lte-btn ls-undo"
         :disabled="marks.length === 0"
         @click="undoStamp"
       >
-        <kbd>⌫</kbd> {{ t.lineUndo }}
+        <kbd class="lte-kbd">⌫</kbd> {{ t.lineUndo }}
       </button>
       <button
         type="button"
-        class="ls-tap"
+        class="lte-btn lte-btn--primary ls-tap"
         @pointerdown.prevent="stamp"
       >
         {{ t.lineTap }}
-        <kbd>[</kbd>
+        <kbd class="lte-kbd">[</kbd>
       </button>
     </div>
   </div>
@@ -464,6 +463,7 @@ onMounted(() => {
 .ls {
   position: relative;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto auto minmax(0, 1fr) auto;
   height: 100%;
 }
@@ -471,46 +471,210 @@ onMounted(() => {
 .ls-hint {
   display: flex;
   align-items: center;
-  gap: 0.6rem;
-  padding: 0.7rem 1.25rem;
+  gap: 0.75rem;
+  min-height: 2.5rem;
+  padding: 0 var(--lte-pad) 0.5rem;
   color: var(--lte-muted);
-  font-family: var(--lte-sans);
   font-size: 0.8125rem;
 }
-.ls-hint-spacer {
-  flex: 1;
+.ls-keys {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.ls-keys > span {
+  margin-right: 0.5rem;
 }
 .ls-suggest {
-  padding: 0.25rem 0.7rem;
-  border: 1px solid rgba(127, 209, 185, 0.45);
-  border-radius: 999px;
-  background: none;
-  color: var(--lte-word) !important;
-  font-family: var(--lte-sans) !important;
-  font-size: 0.75rem !important;
+  margin-left: auto;
 }
-.ls-suggest:hover:not(:disabled) {
+/* Filled in the vocals' colour: what this does is read them. */
+.ls-suggest:not(:disabled) {
   background: var(--lte-word-soft);
+  color: var(--lte-word);
 }
-.ls-suggest:disabled {
-  border-color: var(--lte-line-strong);
-  color: var(--lte-faint) !important;
+.ls-suggest:hover:not(:disabled),
+.ls-suggest:active:not(:disabled) {
+  background: color-mix(in srgb, var(--lte-word) 22%, transparent);
 }
+.ls-count {
+  color: var(--lte-faint);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.ls-count b {
+  color: var(--lte-text);
+  font-weight: 500;
+}
+
+/* ── The lines, with the one to mark kept mid-list ── */
+
+.ls-list {
+  margin: 0;
+  /* A row's fill reaches past its text, as a list row's does on the host. */
+  padding: 0 calc(var(--lte-pad) - 0.5rem);
+  overflow-y: auto;
+  list-style: none;
+  scrollbar-width: none;
+}
+/* Room to bring the first and last lines to the middle, measured off the list itself: as padding
+   it would be a share of the window, and could outgrow a short list. */
+.ls-list::before,
+.ls-list::after {
+  content: '';
+  display: block;
+  height: 45%;
+}
+.ls-empty-doc {
+  color: var(--lte-muted);
+  text-align: center;
+}
+
+.ls-line {
+  position: relative;
+  display: grid;
+  grid-template-columns: 5.5rem minmax(0, 1fr);
+  align-items: center;
+  gap: 1rem;
+  max-width: 52rem;
+  margin: 0 auto;
+  padding: 0.3125rem 0.75rem;
+  border-radius: var(--lte-radius);
+  cursor: pointer;
+  transition: background-color var(--lte-fast) var(--lte-ease);
+}
+.ls-line:hover {
+  background: var(--lte-hover);
+}
+.ls-line--blank {
+  padding: 0.5rem 0.75rem;
+  cursor: default;
+}
+.ls-line--blank:hover {
+  background: none;
+}
+/* A break between verses. */
+.ls-blank {
+  grid-column: 2;
+  width: 1.25rem;
+  height: 2px;
+  border-radius: var(--lte-radius-full);
+  background: var(--lte-line-strong);
+}
+
+.ls-time {
+  justify-self: end;
+  color: var(--lte-ghost);
+  font-size: 0.75rem;
+  transition: color var(--lte-fast) var(--lte-ease);
+}
+.ls-line--timed .ls-time {
+  color: var(--lte-faint);
+}
+.ls-play {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.25rem 0.375rem;
+  margin: -0.25rem -0.375rem;
+  border: none;
+  border-radius: var(--lte-radius-sm);
+  background: none;
+  transition:
+    background-color var(--lte-fast) var(--lte-ease),
+    color var(--lte-fast) var(--lte-ease);
+}
+.ls-play-icon {
+  flex: none;
+  width: 0.5rem;
+  height: 0.5rem;
+  fill: currentColor;
+  opacity: 0;
+  transition: opacity var(--lte-fast) var(--lte-ease);
+}
+.ls-line:hover .ls-play-icon,
+.ls-play:focus-visible .ls-play-icon {
+  opacity: 1;
+}
+/* A step above whatever its row is filled with. */
+.ls-play:hover {
+  background: var(--lte-raised);
+  color: var(--lte-text);
+}
+.ls-line--target .ls-play:hover {
+  background: var(--lte-line-hi);
+}
+
+.ls-text {
+  position: relative;
+  color: var(--lte-muted);
+  font-size: 1.0625rem;
+  line-height: 1.5;
+  transition: color var(--lte-base) var(--lte-ease);
+}
+.ls-line--past .ls-text {
+  color: var(--lte-faint);
+}
+.ls-line--playing .ls-text {
+  color: var(--lte-text);
+}
+.ls-line--credit .ls-text {
+  font-size: 0.875rem;
+}
+
+/* The line the next mark goes to: a filled row, its text at full strength. */
+.ls-line--target,
+.ls-line--target:hover {
+  background: var(--lte-raised);
+}
+.ls-line--target .ls-text {
+  color: var(--lte-text);
+  font-weight: 500;
+}
+.ls-line--target .ls-time {
+  color: var(--lte-text);
+}
+
+/* A mark just made lights its line for a moment, in the colour of a line timed as a whole. */
+.ls-text--flash::after {
+  content: '';
+  position: absolute;
+  inset: -0.2rem -0.5rem;
+  border-radius: var(--lte-radius-sm);
+  background: var(--lte-whole);
+  opacity: 0;
+  animation: ls-flash 360ms linear;
+  pointer-events: none;
+}
+@keyframes ls-flash {
+  from {
+    opacity: 0.35;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+.ls-tag {
+  margin-left: 0.5rem;
+  vertical-align: middle;
+}
+
+/* ── Suggestions from the vocals ── */
 
 .ls-review {
   position: absolute;
-  right: 1.25rem;
-  bottom: 5.5rem;
+  right: var(--lte-pad);
+  bottom: 4.75rem;
   z-index: 5;
   display: flex;
   flex-direction: column;
-  width: min(30rem, calc(100% - 2.5rem));
+  width: min(30rem, calc(100% - 2 * var(--lte-pad)));
   max-height: 55%;
-  border: 1px solid var(--lte-line-strong);
-  border-radius: calc(var(--lte-radius) + 4px);
-  background: var(--lte-raised);
-  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.45);
-  font-family: var(--lte-sans);
 }
 .ls-review-head,
 .ls-review-foot {
@@ -518,73 +682,79 @@ onMounted(() => {
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
-  padding: 0.7rem 0.9rem;
 }
 .ls-review-head {
-  border-bottom: 1px solid var(--lte-line);
-  font-size: 0.8125rem;
+  padding: 0.75rem 1rem 0.375rem;
+  font-size: 0.875rem;
+  font-weight: 500;
 }
-.ls-review-all {
-  padding: 0;
-  border: none;
-  background: none;
-  color: var(--lte-accent) !important;
-  font-family: inherit !important;
-  font-size: 0.75rem !important;
+.ls-review-head b {
+  margin-left: 0.25rem;
+  color: var(--lte-faint);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
 }
 .ls-review-foot {
   justify-content: flex-end;
-  border-top: 1px solid var(--lte-line);
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem 0.75rem;
 }
 .ls-review-none {
   margin: 0;
-  padding: 1rem 0.9rem;
+  padding: 0.375rem 1rem 0.5rem;
   color: var(--lte-muted);
   font-size: 0.8125rem;
 }
 .ls-review-list {
   margin: 0;
-  padding: 0.3rem 0;
+  padding: 0 0.375rem;
   overflow-y: auto;
   list-style: none;
 }
 .ls-review-item {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
-  padding: 0 0.9rem;
-  opacity: 0.6;
+  gap: 0.375rem;
+  padding-left: 0.625rem;
+  opacity: 0.55;
 }
 .ls-review-item--on {
   opacity: 1;
 }
 .ls-review-item input {
-  accent-color: var(--lte-word);
+  flex: none;
+  accent-color: var(--lte-accent);
 }
 .ls-review-line {
   display: grid;
-  grid-template-columns: 1.5rem 2.5rem minmax(0, 1fr) auto 0.8rem;
+  grid-template-columns: 1.5rem 2.5rem minmax(0, 1fr) auto 0.75rem;
   align-items: baseline;
   flex: 1;
   gap: 0.5rem;
   min-width: 0;
-  padding: 0.35rem 0.4rem;
+  padding: 0.375rem 0.5rem;
   border: none;
-  border-radius: 4px;
+  border-radius: var(--lte-radius-sm);
   background: none;
-  color: var(--lte-text) !important;
-  font-family: inherit !important;
-  font-size: 0.8125rem !important;
+  color: var(--lte-text);
+  font-size: 0.8125rem;
   text-align: left;
+  transition: background-color var(--lte-fast) var(--lte-ease);
 }
 .ls-review-line:hover {
-  background: var(--lte-hover);
+  background: var(--lte-raised);
 }
 .ls-review-num,
 .ls-review-delta {
-  color: var(--lte-muted);
+  color: var(--lte-faint);
   font-size: 0.75rem;
   font-variant-numeric: tabular-nums;
+}
+.ls-review-num {
+  text-align: right;
+}
+.ls-review-delta {
+  font-size: 0.6875rem;
 }
 .ls-review-edge {
   color: var(--lte-word);
@@ -599,245 +769,68 @@ onMounted(() => {
   color: var(--lte-whole);
   font-size: 0.75rem;
 }
-.ls-review-apply {
-  padding: 0.5rem 1.1rem;
-  border: none;
-  border-radius: 999px;
-  background: var(--lte-word);
-  color: var(--lte-bg) !important;
-  font-family: var(--lte-sans) !important;
-  font-weight: 600;
-}
-.ls-review-apply:disabled {
-  opacity: 0.4;
-}
 
-.ls-count {
-  font-size: 0.75rem;
-  font-variant-numeric: tabular-nums;
-}
-
-.ls-lane {
-  padding-bottom: 0.5rem;
-}
-/* Edge to edge: the waveform is a timeline, not a card. */
-.ls-lane :deep(.wl) {
-  border-right: none;
-  border-left: none;
-  border-radius: 0;
-}
-
-.ls-list {
-  margin: 0;
-  padding: 30vh 1.25rem 35vh;
-  overflow-y: auto;
-  list-style: none;
-  scrollbar-width: none;
-  mask-image: linear-gradient(transparent, #000 18%, #000 78%, transparent);
-}
-.ls-empty-doc {
-  color: var(--lte-muted);
-  text-align: center;
-}
-
-.ls-line {
-  display: grid;
-  grid-template-columns: 7.5rem minmax(0, 1fr);
-  align-items: center;
-  gap: 1.25rem;
-  max-width: 54rem;
-  margin: 0 auto;
-  padding: 0.45rem 0.75rem;
-  border-radius: var(--lte-radius);
-  cursor: pointer;
-  transition: background 160ms ease;
-}
-.ls-line:hover {
-  background: rgba(255, 255, 255, 0.025);
-}
-.ls-line--blank {
-  cursor: default;
-  padding: 0.6rem 0.75rem;
-}
-.ls-blank {
-  grid-column: 2;
-  width: 2.5rem;
-  border-top: 1px dashed var(--lte-line-strong);
-}
-
-.ls-time {
-  justify-self: end;
-  color: var(--lte-faint);
-  font-size: 0.8125rem;
-  font-variant-numeric: tabular-nums;
-  transition: color 160ms ease;
-}
-.ls-play {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 0.4rem;
-  padding: 0.1rem 0.35rem;
-  margin: -0.1rem -0.35rem;
-  border: none;
-  border-radius: 4px;
-  background: none;
-  font-family: inherit;
-  cursor: pointer;
-}
-.ls-play-icon {
-  flex: none;
-  width: 0.6rem;
-  height: 0.6rem;
-  fill: currentColor;
-  opacity: 0;
-  transition: opacity 120ms ease;
-}
-.ls-line:hover .ls-play-icon,
-.ls-play:focus-visible .ls-play-icon {
-  opacity: 1;
-}
-.ls-play:hover {
-  background: var(--lte-hover);
-  color: var(--lte-text) !important;
-}
-.ls-line--timed .ls-time {
-  color: var(--lte-whole);
-}
-
-.ls-text {
-  position: relative;
-  color: var(--lte-muted);
-  font-family: var(--lte-sans);
-  font-size: 1.2rem;
-  line-height: 1.5;
-  transition: color 200ms ease;
-}
-.ls-line--past .ls-text {
-  color: rgba(255, 255, 255, 0.38);
-}
-.ls-line--playing .ls-text {
-  color: var(--lte-text);
-}
-.ls-line--credit .ls-text {
-  font-size: 0.95rem;
-}
-
-.ls-line--target {
-  position: relative;
-  background: linear-gradient(90deg, var(--lte-accent-soft), transparent 70%);
-}
-.ls-line--target::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 0.4rem;
-  bottom: 0.4rem;
-  width: 3px;
-  border-radius: 2px;
-  background: var(--lte-accent);
-}
-.ls-line--target .ls-text {
-  color: var(--lte-text);
-  font-weight: 600;
-}
-.ls-line--target .ls-time {
-  color: var(--lte-accent);
-}
-
-.ls-text--flash::after {
-  content: '';
-  position: absolute;
-  inset: -0.2rem -0.6rem;
-  border-radius: var(--lte-radius);
-  background: var(--lte-whole);
-  opacity: 0;
-  animation: ls-flash 520ms ease-out;
-  pointer-events: none;
-}
-@keyframes ls-flash {
-  from {
-    opacity: 0.35;
-  }
-  to {
-    opacity: 0;
-  }
-}
-
-.ls-tag {
-  display: inline-block;
-  margin-left: 0.5rem;
-  padding: 0.05rem 0.4rem;
-  border: 1px solid var(--lte-line-strong);
-  border-radius: 999px;
-  color: var(--lte-muted);
-  font-size: 0.625rem;
-  font-weight: 400;
-  vertical-align: middle;
-}
+/* ── The pad: the one light button of the stage ── */
 
 .ls-pad {
   display: flex;
   justify-content: center;
-  gap: 0.75rem;
-  padding: 0.75rem 1.25rem 1rem;
+  gap: 0.5rem;
+  padding: 0.625rem var(--lte-pad) 0.75rem;
 }
 .ls-undo,
 .ls-tap {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.6rem;
-  border-radius: 999px;
-  font-family: var(--lte-sans) !important;
+  height: 2.75rem;
+  padding: 0 1rem;
+  border-radius: 10px;
 }
 .ls-undo {
-  padding: 0.6rem 1rem;
-  border: 1px solid var(--lte-line-strong);
-  background: none;
-  color: var(--lte-muted) !important;
+  color: var(--lte-muted);
 }
 .ls-tap {
   min-width: 14rem;
-  justify-content: center;
-  padding: 0.75rem 1.75rem;
-  border: none;
-  background: var(--lte-text);
-  color: var(--lte-bg) !important;
-  font-size: 1rem !important;
-  font-weight: 600;
-  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
-  transition: transform 90ms ease;
+  font-size: 0.9375rem;
+  font-weight: 500;
   touch-action: manipulation;
 }
-.ls-tap:active {
-  transform: scale(0.97);
+/* Pressed, it answers at once: a tap is timed, so nothing eases in. */
+.ls-tap:active:not(:disabled) {
+  background: var(--lte-muted);
+  transition: none;
 }
-.ls-tap kbd {
-  border-color: rgba(0, 0, 0, 0.2);
-  color: rgba(0, 0, 0, 0.55);
-}
-
-kbd {
-  display: inline-block;
-  padding: 0.05rem 0.4rem;
-  border: 1px solid var(--lte-line-strong);
-  border-bottom-width: 2px;
-  border-radius: 4px;
-  font-family: var(--lte-mono);
-  font-size: 0.6875rem;
-  font-weight: 400;
+.ls-tap .lte-kbd {
+  background: color-mix(in srgb, var(--lte-on-accent) 12%, transparent);
+  color: color-mix(in srgb, var(--lte-on-accent) 70%, transparent);
 }
 
 @media (max-width: 720px) {
+  /* No keyboard to hint at. */
+  .ls-keys {
+    display: none;
+  }
+  .ls-suggest {
+    margin-left: 0;
+  }
+  .ls-count {
+    margin-left: auto;
+  }
   .ls-line {
     grid-template-columns: 4.5rem minmax(0, 1fr);
     gap: 0.75rem;
   }
+  .ls-review {
+    bottom: 5.25rem;
+  }
   .ls-tap {
     flex: 1;
-    padding: 1.1rem;
+    min-width: 0;
+    height: 3.25rem;
   }
-  .ls-undo kbd,
-  .ls-tap kbd {
+  .ls-undo {
+    height: 3.25rem;
+  }
+  .ls-undo .lte-kbd,
+  .ls-tap .lte-kbd {
     display: none;
   }
 }

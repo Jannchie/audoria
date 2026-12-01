@@ -1,12 +1,13 @@
 const SAMPLE_SIZE = 48
 const HUE_BUCKETS = 24
+// A hue has to cover this share of the sampled pixels before it counts as a
+// colour of the cover rather than stray noise.
+const LIGHT_MIN_SHARE = 0.01
 const paletteCache = new Map<string, string[]>()
+const lightCache = new Map<string, string[]>()
 
-export interface ColorPalette {
-  color1: string
-  color2: string
-  color3: string
-}
+/** The light of anything without a colour of its own. Mirrors `--accent`. */
+export const NEUTRAL_LIGHT = '#ededf0'
 
 function rgbToHsl(r: number, g: number, b: number): [number, number, number] {
   const rn = r / 255
@@ -76,6 +77,24 @@ function hslToHex(h: number, s: number, l: number): string {
   return `#${channelHex(r)}${channelHex(g)}${channelHex(b)}`
 }
 
+/**
+ * Re-tones a colour into an accent for the dark UI: the hue is kept, lightness
+ * is lifted into a band that still reads on a thin bar or as tinted text, and
+ * near-greys collapse to the neutral light.
+ */
+export function toLightColor(hex: string): string {
+  const match = /^#?([0-9a-f]{6})$/i.exec(hex.trim())
+  if (!match) {
+    return NEUTRAL_LIGHT
+  }
+  const value = Number.parseInt(match[1], 16)
+  const [h, s, l] = rgbToHsl((value >> 16) & 0xFF, (value >> 8) & 0xFF, value & 0xFF)
+  if (s < 0.08) {
+    return NEUTRAL_LIGHT
+  }
+  return hslToHex(h, Math.max(0.45, Math.min(0.85, s * 1.6)), Math.max(0.58, Math.min(0.7, l)))
+}
+
 function loadImage(url: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image()
@@ -87,12 +106,24 @@ function loadImage(url: string): Promise<HTMLImageElement> {
   })
 }
 
-export async function extractPalette(url: string): Promise<string[]> {
+// In-flight extractions, so the player bar and the player page asking for the
+// same cover at once share one image load and one pixel pass.
+const pending = new Map<string, Promise<string[]>>()
+
+export function extractPalette(url: string): Promise<string[]> {
   const cached = paletteCache.get(url)
   if (cached) {
-    return cached
+    return Promise.resolve(cached)
   }
+  let job = pending.get(url)
+  if (!job) {
+    job = computePalette(url).finally(() => pending.delete(url))
+    pending.set(url, job)
+  }
+  return job
+}
 
+async function computePalette(url: string): Promise<string[]> {
   const img = await loadImage(url)
   const canvas = document.createElement('canvas')
   canvas.width = SAMPLE_SIZE
@@ -151,6 +182,7 @@ export async function extractPalette(url: string): Promise<string[]> {
     .sort((a, b) => b.count - a.count)
 
   const colors: string[] = []
+  const lights: string[] = []
   for (const bucket of sorted) {
     if (colors.length >= 3) {
       break
@@ -166,8 +198,15 @@ export async function extractPalette(url: string): Promise<string[]> {
     if (tooClose) {
       continue
     }
-    colors.push(hslToHex(bucket.h, Math.min(0.75, bucket.s), Math.max(0.35, Math.min(0.6, bucket.l))))
+    const color = hslToHex(bucket.h, Math.min(0.75, bucket.s), Math.max(0.35, Math.min(0.6, bucket.l)))
+    colors.push(color)
+    if (bucket.count >= SAMPLE_SIZE * SAMPLE_SIZE * LIGHT_MIN_SHARE) {
+      lights.push(toLightColor(color))
+    }
   }
+  // Recorded before the padding below: a greyscale cover has no lights, and
+  // the colours invented to fill the palette must not become one.
+  lightCache.set(url, lights.length > 0 ? lights : [NEUTRAL_LIGHT])
 
   if (colors.length < 3 && fallbackN > 0) {
     const avgR = fallbackR / fallbackN
@@ -193,4 +232,13 @@ export async function extractPalette(url: string): Promise<string[]> {
 
   paletteCache.set(url, colors)
   return colors
+}
+
+/**
+ * The cover's own hues as light colours, most dominant first (1–3 entries).
+ * A cover without a usable hue yields the neutral light.
+ */
+export async function extractCoverLights(url: string): Promise<string[]> {
+  await extractPalette(url)
+  return lightCache.get(url) ?? [NEUTRAL_LIGHT]
 }

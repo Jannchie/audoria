@@ -1,0 +1,288 @@
+/*
+ * Track rows and the batch bar of a track list.
+ *
+ * LibraryPage and PlaylistDetailPage both pull this in with
+ * <style scoped src="./track-list.css">, so it is written like a scoped block.
+ * It builds on the shared .page-body, .list and .list-row.
+ *
+ *   [index] [cover] [title / artist] [album] [playlists / plays] [time] [more]
+ *
+ * Columns come and go with the width of the list itself (a container query on
+ * .track-body), not the window: the sidebar takes a different share at each
+ * breakpoint.
+ *   < 560px   cover, title, time, more     (.track-list--numbered keeps the index)
+ *   >= 560px  + index, + album
+ *   >= 860px  + playlists / plays
+ */
+
+.track-body {
+  container: tracks / inline-size;
+}
+
+/* An empty, failed or loading list: the message sits in the middle of the page. */
+.track-body--state {
+  display: grid;
+  place-items: center;
+}
+
+/* Room for the floating batch bar under the last row. */
+.track-body--selecting {
+  padding-bottom: 5rem;
+}
+
+/* The row is a button, and a shift-click that extends the selection must not
+   select text. */
+.track-row {
+  position: relative;
+  cursor: pointer;
+  user-select: none;
+}
+
+.track-row:focus-visible {
+  outline-offset: -2px;
+}
+
+/* The playing row keeps a quiet fill so it can be found while scrolling. */
+.track-row.is-current {
+  background: var(--surface-2);
+}
+
+.track-row.is-current:hover {
+  background: var(--surface-3);
+}
+
+.track-row.is-selected,
+.track-row.is-selected:hover {
+  background: var(--surface-4);
+}
+
+.track-row.is-dragging {
+  opacity: 0.4;
+}
+
+/* Where the dragged row will land: a light line in the gap on that side. */
+.track-row.is-drop-before::after,
+.track-row.is-drop-after::after {
+  content: '';
+  position: absolute;
+  right: 0.5rem;
+  left: 0.5rem;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+  pointer-events: none;
+}
+
+.track-row.is-drop-before::after {
+  top: -1.5px;
+}
+
+.track-row.is-drop-after::after {
+  bottom: -1.5px;
+}
+
+/* Wide enough for the longest number of this list. */
+.track-row__index {
+  display: none;
+  flex-basis: max(1.5rem, calc(var(--index-ch, 2) * 1ch + 0.25rem));
+}
+
+.track-list--numbered .track-row__index {
+  display: flex;
+}
+
+.track-row.is-selected .track-row__index {
+  color: var(--text);
+}
+
+.track-row__index > [class*='i-'] {
+  font-size: 0.875rem;
+}
+
+.track-row__cover {
+  position: relative;
+}
+
+/* Without the index column the playing mark goes on the cover, in the text
+   colour: the cover's own colour would vanish against the cover. */
+.track-row__cover-mark {
+  --c: var(--text);
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--surface) 62%, transparent);
+  color: var(--text);
+}
+
+.track-list--numbered .track-row__cover-mark {
+  display: none;
+}
+
+.track-row__artist {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.track-row__artist > [class*='i-'] {
+  flex-shrink: 0;
+}
+
+.track-row__artist-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.track-row__album,
+.track-row__info {
+  display: none;
+}
+
+.track-row__duration {
+  min-width: 2.5rem;
+  text-align: right;
+}
+
+/* The row under the button is already filled. */
+.track-row .icon-btn:hover {
+  background: var(--surface-4);
+}
+
+.track-row.is-selected .icon-btn:hover {
+  background: var(--line-2);
+}
+
+/* A finger gets its 44px target without the row growing or the title narrowing. */
+@media (pointer: coarse) {
+  .track-row .list-row__actions {
+    margin: -0.375rem -0.5rem -0.375rem -0.625rem;
+  }
+}
+
+@container tracks (min-width: 560px) {
+  .track-row__index {
+    display: flex;
+  }
+
+  .track-row__cover-mark {
+    display: none;
+  }
+
+  .track-row .list-row__main {
+    flex: 1.4 1 0;
+  }
+
+  .track-row__album {
+    display: block;
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+    font-size: 0.8125rem;
+    color: var(--text-2);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+@container tracks (min-width: 860px) {
+  .track-row__info {
+    display: flex;
+    flex: 0.9 1 0;
+    flex-direction: column;
+    justify-content: center;
+    gap: 1px;
+    min-width: 0;
+    font-size: 0.75rem;
+    line-height: 1.4;
+    color: var(--text-3);
+  }
+
+  .track-row__in {
+    display: flex;
+    align-items: center;
+    gap: 0.3em;
+    min-width: 0;
+  }
+
+  .track-row__in > [class*='i-'] {
+    flex-shrink: 0;
+    font-size: 0.875em;
+  }
+
+  .track-row__in-names {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+/* ---- Loading ---- */
+.track-row--skeleton {
+  cursor: default;
+  pointer-events: none;
+}
+
+.track-row__skel-cover {
+  flex: 0 0 2.5rem;
+  height: 2.5rem;
+}
+
+.track-row__skel-line {
+  height: 0.625rem;
+  border-radius: 3px;
+}
+
+.track-row__skel-line--sub {
+  margin-top: 0.5rem;
+}
+
+/* ---- Batch bar: floats over the foot of the list while rows are selected ---- */
+
+/* Zero-height anchor stuck to the bottom of the panel; the bar hangs off it. */
+.selection-dock {
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
+  display: flex;
+  justify-content: center;
+  height: 0;
+  pointer-events: none;
+}
+
+.selection-bar {
+  position: absolute;
+  bottom: 1rem;
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  max-width: calc(100% - var(--page-pad) * 2);
+  padding: 0.375rem 0.375rem 0.375rem 0.875rem;
+  border-radius: var(--radius-lg);
+  pointer-events: auto;
+}
+
+.selection-bar__count {
+  margin: 0 0.5rem 0 0;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.selection-bar-enter-active,
+.selection-bar-leave-active {
+  transition:
+    opacity var(--duration-base) var(--ease),
+    transform var(--duration-base) var(--ease);
+}
+
+.selection-bar-enter-from,
+.selection-bar-leave-to {
+  opacity: 0;
+  transform: translateY(0.375rem);
+}

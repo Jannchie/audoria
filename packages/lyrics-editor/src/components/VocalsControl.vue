@@ -56,7 +56,7 @@ function onClick(): void {
     @click="onClick"
   >
     <span
-      class="vc-dot"
+      class="vc-light"
       :style="vocalsProgress ? { '--p': vocalsProgress.fraction } : undefined"
     />
     {{ label }}
@@ -66,47 +66,68 @@ function onClick(): void {
 <style scoped>
 .vc {
   display: inline-flex;
+  flex: none;
   align-items: center;
-  gap: 0.45rem;
-  height: 2rem;
-  padding: 0 0.75rem;
-  border: 1px solid var(--lte-line-strong);
-  border-radius: 999px;
-  background: none;
+  gap: 0.4375rem;
+  height: 1.75rem;
+  padding: 0 0.625rem;
+  border: none;
+  border-radius: var(--lte-radius);
+  background: var(--lte-panel);
   color: var(--lte-muted);
-  font-family: var(--lte-sans) !important;
-  font-size: 0.8125rem !important;
+  font-size: 0.8125rem;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-  transition: color 120ms ease, border-color 120ms ease, background 120ms ease;
+  transition:
+    background-color var(--lte-fast) var(--lte-ease),
+    color var(--lte-fast) var(--lte-ease);
 }
 .vc:hover:not(:disabled) {
   background: var(--lte-hover);
   color: var(--lte-text);
 }
+/* Still readable while it reports progress. */
 .vc:disabled {
   cursor: progress;
+  opacity: 1;
 }
-.vc-dot {
-  width: 0.6rem;
-  height: 0.6rem;
-  border: 1.5px solid currentColor;
+/* The vocals' light: a dot, dim until they are shown, that fills round as they are separated. */
+.vc-light {
+  flex: none;
+  width: 0.5rem;
+  height: 0.5rem;
   border-radius: 50%;
+  background: var(--lte-line-hi);
 }
-.vc--on {
-  border-color: rgba(127, 209, 185, 0.5);
+/* Shown: the button takes the vocals' colour, as their waveform does. */
+.vc--on,
+.vc--on:hover:not(:disabled) {
+  background: var(--lte-word-soft);
   color: var(--lte-word);
 }
-.vc--on .vc-dot {
-  border-color: var(--lte-word);
+.vc--on:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--lte-word) 22%, transparent);
+}
+.vc--on .vc-light {
   background: var(--lte-word);
 }
-/* While busy the dot fills up as a progress ring. */
-.vc--busy .vc-dot {
-  border-color: var(--lte-line-strong);
-  background: conic-gradient(var(--lte-word) calc(var(--p, 0) * 360deg), transparent 0);
+.vc--busy .vc-light {
+  width: 0.625rem;
+  height: 0.625rem;
+  background: conic-gradient(var(--lte-word) calc(var(--p, 0) * 1turn), var(--lte-line-hi) 0);
 }
 .vc--failed {
-  color: var(--lte-accent);
+  color: var(--lte-danger);
+}
+.vc--failed .vc-light {
+  background: var(--lte-danger);
+}
+
+@media (pointer: coarse) {
+  .vc {
+    height: 2.5rem;
+    padding: 0 0.875rem;
+  }
 }
 </style>

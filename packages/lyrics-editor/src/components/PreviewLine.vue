@@ -87,35 +87,35 @@ function progress(begin?: number, end?: number): number {
 </template>
 
 <style scoped>
+/* The line being sung stands out by brightness alone: nothing moves or grows. */
 .pl {
-  padding: 0.55rem 0.75rem;
+  padding: 0.375rem 0.75rem;
   border-radius: var(--lte-radius);
   cursor: pointer;
-  transition: opacity 300ms ease, transform 300ms ease;
+  transition:
+    opacity var(--lte-base) var(--lte-ease),
+    background-color var(--lte-fast) var(--lte-ease);
 }
 .pl:hover {
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--lte-hover);
 }
 .pl--past,
 .pl--future {
   opacity: 0.45;
 }
-.pl--active {
-  transform: scale(1.04);
-  transform-origin: left center;
-}
 .pl-text {
   margin: 0;
-  font-family: var(--lte-sans);
-  font-size: 1.65rem;
-  font-weight: 600;
+  font-size: 1.375rem;
+  font-weight: 500;
+  letter-spacing: -0.012em;
   line-height: 1.6;
 }
+/* The wipe that follows the singing: sung text ahead of a soft half-em edge. */
 .pl-piece {
   background-image: linear-gradient(
     90deg,
     var(--lte-text) calc(var(--p, 0) * (100% + 0.5em) - 0.5em),
-    rgba(255, 255, 255, 0.32) calc(var(--p, 0) * (100% + 0.5em))
+    color-mix(in srgb, var(--lte-text) 36%, transparent) calc(var(--p, 0) * (100% + 0.5em))
   );
   -webkit-background-clip: text;
   background-clip: text;
@@ -124,17 +124,16 @@ function progress(begin?: number, end?: number): number {
 rt {
   font-size: 0.45em;
   font-weight: 500;
+  letter-spacing: 0;
 }
 .pl-background {
   margin: 0;
-  font-family: var(--lte-sans);
-  font-size: 1.05rem;
+  font-size: 0.9375rem;
   opacity: 0.8;
 }
 .pl-translation {
   margin: 0.1rem 0 0;
   color: var(--lte-muted);
-  font-family: var(--lte-sans);
-  font-size: 1rem;
+  font-size: 0.875rem;
 }
 </style>

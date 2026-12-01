@@ -47,10 +47,10 @@ const { toasts, dismiss } = useToast()
   pointer-events: none;
 }
 
-/* Sit just below the desktop top bar. */
+/* Clear of the panel's header row. */
 @media (min-width: 768px) {
   .toast-host {
-    top: calc(env(safe-area-inset-top, 0px) + 4.25rem);
+    top: calc(env(safe-area-inset-top, 0px) + 1.25rem);
   }
 }
 
@@ -59,13 +59,15 @@ const { toasts, dismiss } = useToast()
   align-items: center;
   gap: 0.5rem;
   max-width: 100%;
-  padding: 0.5rem 0.875rem;
-  border: 1px solid var(--border-strong);
-  border-radius: 999px;
-  background: var(--bg-elevated);
-  box-shadow: var(--shadow-overlay);
-  color: var(--text-primary);
+  min-height: 2.25rem;
+  padding: 0.375rem 0.875rem;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-full);
+  background: var(--pop);
+  box-shadow: var(--shadow-pop);
+  color: var(--text);
   font-size: 0.8125rem;
+  font-weight: 500;
   line-height: 1.3;
   pointer-events: auto;
   cursor: default;
@@ -74,7 +76,7 @@ const { toasts, dismiss } = useToast()
 .toast-icon {
   flex-shrink: 0;
   font-size: 1rem;
-  color: var(--text-secondary);
+  color: var(--text-2);
 }
 
 .toast--success .toast-icon {
@@ -95,7 +97,7 @@ const { toasts, dismiss } = useToast()
 
 .toast-enter-active,
 .toast-leave-active {
-  transition: opacity var(--duration-base) ease, transform var(--duration-base) var(--ease-out);
+  transition: opacity var(--duration-base) var(--ease), transform var(--duration-base) var(--ease);
 }
 
 .toast-leave-active {
@@ -105,10 +107,10 @@ const { toasts, dismiss } = useToast()
 .toast-enter-from,
 .toast-leave-to {
   opacity: 0;
-  transform: translateY(-6px);
+  transform: translateY(-4px);
 }
 
 .toast-move {
-  transition: transform var(--duration-base) var(--ease-out);
+  transition: transform var(--duration-base) var(--ease);
 }
 </style>

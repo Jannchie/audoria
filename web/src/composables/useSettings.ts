@@ -10,14 +10,13 @@ interface AppSettings {
   localePreference: LocalePreference
   coverEffect: CoverEffectPreset
   coverEffectEnabled: boolean
-  progressEffectEnabled: boolean
 }
 
 const defaultSettings: AppSettings = {
   localePreference: 'system',
   coverEffect: defaultCoverEffectPreset,
-  coverEffectEnabled: true,
-  progressEffectEnabled: true,
+  // The cover is flat until the holographic effect is switched on.
+  coverEffectEnabled: false,
 }
 
 function getStorage(): Storage | undefined {
@@ -36,7 +35,6 @@ function readSettings(raw: string): AppSettings {
     localePreference: isLocalePreference(parsed.localePreference) ? parsed.localePreference : defaultSettings.localePreference,
     coverEffect: isCoverEffectPreset(normalizedCoverEffect) ? normalizedCoverEffect : defaultSettings.coverEffect,
     coverEffectEnabled: typeof parsed.coverEffectEnabled === 'boolean' ? parsed.coverEffectEnabled : defaultSettings.coverEffectEnabled,
-    progressEffectEnabled: typeof parsed.progressEffectEnabled === 'boolean' ? parsed.progressEffectEnabled : defaultSettings.progressEffectEnabled,
   }
 }
 
@@ -67,10 +65,6 @@ export function setCoverEffectEnabled(enabled: boolean): void {
   settings.value = { ...settings.value, coverEffectEnabled: enabled }
 }
 
-export function setProgressEffectEnabled(enabled: boolean): void {
-  settings.value = { ...settings.value, progressEffectEnabled: enabled }
-}
-
 export function useSettings() {
   const effectiveLocale = computed(() => resolveLocale(settings.value.localePreference))
 
@@ -79,11 +73,9 @@ export function useSettings() {
     localePreference: computed(() => settings.value.localePreference),
     coverEffect: computed(() => settings.value.coverEffect),
     coverEffectEnabled: computed(() => settings.value.coverEffectEnabled),
-    progressEffectEnabled: computed(() => settings.value.progressEffectEnabled),
     effectiveLocale,
     setLocalePreference,
     setCoverEffect,
     setCoverEffectEnabled,
-    setProgressEffectEnabled,
   }
 }

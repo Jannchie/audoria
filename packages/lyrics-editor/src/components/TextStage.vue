@@ -166,18 +166,28 @@ function savePaste(): void {
           </select>
           <button
             type="button"
-            class="tx-link"
+            class="lte-link"
             @click="pasting = { track: index, text: '' }"
           >{{ t.textPaste }}</button>
           <button
             type="button"
-            class="tx-remove"
+            class="lte-icon-btn lte-icon-btn--sm"
             :title="t.textRemoveTrack"
+            :aria-label="t.textRemoveTrack"
             @click="session.apply(removeTrack(doc, index))"
-          >×</button>
+          >
+            <svg
+              class="lte-glyph"
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+            ><path d="M6 6l12 12M18 6L6 18" /></svg>
+          </button>
         </span>
         <span class="tx-add">
-          <select v-model="newLanguage">
+          <select
+            v-model="newLanguage"
+            class="tx-track-lang"
+          >
             <option
               v-for="lang in LANGUAGES"
               :key="lang"
@@ -186,9 +196,16 @@ function savePaste(): void {
           </select>
           <button
             type="button"
-            class="tx-link"
+            class="lte-btn lte-btn--ghost"
             @click="session.apply(addTranslation(doc, newLanguage))"
-          >+ {{ t.textAddTranslation }}</button>
+          >
+            <svg
+              class="lte-glyph"
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+            ><path d="M6 12h12M12 6v12" /></svg>
+            {{ t.textAddTranslation }}
+          </button>
         </span>
       </div>
     </header>
@@ -200,14 +217,14 @@ function savePaste(): void {
         class="tx-line"
         :class="{ 'tx-line--credit': isCreditLine(cue) }"
       >
-        <span class="tx-num">{{ String(index + 1).padStart(2, '0') }}</span>
+        <span class="tx-num">{{ index + 1 }}</span>
         <div class="tx-body">
           <div class="tx-text-row">
             <input
               v-if="editingText?.cue === index"
               :ref="focusOnMount"
               v-model="editingText.value"
-              class="tx-text-input"
+              class="lte-field tx-text-input"
               spellcheck="false"
               @keydown.enter.prevent="saveText"
               @keydown.esc.prevent="editingText = null"
@@ -245,8 +262,9 @@ function savePaste(): void {
             <button
               v-if="editingText?.cue !== index"
               type="button"
-              class="tx-edit"
+              class="lte-icon-btn lte-icon-btn--sm tx-edit"
               :title="t.textEditText"
+              :aria-label="t.textEditText"
               @click="editingText = { cue: index, value: cueText(cue) }"
             >
               ✎
@@ -259,6 +277,7 @@ function savePaste(): void {
           >
             <span class="tx-lang">{{ item.lang }}</span>
             <input
+              class="lte-field"
               :value="item.lines[cue.id] ?? ''"
               spellcheck="false"
               @change="setLine(track, cue.id, ($event.target as HTMLInputElement).value)"
@@ -273,26 +292,27 @@ function savePaste(): void {
       class="tx-paste"
       @click.self="pasting = null"
     >
-      <div class="tx-paste-panel">
+      <div class="tx-paste-panel lte-float">
         <p class="tx-hint">
           {{ t.textPasteHint }}
         </p>
         <textarea
           v-model="pasting.text"
+          class="lte-field"
           rows="14"
           spellcheck="false"
         />
         <footer class="tx-paste-foot">
           <button
             type="button"
-            class="tx-ghost"
+            class="lte-btn lte-btn--ghost"
             @click="pasting = null"
           >
             {{ t.suggestCancel }}
           </button>
           <button
             type="button"
-            class="tx-primary"
+            class="lte-btn lte-btn--primary"
             :disabled="!pasting.text.trim()"
             @click="savePaste"
           >
@@ -306,22 +326,27 @@ function savePaste(): void {
 
 <style scoped>
 .tx {
+  /* The height of a line of lyrics, with room over it for its readings. */
+  --tx-line: calc(1.125rem * 2.1);
+  --tx-edit: 1.5rem;
+
   position: relative;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
   height: 100%;
-  font-family: var(--lte-sans);
 }
 .tx-head {
   display: grid;
-  gap: 0.6rem;
-  padding: 0.8rem 1.25rem;
-  border-bottom: 1px solid var(--lte-line);
+  gap: 0.625rem;
+  padding: 0.125rem var(--lte-pad) 0.75rem;
 }
 .tx-hint {
   margin: 0;
-  color: var(--lte-muted);
-  font-size: 0.8125rem;
+  max-width: 60rem;
+  color: var(--lte-faint);
+  font-size: 0.75rem;
+  line-height: 1.6;
 }
 .tx-tracks {
   display: flex;
@@ -331,113 +356,120 @@ function savePaste(): void {
   font-size: 0.8125rem;
 }
 .tx-tracks-label {
+  margin-right: 0.25rem;
   color: var(--lte-faint);
+  font-size: 0.75rem;
+  font-weight: 500;
 }
-.tx-track {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.45rem;
-  padding: 0.2rem 0.3rem 0.2rem 0.65rem;
-  border: 1px solid var(--lte-line-strong);
-  border-radius: 999px;
-  color: var(--lte-text);
-}
-.tx-track-lang {
-  border: none;
-  background: none;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
+.tx-track,
 .tx-add {
   display: inline-flex;
   align-items: center;
-  gap: 0.35rem;
+  gap: 0.5rem;
 }
-.tx-add select {
-  padding: 0.2rem 0.3rem;
-  border: 1px solid var(--lte-line-strong);
+/* A translation, as one filled block: its language, and what can be done to it. */
+.tx-track {
+  height: 1.75rem;
+  padding: 0 0.125rem 0 0.25rem;
   border-radius: var(--lte-radius);
-  background: var(--lte-bg);
+  background: var(--lte-panel);
+}
+.tx-add {
+  gap: 0.25rem;
+}
+.tx-track-lang {
+  height: 1.375rem;
+  padding: 0 0.25rem;
+  border: none;
+  border-radius: var(--lte-radius-sm);
+  background: transparent;
   color: var(--lte-text);
   font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color var(--lte-fast) var(--lte-ease);
 }
-.tx-link {
-  padding: 0;
-  border: none;
-  background: none;
-  color: var(--lte-accent) !important;
-  font: inherit !important;
+.tx-track-lang:hover {
+  background: var(--lte-raised);
 }
-.tx-remove {
-  width: 1.2rem;
-  height: 1.2rem;
-  padding: 0;
-  border: none;
-  border-radius: 50%;
-  background: none;
-  color: var(--lte-muted) !important;
-  line-height: 1;
+.tx-track-lang option {
+  background: var(--lte-pop);
+  color: var(--lte-text);
 }
-.tx-remove:hover {
+/* Outside a block the language is a field of its own. */
+.tx-add .tx-track-lang {
+  height: 1.75rem;
+  padding: 0 0.375rem;
+  border-radius: var(--lte-radius);
+  background: var(--lte-panel);
+}
+.tx-add .tx-track-lang:hover {
   background: var(--lte-hover);
-  color: var(--lte-accent) !important;
+}
+.tx-track-lang:focus-visible {
+  box-shadow: var(--lte-focus-ring);
 }
 
 .tx-list {
   margin: 0;
-  padding: 0.75rem 1.25rem 3rem;
+  padding: 0 var(--lte-pad) 3rem;
   overflow-y: auto;
   list-style: none;
 }
+/* Lines are told apart by the room between them, not by rules. */
 .tx-line {
   display: grid;
-  grid-template-columns: 2rem minmax(0, 1fr);
+  grid-template-columns: 1.5rem minmax(0, 1fr);
   gap: 0.75rem;
   max-width: 60rem;
-  padding: 0.6rem 0;
-  border-bottom: 1px solid var(--lte-line);
+  padding: 0.25rem 0 0.625rem;
 }
+/* As tall as the line of text beside it, so the two sit on one centre. */
 .tx-num {
-  padding-top: 0.9rem;
   color: var(--lte-faint);
   font-size: 0.75rem;
   font-variant-numeric: tabular-nums;
+  line-height: var(--tx-line);
+  text-align: right;
+}
+.tx-line--credit {
+  --tx-line: calc(0.9375rem * 2.1);
 }
 .tx-body {
   display: grid;
-  gap: 0.35rem;
+  gap: 0.25rem;
   min-width: 0;
 }
 .tx-text-row {
   display: flex;
-  align-items: flex-end;
+  align-items: flex-start;
   gap: 0.5rem;
 }
 .tx-text {
   margin: 0;
   color: var(--lte-text);
-  font-size: 1.3rem;
-  line-height: 2.1;
+  font-size: 1.125rem;
+  line-height: var(--tx-line);
 }
 .tx-line--credit .tx-text {
   color: var(--lte-muted);
-  font-size: 1rem;
+  font-size: 0.9375rem;
 }
 .tx-run {
-  border-radius: 3px;
+  border-radius: 4px;
   cursor: pointer;
+  transition: background-color var(--lte-fast) var(--lte-ease);
 }
 .tx-run:hover {
-  background: var(--lte-hover);
+  background: var(--lte-raised);
 }
 .tx-run rt {
-  color: var(--lte-muted);
+  color: var(--lte-faint);
   font-size: 0.5em;
 }
 /* Readings set by hand stand out from the analyzer's. */
 .tx-run--own rt {
-  color: var(--lte-accent);
+  color: var(--lte-text);
 }
 /* Kanji without a reading: a faint + offers one. */
 .tx-run--bare rt {
@@ -447,10 +479,11 @@ function savePaste(): void {
   color: var(--lte-faint);
 }
 .tx-reading-input {
-  padding: 0 0.15rem;
-  border: 1px solid var(--lte-accent);
-  border-radius: 3px;
-  background: var(--lte-bg);
+  padding: 0 0.2rem;
+  border: none;
+  border-radius: 4px;
+  background: var(--lte-raised);
+  box-shadow: var(--lte-focus-ring);
   color: var(--lte-text);
   font: inherit;
   font-size: 1.1em;
@@ -459,59 +492,48 @@ function savePaste(): void {
 }
 .tx-text-input {
   flex: 1;
-  padding: 0.35rem 0.5rem;
-  border: 1px solid var(--lte-accent);
-  border-radius: var(--lte-radius);
-  background: var(--lte-bg);
-  color: var(--lte-text);
-  font: inherit;
-  font-size: 1.15rem;
-  outline: none;
+  margin: 0.5rem 0 0.375rem;
+  font-size: 1.0625rem;
 }
+/* Beside the first line of the text, on its centre, whatever size the button is. */
 .tx-edit {
-  margin-bottom: 0.55rem;
-  padding: 0.1rem 0.35rem;
-  border: none;
-  border-radius: 3px;
-  background: none;
-  color: var(--lte-faint) !important;
+  margin-top: calc((var(--tx-line) - var(--tx-edit)) / 2);
+  color: var(--lte-faint);
   opacity: 0;
-  transition: opacity 120ms ease;
+  transition:
+    opacity var(--lte-fast) var(--lte-ease),
+    background-color var(--lte-fast) var(--lte-ease),
+    color var(--lte-fast) var(--lte-ease);
 }
-.tx-line:hover .tx-edit {
+.tx-line:hover .tx-edit,
+.tx-edit:focus-visible {
   opacity: 1;
-}
-.tx-edit:hover {
-  background: var(--lte-hover);
-  color: var(--lte-text) !important;
 }
 .tx-translation {
   display: grid;
-  grid-template-columns: 3.5rem minmax(0, 1fr);
+  grid-template-columns: 2.5rem minmax(0, 1fr);
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.25rem;
 }
+/* A language code, read as an identifier. */
 .tx-lang {
   color: var(--lte-faint);
   font-family: var(--lte-mono);
   font-size: 0.6875rem;
-  text-align: right;
+  letter-spacing: 0;
 }
-.tx-translation input {
-  padding: 0.3rem 0.5rem;
-  border: 1px solid transparent;
-  border-radius: var(--lte-radius);
+/* A translation rests without a fill, so a song's worth of them reads as text; it becomes a
+   field under the pointer and while it is typed in. */
+.tx-translation .lte-field {
+  padding: 0.25rem 0.5rem;
+  background: transparent;
+  font-size: 0.875rem;
+}
+.tx-translation .lte-field:hover {
   background: var(--lte-panel);
-  color: var(--lte-text);
-  font: inherit;
-  font-size: 0.9375rem;
-  outline: none;
 }
-.tx-translation input:hover {
-  border-color: var(--lte-line-strong);
-}
-.tx-translation input:focus {
-  border-color: var(--lte-accent);
+.tx-translation .lte-field:focus {
+  background: var(--lte-panel);
 }
 
 .tx-paste {
@@ -520,51 +542,33 @@ function savePaste(): void {
   z-index: 5;
   display: grid;
   place-items: center;
-  background: rgba(0, 0, 0, 0.5);
+  background: var(--lte-scrim);
 }
 .tx-paste-panel {
   display: grid;
   gap: 0.75rem;
   width: min(36rem, calc(100% - 2rem));
-  padding: 1rem;
-  border: 1px solid var(--lte-line-strong);
-  border-radius: calc(var(--lte-radius) + 4px);
-  background: var(--lte-raised);
+  padding: 1.25rem;
 }
 .tx-paste-panel textarea {
-  padding: 0.6rem;
-  border: 1px solid var(--lte-line-strong);
-  border-radius: var(--lte-radius);
-  background: var(--lte-bg);
-  color: var(--lte-text);
-  font: inherit;
+  padding: 0.5rem 0.625rem;
   line-height: 1.6;
   resize: vertical;
-  outline: none;
 }
 .tx-paste-foot {
   display: flex;
   justify-content: flex-end;
   gap: 0.5rem;
 }
-.tx-ghost,
-.tx-primary {
-  padding: 0.45rem 1rem;
-  border-radius: 999px;
-  font: inherit !important;
+
+@media (hover: none) {
+  .tx-edit {
+    opacity: 1;
+  }
 }
-.tx-ghost {
-  border: 1px solid var(--lte-line-strong);
-  background: none;
-  color: var(--lte-muted) !important;
-}
-.tx-primary {
-  border: none;
-  background: var(--lte-accent);
-  color: #fff !important;
-  font-weight: 600 !important;
-}
-.tx-primary:disabled {
-  opacity: 0.4;
+@media (pointer: coarse) {
+  .tx {
+    --tx-edit: 2.5rem;
+  }
 }
 </style>

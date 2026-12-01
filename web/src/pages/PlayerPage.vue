@@ -1,16 +1,15 @@
 <script setup lang="ts">
 import type { LyricsDoc } from '@audoria/lyrics-core'
-import type { FilamentConfig } from '../components/ShaderProgressBar.vue'
 import type { RubySegment } from '../composables/useFurigana'
 import { shiftLyricsDoc } from '@audoria/lyrics-core'
-import { useRafFn } from '@vueuse/core'
-import { computed, defineAsyncComponent, nextTick, onUnmounted, ref, watch } from 'vue'
+import { usePreferredReducedMotion, useRafFn } from '@vueuse/core'
+import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import HoloCoverArt from '../components/HoloCoverArt.vue'
+import IconButton from '../components/IconButton.vue'
 import MetadataEditDialog from '../components/MetadataEditDialog.vue'
-import ProgressPreviewTooltip from '../components/ProgressPreviewTooltip.vue'
-import ShaderProgressControls from '../components/ShaderProgressControls.vue'
+import WaveformProgress from '../components/WaveformProgress.vue'
 import { useAuth } from '../composables/useAuth'
 import { useCoverPalette } from '../composables/useCoverPalette'
 import { useDragScroll } from '../composables/useDragScroll'
@@ -19,45 +18,22 @@ import { findLyricLineAtTime, layoutLyricLine, useLyrics, useLyricsDoc } from '.
 import { resolveApiUrl, useMusicQuery, useUpdateLyrics } from '../composables/useMusic'
 import { usePlaybackClock } from '../composables/usePlaybackClock'
 import { usePlayerState } from '../composables/usePlayerState'
+import { useQueuePanel } from '../composables/useQueuePanel'
 import { useSettings } from '../composables/useSettings'
-import { useStableViewportHeight } from '../composables/useStableViewportHeight'
-import { formatTrackSpecs } from '../utils/audio'
+import { formatPlaybackTime, formatTrackSpecs } from '../utils/audio'
 import { getSourceDisplay } from '../utils/source'
 
+// three.js is heavy: the animated background loads only when the player opens.
 const ShaderGradient = defineAsyncComponent(() => import('@shader-gradient/vue').then(module => module.ShaderGradient))
 const ShaderGradientCanvas = defineAsyncComponent(() => import('@shader-gradient/vue').then(module => module.ShaderGradientCanvas))
-const ShaderProgressBar = defineAsyncComponent(() => import('../components/ShaderProgressBar.vue'))
 
 const { data: tracks } = useMusicQuery()
 const { t } = useI18n()
-const { coverEffect, coverEffectEnabled, progressEffectEnabled } = useSettings()
+const { coverEffect, coverEffectEnabled } = useSettings()
 const router = useRouter()
-const isMobile = useMediaQuery('(max-width: 767px)')
-const prefersReducedMotion = usePreferredReducedMotion()
-useStableViewportHeight({ variableName: '--player-viewport-height' })
-const isDev = import.meta.env.DEV
-const filamentConfig = ref<FilamentConfig>({
-  gain: 2.1,
-  count: 6,
-  amp: 2,
-  freq: 3,
-  speed: 1.5,
-  pulseDepth: 0.66,
-  pulseFreq: 0.65,
-  density: 0.55,
-  smoothness: 1.8,
-  converge: 0.9,
-  style: 0,
-})
-const progressTrack = ref<HTMLDivElement | null>(null)
-const volumeSlider = ref<HTMLInputElement | null>(null)
-const isScrubbing = ref(false)
-const isVolumeDragging = ref(false)
-const isProgressHovered = ref(false)
-const previewRatio = ref<number | null>(null)
-const hoverPreviewTime = ref<number | null>(null)
-const scrubPreviewTime = ref<number | null>(null)
-const volumePreview = ref<number | null>(null)
+const { toggle: toggleQueuePanel, isOpen: isQueueOpen } = useQueuePanel()
+// Where a drag on the waveform is, so the time beside it follows the pointer.
+const scrubTime = ref<number | null>(null)
 const lyricShiftMs = ref(100)
 const lyricError = ref('')
 const isLyricsToolbarOpen = ref(false)
@@ -69,14 +45,10 @@ const {
   duration,
   playMode,
   playbackContext,
-  volume,
-  muted,
   selectTrack,
   setPlaying,
   cyclePlayMode,
   requestSeek,
-  setVolume,
-  toggleMute,
   getNextTrackId,
   getPreviousTrackId,
   upNextQueue,
@@ -111,14 +83,16 @@ const currentTrackCoverUrl = computed(() => {
   }
   return resolveApiUrl(currentTrack.value.coverUrl)
 })
-const currentTrackForegroundMaskUrl = computed(() => {
-  if (!currentTrack.value?.coverUrl) {
-    return ''
-  }
-  return resolveApiUrl(`/music/${currentTrack.value.id}/cover/mask`)
-})
 
-const { colors: paletteColors } = useCoverPalette(currentTrackCoverUrl)
+// ---- Animated gradient background, coloured from the cover ----
+const prefersReducedMotion = usePreferredReducedMotion()
+// The thumbnail is plenty for a palette, and the player bar reads the same URL
+// for its light, so both share one extraction.
+const coverThumbUrl = computed(() => {
+  const url = currentTrack.value?.coverThumbUrl ?? currentTrack.value?.coverUrl
+  return url ? resolveApiUrl(url) : ''
+})
+const { colors: paletteColors } = useCoverPalette(coverThumbUrl)
 
 const canvasProps = {
   pixelDensity: 1.5,
@@ -129,7 +103,8 @@ const canvasProps = {
 const gradientProps = computed(() => ({
   preset: 'deepOcean' as const,
   type: 'sphere' as const,
-  animate: (prefersReducedMotion.value === 'reduce' ? 'off' : 'on') as 'on' | 'off',
+  // Paused playback dims the background anyway; stop drawing frames then too.
+  animate: (prefersReducedMotion.value === 'reduce' || !isPlaying.value ? 'off' : 'on') as 'on' | 'off',
   uTime: 0,
   uSpeed: 0.15,
   uStrength: 1.8,
@@ -168,6 +143,12 @@ const gradientProps = computed(() => ({
   enableCameraControls: true,
   enableCameraUpdate: true,
 }))
+const currentTrackForegroundMaskUrl = computed(() => {
+  if (!currentTrack.value?.coverUrl) {
+    return ''
+  }
+  return resolveApiUrl(`/music/${currentTrack.value.id}/cover/mask`)
+})
 
 const title = computed(() => currentTrack.value?.title || currentTrack.value?.filename || t('player.noTrackSelected'))
 const artist = computed(() => currentTrack.value?.artists || t('player.unknownArtist'))
@@ -267,16 +248,6 @@ async function saveLyricsDoc(trackId: string, doc: LyricsDoc, nextDoc: LyricsDoc
   }
 }
 
-const progress = computed(() => {
-  if (isScrubbing.value && scrubPreviewTime.value !== null && duration.value) {
-    return Math.min(100, (scrubPreviewTime.value / duration.value) * 100)
-  }
-  if (!duration.value) {
-    return 0
-  }
-  return Math.min(100, (currentTime.value / duration.value) * 100)
-})
-
 const playModeIcon = computed(() => {
   if (playMode.value === 'sequence') {
     return 'i-jannchie-sequence'
@@ -312,195 +283,10 @@ const playModeLabel = computed(() => {
   return t('player.playModeLabel', { mode })
 })
 
-const volumeIcon = computed(() => {
-  if (muted.value || volume.value === 0) {
-    return 'i-jannchie-volume-mute'
-  }
-  if (volume.value < 0.5) {
-    return 'i-jannchie-volume-low'
-  }
-  return 'i-jannchie-volume'
-})
+const displayedCurrentTime = computed(() => scrubTime.value ?? currentTime.value)
 
-const displayedCurrentTime = computed(() => {
-  if (isScrubbing.value && scrubPreviewTime.value !== null) {
-    return scrubPreviewTime.value
-  }
-  return currentTime.value
-})
-const previewTooltipVisible = computed(() =>
-  previewRatio.value !== null
-  && (hoverPreviewTime.value !== null || scrubPreviewTime.value !== null)
-  && (isScrubbing.value || isProgressHovered.value),
-)
-const previewTooltipLyric = computed(() => {
-  const previewTime = isScrubbing.value
-    ? scrubPreviewTime.value
-    : hoverPreviewTime.value
-  const line = findLyricLineAtTime(parsed.value, previewTime ?? currentTime.value)
-  return line?.text || t('player.noSyncedLyric')
-})
-const previewTooltipTimeLabel = computed(() => {
-  const previewTime = isScrubbing.value
-    ? scrubPreviewTime.value
-    : hoverPreviewTime.value
-  return formattedTime(previewTime ?? currentTime.value)
-})
-const effectiveVolume = computed(() => {
-  if (volumePreview.value !== null) {
-    return volumePreview.value
-  }
-  return muted.value ? 0 : volume.value
-})
-const volumeSliderStyle = computed(() => {
-  const percent = Math.round(effectiveVolume.value * 100)
-  return {
-    background: `linear-gradient(to right, rgb(255, 255, 255) 0%, rgb(255, 255, 255) ${percent}%, rgba(255, 255, 255, 0.12) ${percent}%, rgba(255, 255, 255, 0.12) 100%)`,
-  }
-})
-
-function formattedTime(seconds: number): string {
-  if (!Number.isFinite(seconds)) {
-    return '0:00'
-  }
-  const mins = Math.floor(seconds / 60)
-  const secs = Math.floor(seconds % 60)
-  return `${mins}:${secs.toString().padStart(2, '0')}`
-}
-
-// function getAudioElement(): HTMLAudioElement | null {
-//   return document.querySelector('audio')
-// }
-
-function ratioFromPointer(event: PointerEvent | MouseEvent): number {
-  const track = progressTrack.value
-  if (!track) {
-    return 0
-  }
-  const rect = track.getBoundingClientRect()
-  if (rect.width === 0) {
-    return 0
-  }
-  return Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width))
-}
-
-function setPreviewByRatio(ratio: number): void {
-  const total = duration.value || 0
-  if (!total) {
-    previewRatio.value = null
-    return
-  }
-  const clamped = Math.min(1, Math.max(0, ratio))
-  previewRatio.value = clamped
-  const previewTime = clamped * total
-  if (isScrubbing.value) {
-    scrubPreviewTime.value = previewTime
-    hoverPreviewTime.value = null
-  }
-  else {
-    hoverPreviewTime.value = previewTime
-  }
-}
-
-function clearProgressPreview(): void {
-  if (isScrubbing.value) {
-    return
-  }
-  isProgressHovered.value = false
-  previewRatio.value = null
-  hoverPreviewTime.value = null
-}
-
-function isPointerWithinTrack(event: PointerEvent): boolean {
-  const track = progressTrack.value
-  if (!track) {
-    return false
-  }
-  const rect = track.getBoundingClientRect()
-  return event.clientX >= rect.left
-    && event.clientX <= rect.right
-    && event.clientY >= rect.top
-    && event.clientY <= rect.bottom
-}
-
-function commitSeekByRatio(ratio: number): void {
-  const total = duration.value || 0
-  const newTime = Math.min(1, Math.max(0, ratio)) * total
-  requestSeek(newTime)
-  scrubPreviewTime.value = null
-}
-
-function handleProgressKeydown(event: KeyboardEvent): void {
-  const total = duration.value || 0
-  if (!total) {
-    return
-  }
-  const step = event.shiftKey ? 10 : 5
-  let next: number | null = null
-  switch (event.key) {
-    case 'ArrowLeft':
-    case 'ArrowDown': { next = currentTime.value - step; break
-    }
-    case 'ArrowRight':
-    case 'ArrowUp': { next = currentTime.value + step; break
-    }
-    case 'Home': { next = 0; break
-    }
-    case 'End': { next = total; break
-    }
-    default: { return
-    }
-  }
-  event.preventDefault()
-  commitSeekByRatio(Math.min(1, Math.max(0, next / total)))
-}
-
-function handleProgressPointerDown(event: PointerEvent): void {
-  isScrubbing.value = true
-  isProgressHovered.value = true
-  setPreviewByRatio(ratioFromPointer(event))
-  globalThis.addEventListener('pointermove', handleProgressPointerMove)
-  globalThis.addEventListener('pointerup', handleProgressPointerUp)
-  globalThis.addEventListener('pointercancel', handleProgressPointerUp)
-}
-
-function handleProgressPointerMove(event: PointerEvent): void {
-  if (!isScrubbing.value) {
-    return
-  }
-  setPreviewByRatio(ratioFromPointer(event))
-}
-
-function handleProgressPointerUp(event: PointerEvent): void {
-  if (!isScrubbing.value) {
-    return
-  }
-  commitSeekByRatio(ratioFromPointer(event))
-  isScrubbing.value = false
-  if (isPointerWithinTrack(event)) {
-    isProgressHovered.value = true
-    hoverPreviewTime.value = null
-    setPreviewByRatio(ratioFromPointer(event))
-  }
-  else {
-    clearProgressPreview()
-  }
-  globalThis.removeEventListener('pointermove', handleProgressPointerMove)
-  globalThis.removeEventListener('pointerup', handleProgressPointerUp)
-  globalThis.removeEventListener('pointercancel', handleProgressPointerUp)
-}
-
-function handleProgressPointerEnter(event: PointerEvent): void {
-  isProgressHovered.value = true
-  setPreviewByRatio(ratioFromPointer(event))
-}
-
-function handleProgressHoverMove(event: PointerEvent): void {
-  if (isScrubbing.value) {
-    return
-  }
-  isProgressHovered.value = true
-  setPreviewByRatio(ratioFromPointer(event))
+function lyricAt(seconds: number): string | null {
+  return findLyricLineAtTime(parsed.value, seconds)?.text || null
 }
 
 const isEditOpen = ref(false)
@@ -541,32 +327,6 @@ async function shiftCurrentLyrics(direction: -1 | 1): Promise<void> {
     return
   }
   await saveLyricsDoc(track.id, doc, shiftLyricsDoc(doc, direction * lyricShiftMs.value))
-}
-
-function handleVolumeInput(event: Event): void {
-  const slider = event.target as HTMLInputElement
-  const nextVolume = Number(slider.value) / 100
-  if (isVolumeDragging.value) {
-    volumePreview.value = nextVolume
-    return
-  }
-  setVolume(nextVolume)
-}
-
-function handleVolumePointerDown(): void {
-  isVolumeDragging.value = true
-}
-
-function handleVolumeCommit(event?: Event): void {
-  const slider = event?.target instanceof HTMLInputElement
-    ? event.target
-    : volumeSlider.value
-  if (!slider) {
-    return
-  }
-  setVolume(Number(slider.value) / 100)
-  volumePreview.value = null
-  isVolumeDragging.value = false
 }
 
 function handleNext(): void {
@@ -618,11 +378,7 @@ const wordProgressLoop = useRafFn(updateWordProgress, { immediate: false })
 watch(isPlaying, playing => playing ? wordProgressLoop.resume() : wordProgressLoop.pause(), { immediate: true })
 watch([currentLineIndex, lineLayouts, currentTime], updateWordProgress, { flush: 'post' })
 
-const lyricTick = ref(0)
-watch(currentLineIndex, async (idx, prev) => {
-  if (idx >= 0 && idx !== prev) {
-    lyricTick.value += 1
-  }
+watch(currentLineIndex, async (idx) => {
   if (idx < 0) {
     return
   }
@@ -654,20 +410,18 @@ watch([resolvedCurrentTrackId, isTimeSynced], () => {
   isFuriganaEditing.value = false
   editingReading.value = null
 })
-
-onUnmounted(() => {
-  globalThis.removeEventListener('pointermove', handleProgressPointerMove)
-  globalThis.removeEventListener('pointerup', handleProgressPointerUp)
-  globalThis.removeEventListener('pointercancel', handleProgressPointerUp)
-})
 </script>
 
 <template>
-  <section class="player-page">
-    <!-- Animated shader gradient background -->
+  <section
+    class="player-page"
+    :class="{ 'player-page--lyrics': hasLyrics }"
+  >
+    <!-- Animated gradient from the cover's colours, under everything -->
     <div
       class="bg-shader"
       :class="{ 'bg-shader--paused': !isPlaying }"
+      aria-hidden="true"
     >
       <ShaderGradientCanvas
         v-bind="canvasProps"
@@ -684,22 +438,138 @@ onUnmounted(() => {
       <div class="bg-cover-overlay" />
     </div>
 
-    <button
-      type="button"
-      class="player-back"
-      :aria-label="t('common.actions.close')"
-      @click="router.back()"
-    >
-      <span
-        class="i-jannchie-chevron-left"
-        aria-hidden="true"
+    <!-- Chrome: leave on the left, what can be done to this track on the right -->
+    <header class="player-top">
+      <IconButton
+        class="player-top__back"
+        icon="i-jannchie-chevron-down"
+        :aria-label="t('common.actions.close')"
+        :title="t('common.actions.close')"
+        @click="router.back()"
       />
-    </button>
+      <!-- Lyric tools open beside their toggle; on their own row where the strip is too narrow -->
+      <div
+        v-if="currentTrack && hasLyrics && isLyricsToolbarOpen && !isGuest"
+        class="lyrics-toolbar"
+      >
+        <!-- One control in three cells: step back, the amount, step forward. -->
+        <div
+          v-if="isTimeSynced"
+          class="lyrics-offset"
+          role="group"
+          :aria-label="t('player.lyrics.offsetLabel')"
+        >
+          <button
+            type="button"
+            class="lyrics-offset__step"
+            :aria-label="t('player.lyrics.earlier')"
+            :title="t('player.lyrics.earlier')"
+            :disabled="isSavingLyrics"
+            @click="shiftCurrentLyrics(-1)"
+          >
+            <span
+              class="i-jannchie-minus"
+              aria-hidden="true"
+            />
+          </button>
+          <label class="lyrics-offset__field">
+            <span>{{ t('player.lyrics.shiftAmount') }}</span>
+            <input
+              :value="lyricShiftMs"
+              type="number"
+              min="1"
+              step="50"
+              inputmode="numeric"
+              :aria-label="t('player.lyrics.offsetLabel')"
+              :disabled="isSavingLyrics"
+              @input="handleLyricShiftInput"
+            >
+            <span class="lyrics-offset__unit">ms</span>
+          </label>
+          <button
+            type="button"
+            class="lyrics-offset__step"
+            :aria-label="t('player.lyrics.later')"
+            :title="t('player.lyrics.later')"
+            :disabled="isSavingLyrics"
+            @click="shiftCurrentLyrics(1)"
+          >
+            <span
+              :class="isSavingLyrics ? 'i-jannchie-loading-spinner' : 'i-jannchie-plus'"
+              aria-hidden="true"
+            />
+          </button>
+        </div>
+        <button
+          v-if="hasJapanese && isFuriganaEnabled && !isGuest"
+          type="button"
+          class="btn btn--sm"
+          :aria-pressed="isFuriganaEditing"
+          :title="t('player.lyrics.editFuriganaHint')"
+          @click="isFuriganaEditing = !isFuriganaEditing"
+        >
+          <span
+            class="i-jannchie-pen"
+            aria-hidden="true"
+          />
+          {{ t('player.lyrics.editFurigana') }}
+        </button>
+        <RouterLink
+          v-if="currentTrack"
+          class="btn btn--sm"
+          :to="`/lyrics-editor/${currentTrack.id}`"
+        >
+          <span
+            class="i-jannchie-clock-edit"
+            aria-hidden="true"
+          />
+          {{ t('player.lyrics.timing') }}
+        </RouterLink>
+        <a
+          class="btn btn--sm"
+          :href="ttmlExportUrl"
+          download
+        >
+          <span
+            class="i-jannchie-download"
+            aria-hidden="true"
+          />
+          {{ t('player.lyrics.exportTtml') }}
+        </a>
+      </div>
+      <div class="player-top__actions">
+        <IconButton
+          v-if="currentTrack && isTimeSynced && hasJapanese"
+          icon="i-jannchie-language-hiragana"
+          :aria-label="t('player.lyrics.furigana')"
+          :aria-pressed="isFuriganaEnabled"
+          :title="t('player.lyrics.furigana')"
+          @click="toggleFurigana"
+        />
+        <IconButton
+          v-if="currentTrack && hasLyrics && !isGuest"
+          icon="i-jannchie-sliders"
+          :active="isLyricsToolbarOpen"
+          :aria-label="isLyricsToolbarOpen ? t('player.lyrics.hideTools') : t('player.lyrics.showTools')"
+          :aria-expanded="isLyricsToolbarOpen"
+          :title="isLyricsToolbarOpen ? t('player.lyrics.hideTools') : t('player.lyrics.showTools')"
+          @click="toggleLyricsToolbar"
+        />
+        <IconButton
+          v-if="!isGuest"
+          icon="i-jannchie-edit"
+          :aria-label="t('common.actions.editMetadata')"
+          :title="t('common.actions.editMetadata')"
+          :disabled="!currentTrack"
+          @click="openEdit"
+        />
+      </div>
+    </header>
 
-    <div class="player-layout">
-      <div class="player-main">
-        <!-- Left: cover only, centered -->
-        <div class="player-left">
+    <div class="player-main">
+      <!-- The cover with the track under it; beside the lyrics from 768px on -->
+      <div class="player-now">
+        <div class="now">
           <HoloCoverArt
             class="cover-art"
             :alt="title"
@@ -710,13 +580,8 @@ onUnmounted(() => {
             :playing="isPlaying"
             :thumbhash="currentTrack?.coverThumbhash"
           />
-        </div>
-
-        <!-- Right: title + artist + lyrics -->
-        <div class="player-right">
-          <!-- Track info above lyrics -->
           <div class="track-info">
-            <h1 class="track-title text-heading">
+            <h1 class="track-title">
               {{ title }}
             </h1>
             <p class="track-artist">
@@ -739,511 +604,285 @@ onUnmounted(() => {
               <span v-if="trackSpecs">{{ trackSpecs }}</span>
             </p>
           </div>
-
-          <div
-            v-if="currentTrack && hasLyrics && isLyricsToolbarOpen && !isGuest"
-            class="lyrics-toolbar"
-          >
-            <div
-              v-if="isTimeSynced"
-              class="lyrics-offset-control"
-              :aria-label="t('player.lyrics.offsetLabel')"
-            >
-              <button
-                type="button"
-                class="lyrics-tool-btn lyrics-tool-btn--icon"
-                :aria-label="t('player.lyrics.earlier')"
-                :title="t('player.lyrics.earlier')"
-                :disabled="isSavingLyrics"
-                @click="shiftCurrentLyrics(-1)"
-              >
-                <span
-                  class="i-jannchie-minus"
-                  aria-hidden="true"
-                />
-              </button>
-              <label class="lyrics-offset-field">
-                <span>{{ t('player.lyrics.shiftAmount') }}</span>
-                <input
-                  :value="lyricShiftMs"
-                  type="number"
-                  min="1"
-                  step="50"
-                  inputmode="numeric"
-                  :aria-label="t('player.lyrics.offsetLabel')"
-                  :disabled="isSavingLyrics"
-                  @input="handleLyricShiftInput"
-                >
-                <span class="lyrics-offset-unit">ms</span>
-              </label>
-              <button
-                type="button"
-                class="lyrics-tool-btn lyrics-tool-btn--icon"
-                :aria-label="t('player.lyrics.later')"
-                :title="t('player.lyrics.later')"
-                :disabled="isSavingLyrics"
-                @click="shiftCurrentLyrics(1)"
-              >
-                <span
-                  class="i-jannchie-plus"
-                  aria-hidden="true"
-                />
-              </button>
-              <span
-                v-if="isSavingLyrics"
-                class="lyrics-saving"
-              >
-                <span
-                  class="i-jannchie-loading-spinner"
-                  aria-hidden="true"
-                />
-              </span>
-            </div>
-            <div
-              v-if="hasJapanese && isFuriganaEnabled && !isGuest"
-              class="lyrics-furigana-control"
-            >
-              <button
-                type="button"
-                class="lyrics-tool-btn"
-                :class="{ 'lyrics-tool-btn--active': isFuriganaEditing }"
-                :aria-pressed="isFuriganaEditing"
-                :title="t('player.lyrics.editFuriganaHint')"
-                @click="isFuriganaEditing = !isFuriganaEditing"
-              >
-                <span
-                  class="i-jannchie-pen"
-                  aria-hidden="true"
-                />
-                {{ t('player.lyrics.editFurigana') }}
-              </button>
-            </div>
-            <RouterLink
-              v-if="currentTrack"
-              class="lyrics-tool-btn"
-              :to="`/lyrics-editor/${currentTrack.id}`"
-            >
-              <span
-                class="i-jannchie-clock-edit"
-                aria-hidden="true"
-              />
-              {{ t('player.lyrics.timing') }}
-            </RouterLink>
-            <a
-              class="lyrics-tool-btn"
-              :href="ttmlExportUrl"
-              download
-            >
-              <span
-                class="i-jannchie-download"
-                aria-hidden="true"
-              />
-              {{ t('player.lyrics.exportTtml') }}
-            </a>
-          </div>
-
-          <p
-            v-if="lyricError"
-            class="lyrics-error"
-            role="alert"
-          >
-            {{ lyricError }}
-          </p>
-
-          <!-- Lyrics with fade edges -->
-          <div class="lyrics-wrapper">
-            <div
-              v-if="isTimeSynced && parsed"
-              ref="lyricsContainer"
-              class="lyrics-scroll inner-scroll"
-              :class="{ 'lyrics-scroll--dragging': isLyricsDragging }"
-            >
-              <div class="lyrics-pad">
-                <div
-                  v-for="(line, i) in parsed"
-                  :key="i"
-                  role="button"
-                  tabindex="0"
-                  :data-lyric-index="i"
-                  class="lyric-line"
-                  :class="[
-                    { 'lyric-line--word-timed': line.wordTimed },
-                    i === currentLineIndex
-                      ? 'lyric-line--active'
-                      : i < currentLineIndex
-                        ? 'lyric-line--past'
-                        : 'lyric-line--future',
-                  ]"
-                  :aria-label="t('player.playFromTime', { time: formattedTime(line.time) })"
-                  :aria-current="i === currentLineIndex ? 'true' : undefined"
-                  @click="handleLyricClick(line)"
-                  @keydown.enter.self.prevent="handleLyricClick(line)"
-                  @keydown.space.self.prevent="handleLyricClick(line)"
-                >
-                  <span
-                    class="lyric-text"
-                    :lang="lyricLang(line.text)"
-                  >
-                    <template v-if="!line.text">···</template>
-                    <template
-                      v-for="chunk in lineLayouts[i]"
-                      v-else
-                      :key="chunk.index"
-                    >
-                      <ruby
-                        v-if="chunk.segment.ruby || isRubyEditable(chunk.segment)"
-                        class="lyric-ruby"
-                        :class="{
-                          'lyric-ruby--editable': isRubyEditable(chunk.segment),
-                          'lyric-ruby--explicit': isFuriganaEditing && chunk.segment.explicit,
-                        }"
-                        @click="handleRubyClick($event, line.id, chunk.index, chunk.segment)"
-                      ><span
-                        v-for="(piece, k) in chunk.pieces"
-                        :key="k"
-                        class="lyric-word"
-                        :data-begin="piece.begin"
-                        :data-end="piece.end"
-                      >{{ piece.text }}</span><rt
-                        v-if="chunk.rubyPieces && !isEditingReading(line.id, chunk.index)"
-                      ><span
-                        v-for="(beat, k) in chunk.rubyPieces"
-                        :key="k"
-                        class="lyric-word"
-                        :data-begin="beat.begin"
-                        :data-end="beat.end"
-                      >{{ beat.text }}</span></rt><rt
-                        v-else
-                        class="lyric-word"
-                        :data-begin="chunk.begin"
-                        :data-end="chunk.end"
-                      ><input
-                        v-if="isEditingReading(line.id, chunk.index)"
-                        v-model="editingReadingValue"
-                        class="lyric-ruby-input"
-                        :aria-label="t('player.lyrics.readingFor', { text: chunk.segment.text })"
-                        @click.stop
-                        @keydown.stop
-                        @keydown.enter="handleReadingEnter"
-                        @keydown.esc.prevent="cancelReadingEdit"
-                        @blur="cancelReadingEdit"
-                      ><template v-else>{{ chunk.segment.ruby }}</template></rt></ruby>
-                      <template v-else><span
-                        v-for="(piece, k) in chunk.pieces"
-                        :key="k"
-                        class="lyric-word"
-                        :data-begin="piece.begin"
-                        :data-end="piece.end"
-                      >{{ piece.text }}</span></template>
-                    </template>
-                  </span>
-                  <span
-                    v-if="line.background.length > 0"
-                    class="lyric-background"
-                    :lang="lyricLang(line.text)"
-                  ><span
-                    v-for="(word, k) in line.background"
-                    :key="k"
-                    class="lyric-word"
-                    :data-begin="word.begin"
-                    :data-end="word.end"
-                  >{{ word.text }}</span></span>
-                  <span
-                    v-for="(translation, j) in line.translations"
-                    :key="j"
-                    class="lyric-translation"
-                  >{{ translation }}</span>
-                </div>
-              </div>
-            </div>
-
-            <div
-              v-else-if="hasLyrics"
-              ref="lyricsContainer"
-              class="lyrics-scroll inner-scroll"
-              :class="{ 'lyrics-scroll--dragging': isLyricsDragging }"
-            >
-              <p class="lyrics-plain">
-                {{ plainText }}
-              </p>
-            </div>
-
-            <div
-              v-else
-              class="lyrics-empty"
-            >
-              <span class="i-jannchie-music-off text-3xl text-white/10" />
-              <p class="text-sm text-white/25 mt-3">
-                {{ t('player.noLyricsAvailable') }}
-              </p>
-            </div>
-          </div>
         </div>
       </div>
 
-      <!-- Bottom controls -->
-      <div class="player-bottom">
-        <div
-          ref="progressTrack"
-          class="progress-hit"
-          role="slider"
-          tabindex="0"
-          :aria-label="t('common.actions.seek')"
-          :aria-valuemin="0"
-          :aria-valuemax="Math.max(1, Math.round(duration))"
-          :aria-valuenow="Math.round(displayedCurrentTime)"
-          :aria-valuetext="t('player.progressValue', { current: formattedTime(displayedCurrentTime), total: formattedTime(duration) })"
-          @pointerenter="handleProgressPointerEnter"
-          @pointerdown.prevent="handleProgressPointerDown"
-          @pointerleave="clearProgressPreview"
-          @pointermove="handleProgressHoverMove"
-          @keydown="handleProgressKeydown"
+      <div class="player-lyrics">
+        <p
+          v-if="lyricError"
+          class="lyrics-error"
+          role="alert"
         >
-          <ShaderProgressBar
-            v-if="progressEffectEnabled"
-            :progress="progress / 100"
-            :colors="paletteColors"
-            :playing="isPlaying"
-            :scrubbing="isScrubbing"
-            :hovered="isProgressHovered"
-            :lyric-tick="lyricTick"
-            :filament="filamentConfig"
-          />
+          {{ lyricError }}
+        </p>
+
+        <div class="lyrics-wrapper">
+          <div
+            v-if="isTimeSynced && parsed"
+            ref="lyricsContainer"
+            class="lyrics-scroll"
+            :class="{ 'lyrics-scroll--dragging': isLyricsDragging }"
+          >
+            <div class="lyrics-pad">
+              <div
+                v-for="(line, i) in parsed"
+                :key="i"
+                :role="line.text ? 'button' : undefined"
+                :tabindex="line.text ? 0 : -1"
+                :aria-hidden="line.text ? undefined : 'true'"
+                :data-lyric-index="i"
+                class="lyric-line"
+                :class="{
+                  'lyric-line--word-timed': line.wordTimed,
+                  'lyric-line--active': i === currentLineIndex,
+                  'lyric-line--blank': !line.text,
+                }"
+                :aria-label="t('player.playFromTime', { time: formatPlaybackTime(line.time) })"
+                :aria-current="i === currentLineIndex ? 'true' : undefined"
+                @click="handleLyricClick(line)"
+                @keydown.enter.self.prevent="handleLyricClick(line)"
+                @keydown.space.self.prevent="handleLyricClick(line)"
+              >
+                <span
+                  class="lyric-text"
+                  :lang="lyricLang(line.text)"
+                >
+                  <template
+                    v-for="chunk in lineLayouts[i]"
+                    :key="chunk.index"
+                  >
+                    <ruby
+                      v-if="chunk.segment.ruby || isRubyEditable(chunk.segment)"
+                      class="lyric-ruby"
+                      :class="{
+                        'lyric-ruby--editable': isRubyEditable(chunk.segment),
+                        'lyric-ruby--explicit': isFuriganaEditing && chunk.segment.explicit,
+                      }"
+                      @click="handleRubyClick($event, line.id, chunk.index, chunk.segment)"
+                    ><span
+                      v-for="(piece, k) in chunk.pieces"
+                      :key="k"
+                      class="lyric-word"
+                      :data-begin="piece.begin"
+                      :data-end="piece.end"
+                    >{{ piece.text }}</span><rt
+                      v-if="chunk.rubyPieces && !isEditingReading(line.id, chunk.index)"
+                    ><span
+                      v-for="(beat, k) in chunk.rubyPieces"
+                      :key="k"
+                      class="lyric-word"
+                      :data-begin="beat.begin"
+                      :data-end="beat.end"
+                    >{{ beat.text }}</span></rt><rt
+                      v-else
+                      class="lyric-word"
+                      :data-begin="chunk.begin"
+                      :data-end="chunk.end"
+                    ><input
+                      v-if="isEditingReading(line.id, chunk.index)"
+                      v-model="editingReadingValue"
+                      class="lyric-ruby-input"
+                      :aria-label="t('player.lyrics.readingFor', { text: chunk.segment.text })"
+                      @click.stop
+                      @keydown.stop
+                      @keydown.enter="handleReadingEnter"
+                      @keydown.esc.prevent="cancelReadingEdit"
+                      @blur="cancelReadingEdit"
+                    ><template v-else>{{ chunk.segment.ruby }}</template></rt></ruby>
+                    <template v-else><span
+                      v-for="(piece, k) in chunk.pieces"
+                      :key="k"
+                      class="lyric-word"
+                      :data-begin="piece.begin"
+                      :data-end="piece.end"
+                    >{{ piece.text }}</span></template>
+                  </template>
+                </span>
+                <span
+                  v-if="line.background.length > 0"
+                  class="lyric-background"
+                  :lang="lyricLang(line.text)"
+                ><span
+                  v-for="(word, k) in line.background"
+                  :key="k"
+                  class="lyric-word"
+                  :data-begin="word.begin"
+                  :data-end="word.end"
+                >{{ word.text }}</span></span>
+                <span
+                  v-for="(translation, j) in line.translations"
+                  :key="j"
+                  class="lyric-translation"
+                >{{ translation }}</span>
+              </div>
+            </div>
+          </div>
+
+          <div
+            v-else-if="hasLyrics"
+            ref="lyricsContainer"
+            class="lyrics-scroll"
+            :class="{ 'lyrics-scroll--dragging': isLyricsDragging }"
+          >
+            <p class="lyrics-plain">
+              {{ plainText }}
+            </p>
+          </div>
+
           <div
             v-else
-            class="plain-progress"
-            :class="{ 'plain-progress--active': isProgressHovered || isScrubbing }"
+            class="lyrics-empty"
           >
-            <div class="plain-progress__track" />
-            <div
-              class="plain-progress__fill"
-              :style="{ width: `${progress}%` }"
-            />
-            <div
-              class="plain-progress__thumb"
-              :style="{ left: `${progress}%` }"
-            />
-          </div>
-          <ProgressPreviewTooltip
-            :lyric="previewTooltipLyric"
-            :ratio="previewRatio"
-            :time-label="previewTooltipTimeLabel"
-            :track-element="progressTrack"
-            :visible="previewTooltipVisible"
-          />
-        </div>
-        <div class="progress-time time-code">
-          <span>{{ formattedTime(displayedCurrentTime) }}</span>
-          <span>{{ formattedTime(duration) }}</span>
-        </div>
-
-        <div class="controls-row">
-          <div class="controls-side controls-side--left">
-            <button
-              type="button"
-              class="ctrl-btn ctrl-btn--sm"
-              :class="{ 'ctrl-btn--active': playMode !== 'sequence' }"
-              :aria-label="playModeLabel"
-              @click="cyclePlayMode"
-            >
+            <span class="empty-icon">
               <span
-                :class="playModeIcon"
+                class="i-jannchie-text"
                 aria-hidden="true"
               />
-            </button>
-          </div>
-
-          <div class="controls-center">
-            <button
-              type="button"
-              class="ctrl-btn ctrl-btn--md"
-              :aria-label="t('common.actions.previousTrack')"
-              @click="handlePrev"
-            >
-              <span
-                class="i-jannchie-fill-skip-back"
-                aria-hidden="true"
-              />
-            </button>
-            <button
-              type="button"
-              class="ctrl-btn-play"
-              :aria-label="isPlaying ? t('common.actions.pause') : t('common.actions.play')"
-              @click="togglePlayPause"
-            >
-              <span
-                :class="isPlaying ? 'i-jannchie-fill-pause' : 'i-jannchie-fill-play'"
-                aria-hidden="true"
-              />
-            </button>
-            <button
-              type="button"
-              class="ctrl-btn ctrl-btn--md"
-              :aria-label="t('common.actions.nextTrack')"
-              @click="handleNext"
-            >
-              <span
-                class="i-jannchie-fill-skip-forward"
-                aria-hidden="true"
-              />
-            </button>
-          </div>
-
-          <div class="controls-side controls-side--right">
-            <div class="player-actions">
-              <button
-                v-if="currentTrack && isTimeSynced && hasJapanese"
-                type="button"
-                class="ctrl-btn ctrl-btn--sm"
-                :class="{ 'ctrl-btn--active': isFuriganaEnabled }"
-                :aria-label="t('player.lyrics.furigana')"
-                :aria-pressed="isFuriganaEnabled"
-                :title="t('player.lyrics.furigana')"
-                @click="toggleFurigana"
-              >
-                <span
-                  class="i-jannchie-language-hiragana"
-                  aria-hidden="true"
-                />
-              </button>
-              <button
-                v-if="currentTrack && hasLyrics && !isGuest"
-                type="button"
-                class="ctrl-btn ctrl-btn--sm"
-                :class="{ 'ctrl-btn--active': isLyricsToolbarOpen }"
-                :aria-label="isLyricsToolbarOpen ? t('player.lyrics.hideTools') : t('player.lyrics.showTools')"
-                :aria-expanded="isLyricsToolbarOpen"
-                :title="isLyricsToolbarOpen ? t('player.lyrics.hideTools') : t('player.lyrics.showTools')"
-                @click="toggleLyricsToolbar"
-              >
-                <span
-                  class="i-jannchie-sliders"
-                  aria-hidden="true"
-                />
-              </button>
-              <button
-                v-if="!isGuest"
-                type="button"
-                class="ctrl-btn ctrl-btn--sm"
-                :aria-label="t('common.actions.editMetadata')"
-                :disabled="!currentTrack"
-                @click="openEdit"
-              >
-                <span
-                  class="i-jannchie-edit"
-                  aria-hidden="true"
-                />
-              </button>
-            </div>
-            <div class="volume-control">
-              <button
-                type="button"
-                class="ctrl-btn ctrl-btn--sm"
-                :aria-label="muted ? t('common.actions.unmute') : t('common.actions.mute')"
-                :aria-pressed="muted"
-                @click="toggleMute"
-              >
-                <span
-                  :class="volumeIcon"
-                  aria-hidden="true"
-                />
-              </button>
-              <input
-                ref="volumeSlider"
-                class="volume-slider"
-                :aria-label="t('common.actions.volume')"
-                max="100"
-                min="0"
-                step="1"
-                type="range"
-                :value="Math.round(effectiveVolume * 100)"
-                :style="volumeSliderStyle"
-                @input="handleVolumeInput"
-                @change="handleVolumeCommit"
-                @pointerdown="handleVolumePointerDown"
-                @pointerup="handleVolumeCommit"
-              >
-            </div>
+            </span>
+            <p class="lyrics-empty__text">
+              {{ t('player.noLyricsAvailable') }}
+            </p>
           </div>
         </div>
       </div>
     </div>
+
+    <!-- The same keys as the player bar, with a taller waveform -->
+    <footer class="player-controls">
+      <div class="seek">
+        <WaveformProgress
+          class="seek__wave"
+          :track-id="resolvedCurrentTrackId"
+          :current-time="currentTime"
+          :duration="duration"
+          :lyric-at="lyricAt"
+          :load="isPlaying"
+          @seek="requestSeek"
+          @scrub="scrubTime = $event"
+        />
+        <span class="seek__time seek__time--now">{{ formatPlaybackTime(displayedCurrentTime) }}</span>
+        <span class="seek__time seek__time--total">{{ formatPlaybackTime(duration) }}</span>
+      </div>
+
+      <div class="controls-row">
+        <div class="transport">
+          <IconButton
+            :icon="playModeIcon"
+            :active="playMode !== 'sequence'"
+            :aria-label="playModeLabel"
+            :title="playModeLabel"
+            @click="cyclePlayMode"
+          />
+          <IconButton
+            class="transport__skip"
+            icon="i-jannchie-fill-skip-back"
+            :aria-label="t('common.actions.previousTrack')"
+            :title="`${t('common.actions.previousTrack')} (P)`"
+            @click="handlePrev"
+          />
+          <IconButton
+            class="transport__play"
+            :icon="isPlaying ? 'i-jannchie-fill-pause' : 'i-jannchie-fill-play'"
+            tone="primary"
+            round
+            :aria-label="isPlaying ? t('common.actions.pause') : t('common.actions.play')"
+            :title="`${isPlaying ? t('common.actions.pause') : t('common.actions.play')} (${t('shortcuts.space')})`"
+            @click="togglePlayPause"
+          />
+          <IconButton
+            class="transport__skip"
+            icon="i-jannchie-fill-skip-forward"
+            :aria-label="t('common.actions.nextTrack')"
+            :title="`${t('common.actions.nextTrack')} (N)`"
+            @click="handleNext"
+          />
+          <IconButton
+            icon="i-jannchie-list-music"
+            :active="isQueueOpen"
+            :aria-label="t('player.toggleQueue')"
+            :aria-expanded="isQueueOpen"
+            :title="`${t('player.toggleQueue')} (Q)`"
+            @click="toggleQueuePanel"
+          />
+        </div>
+      </div>
+    </footer>
+
     <MetadataEditDialog
       :open="isEditOpen"
       :track="currentTrack"
       @close="closeEdit"
     />
-    <ShaderProgressControls
-      v-if="isDev && !isMobile"
-      v-model="filamentConfig"
-    />
   </section>
 </template>
 
 <style scoped>
+/* The page fills the shell's panel (the whole screen on a phone): a strip of
+   chrome, the cover beside the lyrics, and the transport underneath. */
 .player-page {
   --player-safe-top: env(safe-area-inset-top, 0px);
   --player-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --player-pad: var(--page-pad);
+  /* Half of what an icon button is wider than its glyph, so the glyphs of the
+     top strip line up with the content edge. */
+  --top-inset: 0.5rem;
+  /* Room kept under the cover for the title, artist and specs. */
+  --info-h: 7rem;
+  --lyric-size: 1.1875rem;
+  /* Words of the sung line that are still to come. */
+  --lyric-rest: var(--text-2);
+  /* The fills of controls, as veils over the tinted page instead of fixed
+     greys, so they stay the same step above it whatever the cover's colour. */
+  --surface-2: color-mix(in srgb, var(--text) 5%, transparent);
+  --surface-3: color-mix(in srgb, var(--text) 8%, transparent);
+  --surface-4: color-mix(in srgb, var(--text) 12%, transparent);
 
-  position: relative;
-  height: var(--player-viewport-height, 100svh);
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding-top: var(--player-safe-top);
   overflow: hidden;
   box-sizing: border-box;
   overscroll-behavior: none;
+  /* The panel, with a breath of the cover's colour. */
+  position: relative;
+  isolation: isolate;
+  background-color: var(--surface);
+}
+
+@media (pointer: coarse) {
+  .player-page {
+    --top-inset: 0.8125rem;
+  }
 }
 
 @media (min-width: 768px) {
   .player-page {
-    height: calc(100dvh - 3.5rem);
+    --info-h: 8rem;
+    --lyric-size: clamp(1.1875rem, 0.95rem + 0.5vw, 1.5rem);
+
+    /* The shell keeps the panel clear of the status bar. */
+    padding-top: 0;
   }
 }
 
-/* ---- Back button ---- */
-.player-back {
-  position: absolute;
-  top: calc(0.75rem + var(--player-safe-top));
-  left: 0.75rem;
-  z-index: 20;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 2.5rem;
-  height: 2.5rem;
-  border: none;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.06);
-  color: var(--text-primary);
-  font-size: 1.375rem;
-  cursor: pointer;
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  transition: background 0.15s ease;
-}
-
-.player-back:hover {
-  background: rgba(255, 255, 255, 0.12);
-}
-
-@media (min-width: 768px) {
-  .player-back {
-    display: none;
-  }
-}
-
-/* ---- Background ---- */
+/* ---- Top strip ---- */
+/* ---- Background: the gradient fills the page, the content sits above ---- */
 .bg-shader {
-  position: fixed;
+  position: absolute;
   inset: 0;
-  overflow: hidden;
   z-index: 0;
+  overflow: hidden;
   pointer-events: none;
-  background: #0e0e10;
+  background: var(--surface);
   animation: bg-shader-fade 700ms ease-out;
   transition: filter 1500ms ease;
 }
+
 .bg-shader--paused {
   filter: saturate(0.45) brightness(0.72);
 }
+
 .shader-canvas {
   position: absolute !important;
   inset: 0;
@@ -1253,9 +892,14 @@ onUnmounted(() => {
 }
 
 @keyframes bg-shader-fade {
-  from { opacity: 0; }
-  to { opacity: 1; }
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
+
 .bg-cover-image {
   position: absolute;
   inset: -60px;
@@ -1266,299 +910,341 @@ onUnmounted(() => {
   transform: scale(1.3);
   mix-blend-mode: soft-light;
 }
+
+/* Darkens toward the bottom so the lyrics and keys stay readable. */
 .bg-cover-overlay {
   position: absolute;
   inset: 0;
   background: linear-gradient(
     180deg,
-    rgba(14, 14, 16, 0.25) 0%,
-    rgba(14, 14, 16, 0.55) 55%,
-    rgba(14, 14, 16, 0.85) 100%
+    color-mix(in srgb, var(--surface) 25%, transparent) 0%,
+    color-mix(in srgb, var(--surface) 55%, transparent) 55%,
+    color-mix(in srgb, var(--surface) 85%, transparent) 100%
   );
 }
 
-/* ---- Layout ---- */
-.player-layout {
+.player-top,
+.player-main,
+.player-controls {
   position: relative;
   z-index: 1;
+}
+
+.player-top {
   display: flex;
-  flex-direction: column;
-  height: 100%;
-  padding:
-    calc(0.75rem + var(--player-safe-top))
-    1rem
-    calc(0.75rem + var(--player-safe-bottom));
-  overflow: hidden;
-  max-width: 80rem;
-  margin: 0 auto;
-  box-sizing: border-box;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 0.75rem;
+  min-height: 3rem;
+  padding: 0 calc(var(--player-pad) - var(--top-inset));
+}
+
+.player-top__back {
+  margin-right: auto;
+}
+
+.player-top__actions {
+  display: flex;
+  align-items: center;
+  gap: 0.125rem;
 }
 
 @media (min-width: 768px) {
-  .player-layout {
-    padding:
-      calc(2.5rem + var(--player-safe-top))
-      3rem
-      2.5rem;
+  .player-top {
+    min-height: 3.25rem;
   }
 }
 
-@media (min-width: 1200px) {
-  .player-layout {
-    padding:
-      calc(2.5rem + var(--player-safe-top))
-      4rem
-      2.5rem;
-  }
-}
-
+/* ---- Cover and track ---- */
 .player-main {
-  flex: 1;
   display: flex;
+  flex: 1;
   flex-direction: column;
-  gap: 1rem;
+  min-height: 0;
+  padding: 0.25rem var(--player-pad) 0;
+}
+
+/* The cover is a square as large as the space allows on either axis, with the
+   track's name under it. */
+.player-now {
+  container-type: size;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
   min-height: 0;
 }
 
-/* ---- Mobile: horizontal compact ---- */
-.player-left {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
+.now {
+  width: max(4rem, min(100cqw, 100cqh - var(--info-h), 34rem));
+  min-width: 0;
 }
 
 .cover-art {
-  width: 64px;
-  aspect-ratio: 1;
+  --cover-radius: var(--radius-lg);
 }
 
-@media (min-width: 400px) {
-  .cover-art {
-    width: 80px;
-  }
-}
-
-/* ---- Track info (always above lyrics) ---- */
 .track-info {
-  flex-shrink: 0;
-  text-align: center;
+  min-width: 0;
+  margin-top: 1rem;
 }
 
 .track-title {
-  font-size: 1rem;
-  font-weight: 600;
-  color: var(--text-primary);
+  display: -webkit-box;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-size: 1.25rem;
+  font-weight: 500;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  color: var(--text);
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
+
 .track-artist {
-  font-size: 0.8125rem;
-  color: rgba(255, 255, 255, 0.6);
-  margin-top: 0.125rem;
   overflow: hidden;
+  margin-top: 0.25rem;
+  font-size: 0.875rem;
+  color: var(--text-2);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
 .track-specs {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  overflow: hidden;
+  margin-top: 0.375rem;
   font-size: 0.75rem;
-  color: rgba(255, 255, 255, 0.4);
-  margin-top: 0.25rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.track-specs > span:last-child {
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.375rem;
 }
 
 .track-source {
-  color: rgba(255, 255, 255, 0.6);
-}
-
-.lyrics-toolbar {
   flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.5rem;
-  flex-wrap: wrap;
 }
 
-.lyrics-offset-control {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
+/* A phone showing lyrics gives them the height: the cover shrinks to a
+   thumbnail beside the title. Without lyrics the cover keeps the screen. */
+@media (max-width: 767.98px) {
+  .player-page--lyrics .player-now {
+    container-type: normal;
+    display: block;
+    flex: none;
+  }
+
+  .player-page--lyrics .now {
+    display: grid;
+    grid-template-columns: 4rem minmax(0, 1fr);
+    align-items: center;
+    gap: 0.75rem;
+    width: auto;
+  }
+
+  .player-page--lyrics .cover-art {
+    --cover-radius: var(--radius-md);
+  }
+
+  .player-page--lyrics .track-info {
+    margin-top: 0;
+  }
+
+  .player-page--lyrics .track-title {
+    display: block;
+    font-size: 1rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    overflow-wrap: normal;
+  }
+
+  .player-page--lyrics .track-artist {
+    margin-top: 0.0625rem;
+    font-size: 0.8125rem;
+  }
+
+  .player-page--lyrics .track-specs {
+    margin-top: 0.125rem;
+  }
+
+  .player-page--lyrics .player-lyrics {
+    flex: 1;
+  }
 }
 
-.lyrics-tool-btn,
-.lyrics-offset-field {
-  min-height: 2rem;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(255, 255, 255, 0.06);
-  color: rgba(255, 255, 255, 0.6);
-  border-radius: 0.5rem;
-}
-
-.lyrics-tool-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.35rem;
-  padding: 0 0.7rem;
-  cursor: pointer;
-  font-size: 0.8125rem;
-  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
-}
-
-.lyrics-tool-btn:hover:not(:disabled) {
-  border-color: rgba(255, 255, 255, 0.24);
-  background: rgba(255, 255, 255, 0.1);
-  color: white;
-}
-
-.lyrics-tool-btn:disabled {
-  cursor: not-allowed;
-  opacity: 0.45;
-}
-
-.lyrics-tool-btn--icon {
-  width: 2rem;
-  padding: 0;
-}
-
-.lyrics-tool-btn--active {
-  border-color: rgba(255, 255, 255, 0.32);
-  background: rgba(255, 255, 255, 0.16);
-  color: white;
-}
-
-.lyrics-furigana-control {
-  display: inline-flex;
-  gap: 0.35rem;
-}
-
-.lyrics-offset-field {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  padding: 0 0.55rem;
-  font-size: 0.75rem;
-  color: rgba(255, 255, 255, 0.6);
-}
-
-.lyrics-offset-field input {
-  width: 4.5rem;
-  border: none;
-  background: transparent;
-  color: white;
-  font: inherit;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-  outline: none;
-}
-
-.lyrics-offset-field input:disabled {
-  cursor: not-allowed;
-}
-
-.lyrics-offset-unit {
-  color: rgba(255, 255, 255, 0.4);
-}
-
-.lyrics-saving {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 2rem;
-  color: rgba(255, 255, 255, 0.6);
-}
-
-.lyrics-error {
-  flex-shrink: 0;
-  text-align: center;
-  font-size: 0.75rem;
-  color: #fca5a5;
-}
-
-/* ---- Right panel ---- */
-.player-right {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-}
-
-/* ---- Desktop: side by side ---- */
 @media (min-width: 768px) {
   .player-main {
-    flex-direction: row;
-    gap: 3.5rem;
-    align-items: stretch;
-  }
-
-  .player-left {
-    width: 40%;
-    max-width: 400px;
-    flex-shrink: 0;
-    align-items: center;
-    justify-content: center;
-  }
-
-  .cover-art {
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+    grid-template-rows: minmax(0, 1fr);
+    gap: clamp(2rem, 5vw, 4.5rem);
     width: 100%;
-    height: auto;
-    aspect-ratio: 1;
-  }
-
-  .player-right {
-    flex: 1;
-    gap: 0.75rem;
+    max-width: 78rem;
+    margin-inline: auto;
+    padding-top: 0.5rem;
+    box-sizing: border-box;
   }
 
   .track-info {
-    text-align: left;
+    margin-top: 1.25rem;
   }
+
   .track-title {
     font-size: 1.375rem;
   }
-  .track-artist {
-    font-size: 0.9375rem;
-    margin-top: 0.25rem;
+}
+
+/* ---- Lyrics ---- */
+.player-lyrics {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+@media (min-width: 768px) {
+  .player-lyrics {
+    max-width: 40rem;
   }
-  .track-specs {
-    font-size: 0.8125rem;
-  }
+}
+
+/* ---- Lyric tools ---- */
+/* Under the strip, in line with the content. */
+.lyrics-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  order: 1;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  padding: 0.25rem var(--top-inset) 0.5rem;
+  box-sizing: border-box;
+}
+
+/* In the strip itself, beside the toggle that opens them. */
+@media (min-width: 1024px) {
   .lyrics-toolbar {
-    justify-content: flex-start;
-  }
-  .lyrics-error {
-    text-align: left;
-  }
-}
-
-@media (min-width: 1200px) {
-  .player-left {
-    max-width: 440px;
+    flex-wrap: nowrap;
+    order: 0;
+    width: auto;
+    padding: 0;
   }
 }
 
-/* ---- Lyrics wrapper with fade edges ---- */
+/* One filled control in three cells: step back, the amount, step forward. */
+.lyrics-offset {
+  display: inline-flex;
+  align-items: stretch;
+  height: 1.75rem;
+  padding: 2px;
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  box-sizing: border-box;
+  font-size: 0.8125rem;
+  color: var(--text-2);
+  transition: box-shadow var(--duration-fast) var(--ease);
+}
+
+.lyrics-offset:has(input:focus) {
+  box-shadow: var(--focus-ring);
+}
+
+.lyrics-offset__step {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.5rem;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  font-size: 0.875rem;
+  color: inherit;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease),
+    color var(--duration-fast) var(--ease);
+}
+
+.lyrics-offset__step:hover:not(:disabled) {
+  background: var(--surface-4);
+  color: var(--text);
+}
+
+.lyrics-offset__step:disabled {
+  color: var(--text-disabled);
+  cursor: not-allowed;
+}
+
+.lyrics-offset__field {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0 0.5rem;
+}
+
+.lyrics-offset__field input {
+  width: 3rem;
+  padding: 0;
+  border: none;
+  background: transparent;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  text-align: right;
+  outline: none;
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+
+.lyrics-offset__field input::-webkit-inner-spin-button,
+.lyrics-offset__field input::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.lyrics-offset__unit {
+  color: var(--text-3);
+}
+
+@media (pointer: coarse) {
+  .lyrics-offset {
+    height: 2.25rem;
+  }
+
+  .lyrics-offset__step {
+    width: 2.25rem;
+  }
+}
+
+.lyrics-error {
+  margin-top: 0.5rem;
+  font-size: 0.8125rem;
+  color: var(--danger);
+}
+
 .lyrics-wrapper {
   flex: 1;
   min-height: 0;
-  position: relative;
-  -webkit-mask-image: linear-gradient(to bottom, transparent, black 2.5rem, black calc(100% - 2.5rem), transparent);
-  mask-image: linear-gradient(to bottom, transparent, black 2.5rem, black calc(100% - 2.5rem), transparent);
+  margin-top: 0.5rem;
 }
 
 .lyrics-scroll {
   height: 100%;
   overflow-y: auto;
   scrollbar-width: none;
+  /* Lines leave through a short fade instead of being cut mid-glyph. */
+  -webkit-mask-image: linear-gradient(to bottom, transparent, black 1.5rem, black calc(100% - 3rem), transparent);
+  mask-image: linear-gradient(to bottom, transparent, black 1.5rem, black calc(100% - 3rem), transparent);
 }
 /* Doubled class outranks .lyric-line's pointer cursor. */
 .lyrics-scroll.lyrics-scroll--dragging,
@@ -1573,37 +1259,44 @@ onUnmounted(() => {
 }
 
 .lyrics-pad {
-  padding: 2.5rem 0 6rem;
+  padding: 1.5rem 0 45%;
 }
 
+/* The sung line is told apart by colour alone, so nothing re-wraps or moves
+   as it changes. */
 .lyric-line {
   display: block;
-  text-align: left;
   width: 100%;
-  padding: 0.3rem 0;
+  padding: 0.45em 0;
+  font-size: var(--lyric-size);
+  font-weight: 400;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+  color: var(--text-3);
+  text-align: left;
   cursor: pointer;
-  transition: all 0.3s ease;
-  border: none;
-  background: none;
-  font-family: inherit;
-  font-weight: 300;
-  line-height: 1.7;
+  transition: color var(--duration-base) var(--ease);
 }
-.lyric-line--active {
-  color: var(--text-primary);
-  font-size: 1.3125rem;
-  font-weight: 500;
+/* Only where hovering exists: on touch the state would stick to the last tapped line. */
+@media (hover: hover) {
+  .lyric-line:hover {
+    color: var(--text-2);
+  }
 }
-.lyric-line--past {
-  color: rgba(255, 255, 255, 0.45);
-  font-size: 1.0625rem;
+.lyric-line--active,
+.lyric-line--active:hover {
+  color: var(--text);
 }
-.lyric-line--future {
-  color: rgba(255, 255, 255, 0.45);
-  font-size: 1.0625rem;
+.lyric-line:focus-visible {
+  border-radius: var(--radius-sm);
+  outline-offset: -2px;
 }
-.lyric-line:hover {
-  color: rgba(255, 255, 255, 0.65);
+/* A blank line in the lyrics (an instrumental break) is just a gap: it keeps
+   its slot so the line indices still line up, but shows and does nothing. */
+.lyric-line--blank {
+  height: 0.75rem;
+  padding: 0;
+  pointer-events: none;
 }
 .lyric-text,
 .lyric-translation,
@@ -1611,47 +1304,52 @@ onUnmounted(() => {
   display: block;
 }
 .lyric-background {
-  font-size: 0.75em;
-  line-height: 1.5;
+  font-size: 0.8em;
   opacity: 0.8;
 }
-/* The active word-timed line fills in word by word: a soft edge sweeps across each piece as
-   its progress --p goes from 0 to 1. */
+/* The active word-timed line fills in word by word: a tight edge crosses each
+   piece as its progress --p goes from 0 to 1. */
 .lyric-line--word-timed.lyric-line--active {
-  color: rgba(255, 255, 255, 0.45);
+  color: var(--lyric-rest);
 }
 .lyric-line--word-timed.lyric-line--active .lyric-word[data-begin] {
   background-image: linear-gradient(
     90deg,
-    var(--text-primary) calc(var(--p, 0) * (100% + 0.5em) - 0.5em),
-    rgba(255, 255, 255, 0.45) calc(var(--p, 0) * (100% + 0.5em))
+    var(--text) calc(var(--p, 0) * (100% + 0.15em) - 0.15em),
+    var(--lyric-rest) calc(var(--p, 0) * (100% + 0.15em))
   );
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
 }
 .lyric-translation {
-  font-size: 0.8em;
-  font-weight: 300;
-  line-height: 1.5;
-  opacity: 0.7;
+  margin-top: 0.3em;
+  font-size: 0.78em;
+  font-weight: 400;
+  line-height: 1.45;
+  letter-spacing: 0;
+  color: var(--text-3);
+}
+.lyric-line--active .lyric-translation {
+  color: var(--text-2);
 }
 /* Japanese lines get Japanese glyph forms instead of the SC font's Chinese ones. */
 .lyric-text:lang(ja) {
   font-family: 'Hiragino Sans', 'Noto Sans JP', 'Yu Gothic UI', 'Meiryo', var(--font-sans);
 }
 .lyric-ruby rt {
-  font-size: 0.5em;
+  font-size: 0.48em;
   font-weight: 400;
-  opacity: 0.75;
+  letter-spacing: 0;
+  opacity: 0.8;
 }
 .lyric-ruby--editable {
+  border-radius: var(--radius-sm);
   cursor: text;
-  border-radius: 0.2em;
-  transition: background 0.15s ease;
+  transition: background-color var(--duration-fast) var(--ease);
 }
 .lyric-ruby--editable:hover {
-  background: rgba(255, 255, 255, 0.1);
+  background: var(--surface-3);
 }
 /* Readings set by hand stay fully opaque so they read as confirmed. */
 .lyric-ruby--explicit rt {
@@ -1660,244 +1358,124 @@ onUnmounted(() => {
 .lyric-ruby-input {
   width: 5em;
   padding: 0 0.2em;
-  border: 1px solid rgba(255, 255, 255, 0.35);
-  border-radius: 0.25em;
-  background: rgba(0, 0, 0, 0.45);
-  color: white;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: var(--surface-3);
+  box-shadow: var(--focus-ring);
   font: inherit;
+  color: var(--text);
   text-align: center;
   outline: none;
 }
 
 .lyrics-plain {
-  font-size: 1.0625rem;
-  font-weight: 300;
-  color: rgba(255, 255, 255, 0.4);
-  line-height: 2;
+  padding: 1.5rem 0 3rem;
+  font-size: 1rem;
+  line-height: 1.8;
+  color: var(--text-2);
   white-space: pre-wrap;
   word-break: break-word;
-  padding: 2.5rem 0;
 }
 
+/* No lyrics: one quiet line on a phone, an empty state in the column beside
+   the cover. */
 .lyrics-empty {
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
+  padding: 0.25rem 0 0.75rem;
 }
 
-/* ---- Bottom controls ---- */
-.player-bottom {
-  flex-shrink: 0;
-  padding-top: 0.5rem;
-}
-
-.progress-hit {
-  padding: 0.375rem 0;
-  cursor: pointer;
-}
-
-.plain-progress {
-  position: relative;
-  height: 6px;
-  width: 100%;
-  transition: height 180ms ease;
-}
-.plain-progress--active {
-  height: 10px;
-}
-.plain-progress__track {
-  position: absolute;
-  inset: 50% 0 auto 0;
-  height: 2px;
-  transform: translateY(-50%);
-  background: rgba(255, 255, 255, 0.18);
-  border-radius: 999px;
-  transition: height 180ms ease;
-}
-.plain-progress--active .plain-progress__track {
-  height: 3px;
-}
-.plain-progress__fill {
-  position: absolute;
-  top: 50%;
-  left: 0;
-  height: 2px;
-  transform: translateY(-50%);
-  background: var(--accent, #fff);
-  border-radius: 999px;
-  transition: height 180ms ease;
-}
-.plain-progress--active .plain-progress__fill {
-  height: 3px;
-}
-.plain-progress__thumb {
-  position: absolute;
-  top: 50%;
-  width: 10px;
-  height: 10px;
-  margin-left: -5px;
-  border-radius: 50%;
-  background: var(--accent, #fff);
-  transform: translateY(-50%) scale(0);
-  transition: transform 180ms ease;
-  box-shadow: 0 0 0 3px rgba(0, 0, 0, 0.35);
-}
-.plain-progress--active .plain-progress__thumb {
-  transform: translateY(-50%) scale(1);
-}
-
-.progress-time {
-  display: flex;
-  justify-content: space-between;
-  font-size: 11px;
-  color: rgba(255, 255, 255, 0.45);
-  margin-top: 0.125rem;
-}
-
-.controls-row {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.75rem;
-  margin-top: 0.375rem;
-}
-
-/* Both sides are equal-width columns so the transport stays centered. */
-.controls-side {
-  display: flex;
-  align-items: center;
-  gap: 0.25rem;
-  flex: 1 1 0;
-  min-width: 0;
-}
-
-.controls-side--right {
-  justify-content: flex-end;
-}
-
-/* Mobile lifts the lyric/edit actions to the top-right corner, opposite the
-   back button, and drops the volume control (hardware volume covers it), so
-   the right column is only a spacer. */
-.player-actions {
-  position: absolute;
-  top: calc(0.75rem + var(--player-safe-top));
-  right: 0.75rem;
-  z-index: 20;
-  display: flex;
-  align-items: center;
-  gap: 0.25rem;
-}
-
-.player-actions .ctrl-btn {
-  min-width: 2.25rem;
-  color: rgba(255, 255, 255, 0.7);
-}
-
-.volume-control {
+.lyrics-empty .empty-icon {
   display: none;
-  align-items: center;
-  gap: 0.25rem;
 }
 
-.controls-center {
-  display: flex;
-  align-items: center;
-  gap: 1rem;
+.lyrics-empty__text {
+  font-size: 0.8125rem;
+  color: var(--text-3);
 }
 
 @media (min-width: 768px) {
-  .controls-row {
-    justify-content: space-between;
+  .lyrics-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    padding: 0;
   }
-  .player-actions {
-    position: static;
-  }
-  .player-actions .ctrl-btn {
-    min-width: 2.5rem;
-    color: rgba(255, 255, 255, 0.45);
-  }
-  .volume-control {
+
+  .lyrics-empty .empty-icon {
     display: flex;
   }
-  .controls-center {
-    gap: 1.25rem;
+
+  .lyrics-empty__text {
+    font-size: 0.875rem;
+    color: var(--text-2);
   }
 }
 
-.ctrl-btn {
-  background: none;
-  border: none;
-  border-radius: 999px;
-  cursor: pointer;
-  color: rgba(255, 255, 255, 0.45);
-  transition: color 0.15s ease, background 0.15s ease, transform 0.1s ease;
+/* ---- Bottom controls ---- */
+.player-controls {
+  flex-shrink: 0;
+  padding: 0.5rem var(--player-pad) calc(0.75rem + var(--player-safe-bottom));
+}
+
+/* The waveform with the times under its ends; beside it from 768px on. */
+.seek {
+  display: grid;
+  grid-template:
+    'wave wave' auto
+    'now total' auto / 1fr 1fr;
+  row-gap: 0.375rem;
+}
+
+.seek__wave {
+  --wave-h: 2.5rem;
+
+  grid-area: wave;
+}
+
+.seek__time {
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-3);
+}
+
+.seek__time--now {
+  grid-area: now;
+}
+
+.seek__time--total {
+  grid-area: total;
+  text-align: right;
+}
+
+.controls-row {
+  margin-top: 0.25rem;
+}
+
+.transport {
   display: flex;
   align-items: center;
-  justify-content: center;
-  min-width: 2.5rem;
-  min-height: 2.5rem;
-  padding: 0.25rem;
+  justify-content: space-between;
 }
-.ctrl-btn:hover { color: rgba(255, 255, 255, 0.8); background: rgba(255, 255, 255, 0.06); }
-.ctrl-btn:active:not(:disabled) { transform: scale(0.94); }
-.ctrl-btn:disabled { opacity: 0.35; cursor: not-allowed; }
-.ctrl-btn:disabled:hover { background: none; }
-.ctrl-btn--sm { font-size: 1.125rem; }
-.ctrl-btn--md { font-size: 1.5rem; color: rgba(255, 255, 255, 0.65); }
-.ctrl-btn--md:hover {  color: var(--text-primary); }
-.ctrl-btn--active { color: var(--accent) !important; }
 
-.ctrl-btn-play {
+.transport__skip {
   width: 3rem;
   height: 3rem;
-  border-radius: 50%;
-  background: white;
-  border: none;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 1.25rem;
-  color: var(--bg-base);
-  transition: transform 0.1s ease;
+  font-size: 1.5rem;
+  color: var(--text);
 }
-.ctrl-btn-play:hover { transform: scale(1.04); }
-.ctrl-btn-play:active { transform: scale(0.95); }
 
-.volume-slider {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 80px;
-  height: 3px;
-  background: rgba(255, 255, 255, 0.12);
-  border-radius: 2px;
-  outline: none;
-  cursor: pointer;
+.transport__play {
+  width: 3.5rem;
+  height: 3.5rem;
+  font-size: 1.5rem;
 }
-.volume-slider::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: white;
-  cursor: pointer;
-  transition: background 0.15s ease;
-}
-.volume-slider::-webkit-slider-thumb:hover { background: white; }
-.volume-slider::-moz-range-thumb {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: white;
-  border: none;
-  cursor: pointer;
-}
-.volume-slider::-moz-range-track {
-  height: 3px;
-  background: rgba(255, 255, 255, 0.12);
-  border-radius: 2px;
+
+/* From 768px the window-wide player bar stays under this page (see App.vue),
+   so the page shows no second set of keys. */
+@media (min-width: 768px) {
+  .player-controls {
+    display: none;
+  }
 }
 </style>

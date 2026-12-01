@@ -176,34 +176,62 @@ const vocalsStore: VocalsStore = {
     <header class="editor-bar">
       <RouterLink
         to="/player"
-        class="editor-back"
+        class="icon-btn"
         :aria-label="t('lyricsEditor.back')"
+        :title="t('lyricsEditor.back')"
       >
         <span
           class="i-jannchie-arrow-left"
           aria-hidden="true"
         />
       </RouterLink>
+      <!-- Where you are: the tool, then the song it is open on -->
       <div class="editor-title">
-        <span class="editor-kicker">{{ t('lyricsEditor.title') }}</span>
-        <span class="editor-track">{{ track?.title || track?.filename || '' }}<template v-if="track?.artists"> · {{ track.artists }}</template></span>
+        <span class="editor-crumb">{{ t('lyricsEditor.title') }}</span>
+        <span
+          class="editor-crumb editor-crumb--sep"
+          aria-hidden="true"
+        >/</span>
+        <h1 class="page-title">
+          {{ track?.title || track?.filename || '' }}
+        </h1>
+        <span
+          v-if="track?.artists"
+          class="editor-artist"
+        >{{ track.artists }}</span>
       </div>
-      <span
+      <p
         v-if="message"
         class="editor-message editor-message--error"
         role="alert"
-      >{{ message }}</span>
-      <span
+      >
+        {{ message }}
+      </p>
+      <p
         v-else-if="restoredDraft"
         class="editor-message"
-      >{{ t('lyricsEditor.draftRestored') }}</span>
-      <span
+      >
+        {{ t('lyricsEditor.draftRestored') }}
+      </p>
+      <p
+        v-else-if="isDirty"
+        class="editor-message editor-message--unsaved"
+      >
+        <span
+          class="editor-dot"
+          aria-hidden="true"
+        />
+        {{ t('lyricsEditor.unsaved') }}
+      </p>
+      <p
         v-else
         class="editor-message"
-      >{{ isDirty ? t('lyricsEditor.unsaved') : justSaved ? t('lyricsEditor.saved') : '' }}</span>
+      >
+        {{ justSaved ? t('lyricsEditor.saved') : '' }}
+      </p>
       <button
         type="button"
-        class="editor-save"
+        class="btn btn--primary btn--sm editor-save"
         :disabled="!isDirty || updateLyrics.isPending.value"
         title="Ctrl+S"
         @click="save"
@@ -223,111 +251,140 @@ const vocalsStore: VocalsStore = {
       :readings="readings"
       :locale="editorLocale"
     />
-    <p
+    <div
       v-else-if="!isLoadingTracks && !track"
-      class="editor-empty"
+      class="empty-state"
     >
-      {{ t('lyricsEditor.notFound') }}
-    </p>
+      <span class="empty-icon">
+        <span
+          class="i-jannchie-music-off"
+          aria-hidden="true"
+        />
+      </span>
+      <p class="empty-title">
+        {{ t('lyricsEditor.notFound') }}
+      </p>
+    </div>
   </div>
 </template>
 
 <style scoped>
+/* Fills the shell's panel, which is the whole screen on a phone. */
 .lyrics-editor-page {
+  /* Half of what the back button is wider than its glyph, so the arrow sits
+     on the editor's 1rem margin. */
+  --bar-inset: 0.5rem;
+
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
-  height: 100dvh;
+  height: 100%;
+  padding-top: env(safe-area-inset-top, 0px);
+  box-sizing: border-box;
+}
+
+@media (pointer: coarse) {
+  .lyrics-editor-page {
+    --bar-inset: 0.8125rem;
+  }
 }
 
 @media (min-width: 768px) {
   .lyrics-editor-page {
-    /* Below the app's top bar. */
-    height: calc(100dvh - 3.5rem - 1px);
+    /* The shell keeps the panel clear of the status bar. */
+    padding-top: 0;
   }
 }
 
+/* One line of chrome: where you are, what state the draft is in, and Save.
+   The editor below is a full-width tool with 1rem margins; the bar keeps to
+   them. */
 .editor-bar {
   display: flex;
   align-items: center;
-  gap: 0.875rem;
-  padding: 0.625rem 1rem;
-  border-bottom: 1px solid var(--border);
-  background: var(--bg-base);
-}
-
-.editor-back {
-  display: grid;
-  place-items: center;
-  width: 2rem;
-  height: 2rem;
-  border-radius: var(--radius-sm);
-  color: var(--text-tertiary);
-  transition: background var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out);
-}
-
-.editor-back:hover {
-  background: var(--bg-hover);
-  color: var(--text-primary);
+  gap: 0.5rem;
+  min-height: 3.25rem;
+  padding: 0.375rem 1rem 0.375rem calc(1rem - var(--bar-inset));
+  border-bottom: 1px solid var(--line);
+  box-sizing: border-box;
 }
 
 .editor-title {
-  display: grid;
-  min-width: 0;
+  display: flex;
+  flex: 0 1 auto;
+  align-items: baseline;
+  gap: 0.5rem;
+  min-width: 4rem;
 }
 
-.editor-kicker {
-  font-size: 0.6875rem;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--accent);
+.editor-crumb {
+  flex-shrink: 0;
+  font-size: 0.8125rem;
+  color: var(--text-3);
+  white-space: nowrap;
 }
 
-.editor-track {
+.editor-crumb--sep {
+  color: var(--text-disabled);
+}
+
+.editor-artist {
+  flex: 0 100 auto;
   overflow: hidden;
-  font-size: 0.9375rem;
+  min-width: 0;
+  font-size: 0.8125rem;
+  color: var(--text-3);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .editor-message {
-  margin-left: auto;
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 0 0 auto;
   font-size: 0.8125rem;
-  color: var(--text-tertiary);
+  color: var(--text-3);
   text-align: right;
 }
 
+.editor-message--unsaved {
+  color: var(--text-2);
+}
+
+.editor-dot {
+  flex-shrink: 0;
+  width: 0.375rem;
+  height: 0.375rem;
+  border-radius: 50%;
+  background: var(--warning);
+}
+
 .editor-message--error {
-  color: #ff8a80;
+  flex-shrink: 1;
+  color: var(--danger);
 }
 
-.editor-save {
-  padding: 0.45rem 1rem;
-  border: 1px solid var(--accent);
-  border-radius: var(--radius-sm);
-  background: var(--accent);
-  color: #fff;
-  font: inherit;
-  font-size: 0.875rem;
-  cursor: pointer;
-  transition: background var(--duration-fast) var(--ease-out), opacity var(--duration-fast) var(--ease-out);
-}
+/* A phone has room for the song and the draft's state, not the rest. */
+@media (max-width: 639px) {
+  .editor-crumb,
+  .editor-artist {
+    display: none;
+  }
 
-.editor-save:hover:not(:disabled) {
-  background: var(--accent-hover);
-}
-
-.editor-save:disabled {
-  opacity: 0.4;
-  cursor: default;
+  .editor-message {
+    flex-shrink: 1;
+    max-width: 45%;
+    font-size: 0.75rem;
+    line-height: 1.3;
+  }
 }
 
 .editor {
   min-height: 0;
 }
 
-.editor-empty {
-  padding: 3rem 1rem;
-  color: var(--text-tertiary);
-  text-align: center;
+.editor-save {
+  flex-shrink: 0;
 }
 </style>

@@ -52,8 +52,9 @@ export default defineConfig({
     }),
     presetWind4(),
   ],
-  shortcuts: {
-    'btn-ghost': 'rounded-xl transition-all text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] active:scale-95',
-    'text-heading': 'font-[Outfit,DM_Sans,system-ui,sans-serif]',
-  },
+  // No shortcuts: shared component classes (.btn, .input, .list-row, ...) are
+  // plain CSS in src/styles/components.css. The tokens in src/style.css also
+  // override the preset theme variables of the same name (--font-sans,
+  // --font-mono, --radius-sm/md/lg), so `font-mono` or `rounded-md` already
+  // follow the design.
 })

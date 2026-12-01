@@ -47,13 +47,15 @@ const lineMarks = computed(() => duration.value > 0
       <svg
         v-if="playing"
         viewBox="1.25 1.25 21.5 21.5"
+        aria-hidden="true"
       ><path d="M11.25 17A2.75 2.75 0 018.53 19.75 2.75 2.75 0 015.75 17V7A2.75 2.75 0 018.47 4.25 2.75 2.75 0 0111.25 7V17zm7 0a2.75 2.75 0 01-2.72 2.75A2.75 2.75 0 0112.75 17V7a2.75 2.75 0 012.72-2.75A2.75 2.75 0 0118.25 7V17z" /></svg>
       <svg
         v-else
         viewBox="1.25 1.25 21.5 21.5"
+        aria-hidden="true"
       ><path d="M7.75 7a1.91 1.91 0 012.86-1.65l8.66 5a1.91 1.91 0 010 3.3l-8.66 5A1.91 1.91 0 017.75 17V7z" /></svg>
     </button>
-    <span class="tb-clock">{{ formatTimecode(now) }}</span>
+    <span class="tb-clock lte-timecode">{{ formatTimecode(now) }}</span>
     <div
       ref="scrub"
       class="tb-scrub"
@@ -71,7 +73,7 @@ const lineMarks = computed(() => duration.value > 0
         :style="{ width: `${duration ? now / duration * 100 : 0}%` }"
       />
     </div>
-    <span class="tb-clock tb-clock--total">{{ formatTimecode(duration) }}</span>
+    <span class="tb-clock tb-clock--total lte-timecode">{{ formatTimecode(duration) }}</span>
     <div
       class="tb-rates"
       role="group"
@@ -81,7 +83,8 @@ const lineMarks = computed(() => duration.value > 0
         v-for="value in RATES"
         :key="value"
         type="button"
-        :class="{ 'tb-rate--on': rate === value }"
+        class="tb-rate"
+        :aria-pressed="rate === value"
         @click="session.setRate(value)"
       >
         {{ value }}×
@@ -91,43 +94,44 @@ const lineMarks = computed(() => duration.value > 0
 </template>
 
 <style scoped>
+/* The editor's foot, ruled off from the stage above it. */
 .tb {
   display: flex;
   align-items: center;
-  gap: 0.9rem;
-  padding: 0.6rem 1rem;
+  gap: 0.75rem;
+  padding: 0.5rem var(--lte-pad);
   border-top: 1px solid var(--lte-line);
-  background: var(--lte-panel);
 }
+/* Round, and filled a step up rather than light: the light button is each stage's own action. */
 .tb-play {
   display: grid;
   flex: none;
   place-items: center;
-  width: 2.4rem;
-  height: 2.4rem;
+  width: 2.25rem;
+  height: 2.25rem;
+  padding: 0;
   border: none;
   border-radius: 50%;
-  background: var(--lte-accent);
-  box-shadow: 0 0 0 4px var(--lte-accent-soft);
-  transition: transform 120ms ease;
+  background: var(--lte-raised);
+  color: var(--lte-text);
+  transition: background-color var(--lte-fast) var(--lte-ease);
 }
-.tb-play:active {
-  transform: scale(0.94);
+.tb-play:hover {
+  background: var(--lte-line-hi);
 }
 .tb-play svg {
-  width: 1.15rem;
-  height: 1.15rem;
-  fill: #fff;
+  width: 1rem;
+  height: 1rem;
+  fill: currentColor;
 }
 .tb-clock {
   min-width: 8.5ch;
-  font-size: 1.05rem;
-  font-variant-numeric: tabular-nums;
+  font-size: 0.875rem;
 }
 .tb-clock--total {
   min-width: 0;
-  color: var(--lte-muted);
-  font-size: 0.8125rem;
+  color: var(--lte-faint);
+  font-size: 0.75rem;
 }
 .tb-scrub {
   position: relative;
@@ -142,57 +146,83 @@ const lineMarks = computed(() => duration.value > 0
   inset: 50% 0 auto;
   height: 4px;
   margin-top: -2px;
-  border-radius: 2px;
-  background: var(--lte-line-strong);
+  border-radius: var(--lte-radius-full);
+  background: var(--lte-raised);
 }
 .tb-fill {
   position: absolute;
   top: 50%;
   left: 0;
+  /* Never shorter than its own round end. */
+  min-width: 4px;
   height: 4px;
   margin-top: -2px;
-  border-radius: 2px;
+  border-radius: var(--lte-radius-full);
   background: var(--lte-accent);
   pointer-events: none;
 }
+/* The thumb. */
 .tb-fill::after {
   content: '';
   position: absolute;
-  top: -4px;
+  top: 50%;
   right: -6px;
   width: 12px;
   height: 12px;
+  margin-top: -6px;
   border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 0 0 3px var(--lte-accent-soft);
+  background: var(--lte-accent);
 }
+/* Where each line starts: ticks over the track. */
 .tb-mark {
   position: absolute;
-  top: 0.35rem;
-  bottom: 0.35rem;
-  width: 1px;
-  background: var(--lte-faint);
+  bottom: calc(50% + 5px);
+  width: 2px;
+  height: 4px;
+  margin-left: -1px;
+  border-radius: var(--lte-radius-full);
+  background: var(--lte-line-hi);
   pointer-events: none;
 }
+/* A segmented control: the rate in use is a filled block in its well. */
 .tb-rates {
   display: flex;
-  overflow: hidden;
-  border: 1px solid var(--lte-line-strong);
+  flex: none;
+  gap: 2px;
+  padding: 2px;
   border-radius: var(--lte-radius);
+  background: var(--lte-panel);
 }
-.tb-rates button {
-  padding: 0.3rem 0.5rem;
+.tb-rate {
+  height: 1.375rem;
+  padding: 0 0.5rem;
   border: none;
+  border-radius: var(--lte-radius-sm);
   background: none;
   color: var(--lte-muted);
   font-size: 0.75rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  transition:
+    background-color var(--lte-fast) var(--lte-ease),
+    color var(--lte-fast) var(--lte-ease);
 }
-.tb-rates button + button {
-  border-left: 1px solid var(--lte-line-strong);
+.tb-rate:hover {
+  color: var(--lte-text);
 }
-.tb-rates .tb-rate--on {
+.tb-rate:focus-visible {
+  outline-offset: -2px;
+}
+.tb-rate[aria-pressed='true'] {
   background: var(--lte-raised);
   color: var(--lte-text);
+}
+
+@media (pointer: coarse) {
+  .tb-play {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
 }
 
 @media (max-width: 720px) {

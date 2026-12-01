@@ -3,7 +3,8 @@ import { autoUpdate, flip, offset, shift, useFloating } from '@floating-ui/vue'
 import { computed, ref, watchEffect } from 'vue'
 
 const props = defineProps<{
-  lyric: string
+  /** The lyric line at that position; the tooltip shows the time alone without one. */
+  lyric?: string | null
   ratio: number | null
   timeLabel: string
   trackElement: HTMLElement | null
@@ -17,7 +18,7 @@ const reference = ref<{
 
 const { floatingStyles, update } = useFloating(reference, floating, {
   middleware: [
-    offset(12),
+    offset(10),
     flip(),
     shift({ padding: 8 }),
   ],
@@ -45,10 +46,10 @@ watchEffect(() => {
     getBoundingClientRect() {
       const rect = element.getBoundingClientRect()
       const x = rect.left + rect.width * ratio
-      const y = rect.top + rect.height / 2
+      // Anchored to the top edge, so the tooltip clears the bar whatever its height.
       return DOMRect.fromRect({
         x,
-        y,
+        y: rect.top,
         width: 0,
         height: 0,
       })
@@ -73,7 +74,10 @@ watchEffect(() => {
       <div class="progress-tooltip-time">
         {{ timeLabel }}
       </div>
-      <div class="progress-tooltip-lyric">
+      <div
+        v-if="lyric"
+        class="progress-tooltip-lyric"
+      >
         {{ lyric }}
       </div>
     </div>
@@ -85,28 +89,29 @@ watchEffect(() => {
   pointer-events: none;
   z-index: 80;
   max-width: min(20rem, calc(100vw - 1rem));
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 0.75rem;
-  padding: 0.55rem 0.7rem;
-  background: rgba(14, 14, 16, 0.94);
-  backdrop-filter: blur(12px);
-  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.28);
+  padding: 0.375rem 0.625rem;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-md);
+  background: var(--pop);
+  box-shadow: var(--shadow-pop);
+  text-align: center;
 }
 
 .progress-tooltip-time {
-  font-size: 0.6875rem;
-  line-height: 1;
-  color: rgba(255, 255, 255, 0.56);
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.4;
   font-variant-numeric: tabular-nums;
+  color: var(--text);
 }
 
 .progress-tooltip-lyric {
-  margin-top: 0.35rem;
-  font-size: 0.8125rem;
-  line-height: 1.35;
-  color: rgba(255, 255, 255, 0.92);
-  white-space: nowrap;
+  margin-top: 0.125rem;
   overflow: hidden;
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  color: var(--text-2);
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 </style>

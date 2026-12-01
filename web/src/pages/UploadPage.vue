@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { useUploadMusic } from '../composables/useMusic'
 import { usePlayerState } from '../composables/usePlayerState'
+import { formatBytes } from '../utils/audio'
 
 const { t } = useI18n()
 const router = useRouter()
@@ -16,6 +17,7 @@ const uploadMutation = useUploadMusic()
 const { selectTrack, setPlaying } = usePlayerState()
 
 const isUploading = computed<boolean>(() => uploadMutation.isPending.value)
+const uploadProgress = computed(() => uploadMutation.progress.value)
 const uploadButtonLabel = computed<string>(() => {
   const progress = uploadMutation.progress.value
   if (progress?.phase === 'processing') {
@@ -77,246 +79,339 @@ function handleUpload(): void {
     },
   })
 }
-
-function formatFileSize(bytes: number): string {
-  if (bytes < 1024) {
-    return `${bytes} B`
-  }
-  if (bytes < 1024 * 1024) {
-    return `${(bytes / 1024).toFixed(1)} KB`
-  }
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
-}
 </script>
 
 <template>
-  <section class="upload-page">
-    <label
-      class="drop-zone"
-      :class="{
-        'drop-zone--over': isDragOver,
-        'drop-zone--selected': selectedFile && !isDragOver,
-      }"
-      for="file-input"
-      @dragover.prevent="isDragOver = true"
-      @dragleave="isDragOver = false"
-      @drop.prevent="handleDrop"
-    >
-      <div class="drop-icon">
+  <div class="page page--narrow upload-page">
+    <header class="page-header">
+      <div class="page-header__title add-title">
+        <h1 class="page-title">
+          {{ t('nav.upload') }}
+        </h1>
+      </div>
+      <!-- A phone has no sidebar, and its tab bar has no entry for this page. -->
+      <nav class="segmented segmented--wide add-nav">
+        <RouterLink
+          class="segmented__option"
+          to="/import"
+        >
+          {{ t('nav.explore') }}
+        </RouterLink>
+        <RouterLink
+          class="segmented__option"
+          to="/parse"
+        >
+          {{ t('nav.parse') }}
+        </RouterLink>
+        <RouterLink
+          class="segmented__option"
+          to="/upload"
+        >
+          {{ t('nav.upload') }}
+        </RouterLink>
+      </nav>
+    </header>
+
+    <div class="page-body">
+      <label
+        class="drop-zone"
+        :class="{
+          'is-over': isDragOver,
+          'is-selected': selectedFile && !isDragOver,
+        }"
+        for="file-input"
+        @dragover.prevent="isDragOver = true"
+        @dragleave="isDragOver = false"
+        @drop.prevent="handleDrop"
+      >
+        <span class="drop-zone__icon">
+          <span
+            :class="selectedFile ? 'i-jannchie-music' : isDragOver ? 'i-jannchie-upload' : 'i-jannchie-cloud-upload'"
+            aria-hidden="true"
+          />
+        </span>
+
+        <div
+          v-if="selectedFile"
+          class="drop-zone__info"
+        >
+          <p class="drop-zone__title">
+            {{ selectedFile.name }}
+          </p>
+          <p class="drop-zone__meta">
+            {{ formatBytes(selectedFile.size) }}
+          </p>
+        </div>
+        <div
+          v-else
+          class="drop-zone__info"
+        >
+          <p class="drop-zone__title">
+            {{ t('upload.dropHint') }}
+          </p>
+          <p class="drop-zone__meta">
+            {{ t('upload.browseHint') }} · MP3, FLAC, WAV, OGG, AAC
+          </p>
+        </div>
+
+        <!-- Upload button inside drop zone -->
+        <button
+          v-if="selectedFile"
+          class="btn btn--primary drop-zone__submit"
+          :disabled="isUploading"
+          type="button"
+          @click.prevent="handleUpload"
+        >
+          <span
+            :class="isUploading ? 'i-jannchie-loading-spinner' : 'i-jannchie-upload'"
+            aria-hidden="true"
+          />
+          {{ uploadButtonLabel }}
+        </button>
+
         <span
-          class="text-3xl"
-          :class="selectedFile ? 'i-jannchie-music' : isDragOver ? 'i-jannchie-upload' : 'i-jannchie-cloud-upload'"
+          v-if="uploadProgress"
+          class="progress"
+          role="progressbar"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          :aria-valuenow="uploadProgress.phase === 'processing' ? undefined : uploadProgress.percent"
+        >
+          <span
+            class="progress__fill"
+            :class="{ 'progress__fill--indeterminate': uploadProgress.phase === 'processing' }"
+            :style="{ width: `${uploadProgress.phase === 'processing' ? 35 : uploadProgress.percent}%` }"
+          />
+        </span>
+      </label>
+
+      <input
+        id="file-input"
+        ref="fileInputRef"
+        accept="audio/*"
+        class="sr-only"
+        type="file"
+        @change="handleFileChange"
+      >
+
+      <!-- Status -->
+      <div
+        v-if="formError || uploadErrorMessage"
+        class="status status--error"
+        role="alert"
+        aria-live="assertive"
+      >
+        <span
+          class="status__icon i-jannchie-alert-circle"
           aria-hidden="true"
         />
-      </div>
-
-      <div
-        v-if="selectedFile"
-        class="drop-info"
-      >
-        <p class="drop-filename">
-          {{ selectedFile.name }}
-        </p>
-        <p class="drop-filesize">
-          {{ formatFileSize(selectedFile.size) }}
-        </p>
+        <span class="status__text">{{ formError || uploadErrorMessage }}</span>
       </div>
       <div
-        v-else
-        class="drop-info"
-      >
-        <p class="drop-hint">
-          {{ t('upload.dropHint') }}
-        </p>
-        <p class="drop-formats">
-          {{ t('upload.browseHint') }} · MP3, FLAC, WAV, OGG, AAC
-        </p>
-      </div>
-
-      <!-- Upload button inside drop zone -->
-      <button
-        v-if="selectedFile"
-        class="upload-btn"
-        :class="{ 'upload-btn--disabled': isUploading }"
-        :disabled="isUploading"
-        type="button"
-        @click.prevent="handleUpload"
+        v-else-if="uploadSuccess"
+        class="status status--success"
+        role="status"
+        aria-live="polite"
       >
         <span
-          class="text-base"
-          :class="isUploading ? 'i-jannchie-loading-spinner' : 'i-jannchie-upload'"
+          class="status__icon i-jannchie-check"
+          aria-hidden="true"
         />
-        {{ uploadButtonLabel }}
-      </button>
-    </label>
-
-    <input
-      id="file-input"
-      ref="fileInputRef"
-      accept="audio/*"
-      class="sr-only"
-      type="file"
-      @change="handleFileChange"
-    >
-
-    <!-- Status toast -->
-    <div
-      v-if="formError || uploadErrorMessage"
-      class="status-toast status-toast--error"
-      role="alert"
-      aria-live="assertive"
-    >
-      {{ formError || uploadErrorMessage }}
+        <span class="status__text">{{ t('upload.success') }}</span>
+      </div>
     </div>
-    <div
-      v-else-if="uploadSuccess"
-      class="status-toast status-toast--success"
-      role="status"
-      aria-live="polite"
-    >
-      {{ t('upload.success') }}
-    </div>
-  </section>
+  </div>
 </template>
 
 <style scoped>
-.upload-page {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  min-height: calc(100vh - 14rem);
-  padding: 2rem 0;
+/* ---- Explore / Parse / Upload switch (phones only) ---- */
+.add-nav {
+  display: none;
 }
 
-@media (min-width: 768px) {
-  .upload-page {
-    min-height: calc(100vh - 12rem);
+@media (max-width: 767px) {
+  .add-nav {
+    display: flex;
+    flex: 1;
+  }
+
+  /* The switch already names the page. */
+  .add-title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 }
 
+/* ---- Drop zone ---- */
+/* A filled area, not an outlined one: it lights up when a file is over it. */
 .drop-zone {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 1.25rem;
-  width: 100%;
-  max-width: 400px;
-  padding: 3rem 2rem;
-  border-radius: 1.5rem;
-  border: 2px dashed var(--bg-elevated);
-  background: transparent;
-  cursor: pointer;
-  transition: all 0.2s ease;
+  gap: 0.875rem;
+  min-height: clamp(13rem, 40vh, 20rem);
+  padding: 2rem 1.5rem;
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
   text-align: center;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease),
+    box-shadow var(--duration-fast) var(--ease);
 }
 
 .drop-zone:hover {
-  border-color: var(--bg-hover);
-  background: var(--bg-surface);
+  background: var(--surface-3);
 }
 
-.drop-zone--over {
-  border-color: var(--accent);
-  background: var(--accent-soft);
+.drop-zone.is-over {
+  background: var(--surface-4);
+  box-shadow: var(--focus-ring);
 }
 
-.drop-zone--selected {
-  border-color: var(--accent);
-  border-style: solid;
-  background: var(--bg-surface);
+/* Children would otherwise fire dragleave and make the zone blink. */
+.drop-zone.is-over > * {
+  pointer-events: none;
 }
 
-.drop-icon {
-  width: 4rem;
-  height: 4rem;
-  border-radius: 50%;
-  background: var(--bg-elevated);
+/* The file input is visually hidden; its focus shows on the zone. */
+.upload-page:has(#file-input:focus-visible) .drop-zone {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.drop-zone__icon {
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--text-tertiary);
-  transition: all 0.2s ease;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 10px;
+  background: var(--surface-4);
+  font-size: 1.125rem;
+  color: var(--text-2);
+  transition:
+    background-color var(--duration-fast) var(--ease),
+    color var(--duration-fast) var(--ease);
 }
 
-.drop-zone--over .drop-icon,
-.drop-zone--selected .drop-icon {
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-
-.drop-info {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.25rem;
-}
-
-.drop-filename {
-  font-size: 0.875rem;
-  font-weight: 500;
-  color: var(--text-primary);
-  font-family: var(--font-display);
-}
-
-.drop-filesize {
-  font-size: 0.75rem;
-  color: var(--text-tertiary);
-}
-
-.drop-hint {
-  font-size: 0.875rem;
-  color: var(--text-secondary);
-  font-weight: 400;
-}
-
-.drop-formats {
-  font-size: 0.75rem;
-  color: var(--text-tertiary);
-}
-
-.upload-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.5rem;
-  height: 2.75rem;
-  padding: 0 1.5rem;
-  border-radius: 1.375rem;
+.drop-zone.is-over .drop-zone__icon {
   background: var(--accent);
-  color: white;
-  font-size: 0.8125rem;
+  color: var(--accent-contrast);
+}
+
+.drop-zone.is-selected .drop-zone__icon {
+  color: var(--text);
+}
+
+.drop-zone__info {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.25rem;
+  max-width: 100%;
+}
+
+.drop-zone__title {
+  margin: 0;
+  font-size: 0.875rem;
   font-weight: 500;
-  border: none;
-  cursor: pointer;
-  transition: all 0.15s ease;
-  font-family: var(--font-display);
+  line-height: 1.4;
+  color: var(--text);
+  overflow-wrap: anywhere;
 }
 
-.upload-btn:hover {
-  background: var(--accent-hover);
+.drop-zone__meta {
+  margin: 0;
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+  color: var(--text-3);
 }
 
-.upload-btn--disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
+/* The label carries the upload percentage. */
+.drop-zone__submit {
+  margin-top: 0.25rem;
+  font-variant-numeric: tabular-nums;
 }
 
-.status-toast {
-  margin-top: 1rem;
-  padding: 0.5rem 1rem;
-  border-radius: 0.75rem;
-  font-size: 0.75rem;
+.progress {
+  display: block;
+  width: min(100%, 16rem);
+  height: 4px;
+  overflow: hidden;
+  border-radius: var(--radius-full);
+  background: var(--surface-4);
 }
 
-.status-toast--error {
-  color: var(--danger);
+.drop-zone.is-over .progress {
+  background: var(--line-3);
+}
+
+.progress__fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width var(--duration-base) var(--ease);
+}
+
+.progress__fill--indeterminate {
+  animation: progress-slide 1.4s linear infinite;
+}
+
+@keyframes progress-slide {
+  from {
+    transform: translateX(-100%);
+  }
+
+  to {
+    transform: translateX(300%);
+  }
+}
+
+/* ---- Status ---- */
+.status {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  min-width: 0;
+  margin-top: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  color: var(--text-2);
+}
+
+.status__icon {
+  flex-shrink: 0;
+  align-self: flex-start;
+  margin-top: 0.125rem;
+  font-size: 1rem;
+  color: var(--text-3);
+}
+
+.status--error {
   background: var(--danger-soft);
+  color: var(--danger);
 }
 
-.status-toast--success {
+.status--error .status__icon {
+  color: inherit;
+}
+
+.status--success .status__icon {
   color: var(--success);
-  background: var(--success-soft);
+}
+
+.status__text {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 </style>

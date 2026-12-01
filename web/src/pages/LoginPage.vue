@@ -32,205 +32,170 @@ async function handleSubmit(): Promise<void> {
 
 <template>
   <div class="login-page">
-    <form
-      class="login-card"
-      @submit.prevent="handleSubmit"
-    >
-      <AudoriaLogo :size="48" />
-      <h1 class="login-title">
-        Audoria
-      </h1>
-      <p class="login-subtitle">
-        {{ t('auth.loginPrompt') }}
-      </p>
-
-      <input
-        v-model="token"
-        class="login-input"
-        type="password"
-        :placeholder="t('auth.tokenPlaceholder')"
-        :aria-label="t('auth.tokenLabel')"
-        autocomplete="off"
-        autofocus
-        :disabled="loading"
-      >
-
-      <p
-        v-if="error"
-        class="login-error"
-        role="alert"
-      >
-        {{ error }}
-      </p>
-
-      <button
-        type="submit"
-        class="login-btn"
-        :disabled="!token.trim() || loading"
-      >
-        <span
-          v-if="loading"
-          class="i-jannchie-loading-spinner"
-          aria-hidden="true"
-        />
-        <span v-else>
-          {{ t('common.actions.login') }}
+    <main class="login-card">
+      <span class="login-brand">
+        <span class="login-brand__mark">
+          <AudoriaLogo :size="20" />
         </span>
-      </button>
+        <span>Audoria</span>
+      </span>
 
-      <div class="login-divider">
-        <span class="login-divider__line" />
-        <span class="login-divider__text">{{ t('common.or') }}</span>
-        <span class="login-divider__line" />
-      </div>
+      <form
+        class="login-form"
+        @submit.prevent="handleSubmit"
+      >
+        <h1 class="page-title login-title">
+          {{ t('auth.loginPrompt') }}
+        </h1>
+
+        <input
+          v-model="token"
+          class="input input--lg"
+          type="password"
+          :placeholder="t('auth.tokenPlaceholder')"
+          :aria-label="t('auth.tokenLabel')"
+          :aria-invalid="error ? 'true' : undefined"
+          autocomplete="off"
+          autofocus
+          :disabled="loading"
+        >
+
+        <p
+          v-if="error"
+          class="field__hint field__hint--danger"
+          role="alert"
+        >
+          {{ error }}
+        </p>
+
+        <button
+          type="submit"
+          class="btn btn--primary btn--wide login-submit"
+          :disabled="!token.trim() || loading"
+        >
+          <span
+            v-if="loading"
+            class="i-jannchie-loading-spinner"
+            aria-hidden="true"
+          />
+          <span v-else>
+            {{ t('common.actions.login') }}
+          </span>
+        </button>
+      </form>
 
       <button
         type="button"
-        class="guest-btn"
+        class="text-link login-back"
         @click="router.push('/library')"
       >
+        <span
+          class="i-jannchie-arrow-left"
+          aria-hidden="true"
+        />
         {{ t('auth.goBack') }}
       </button>
-    </form>
+    </main>
   </div>
 </template>
 
 <style scoped>
+/* Outside the app shell: the form alone, as a card in the middle of the
+   window, on the same face the pages have. Sits a little above centre, where
+   the eye lands. */
 .login-page {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 100vh;
-  background: var(--bg-base);
-  padding: 1.5rem;
-  padding-top: calc(1.5rem + env(safe-area-inset-top, 0px));
-}
-
-.login-card {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 1rem;
+  justify-content: center;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding:
+    calc(1.5rem + env(safe-area-inset-top, 0px))
+    var(--page-pad)
+    calc(1.5rem + env(safe-area-inset-bottom, 0px));
+  background: var(--surface);
+}
+
+.login-page::after {
+  flex: 0 1 12vh;
+  content: '';
+}
+
+.login-card {
+  display: grid;
+  gap: 1.25rem;
   width: 100%;
-  max-width: 22rem;
-  padding: 2.5rem 2rem;
-  border-radius: 1.25rem;
-  background: var(--bg-primary);
-  border: 1px solid var(--border);
+  max-width: 22.5rem;
+  padding: 1.5rem;
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
+}
+
+/* On the card's fill the field steps up once, the way it does on a dialog. */
+.login-card .input {
+  background: var(--surface-4);
+}
+
+.login-card .input:hover:not(:disabled) {
+  background: var(--line-2);
+}
+
+.login-card .input:focus {
+  background: var(--surface-4);
+}
+
+.login-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--text);
+}
+
+.login-brand__mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: var(--radius-md);
+  background: var(--surface-4);
+}
+
+.login-form {
+  display: grid;
+  gap: 0.625rem;
 }
 
 .login-title {
-  font-size: 1.25rem;
-  font-weight: 600;
-  color: var(--text-primary);
-  font-family: var(--font-display);
-  letter-spacing: 0.02em;
-  margin: 0;
+  margin-bottom: 0.25rem;
+  white-space: normal;
 }
 
-.login-subtitle {
-  font-size: 0.8125rem;
-  color: var(--text-tertiary);
-  text-align: center;
-  margin: 0;
+.login-submit {
+  height: 2.25rem;
 }
 
-.login-input {
-  width: 100%;
-  height: 2.75rem;
-  padding: 0 1rem;
-  border-radius: 0.75rem;
-  border: 1px solid var(--border);
-  background: var(--bg-surface);
-  color: var(--text-primary);
-  font-size: 0.875rem;
-  font-family: inherit;
-  outline: none;
-  transition: border-color 0.15s ease;
-  box-sizing: border-box;
+.login-back {
+  justify-self: start;
 }
 
-.login-input:focus {
-  border-color: var(--accent);
+.login-back > [class^='i-'] {
+  width: 0.875rem;
+  height: 0.875rem;
 }
 
-.login-input:disabled {
-  opacity: 0.5;
-}
+@media (pointer: coarse) {
+  .login-submit {
+    height: 2.75rem;
+  }
 
-.login-error {
-  font-size: 0.75rem;
-  color: var(--danger);
-  text-align: center;
-  margin: 0;
-}
-
-.login-btn {
-  width: 100%;
-  height: 2.75rem;
-  border: none;
-  border-radius: 0.75rem;
-  background: var(--accent);
-  color: white;
-  font-size: 0.875rem;
-  font-weight: 500;
-  cursor: pointer;
-  font-family: inherit;
-  transition: opacity 0.15s ease;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.login-btn:hover {
-  opacity: 0.9;
-}
-
-.login-btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.login-divider {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  width: 100%;
-}
-
-.login-divider__line {
-  flex: 1;
-  height: 1px;
-  background: var(--border);
-}
-
-.login-divider__text {
-  font-size: 0.75rem;
-  color: var(--text-tertiary);
-  white-space: nowrap;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-}
-
-.guest-btn {
-  width: 100%;
-  height: 2.75rem;
-  border: 1px solid var(--border);
-  border-radius: 0.75rem;
-  background: var(--bg-surface);
-  color: var(--text-secondary);
-  font-size: 0.875rem;
-  font-weight: 400;
-  cursor: pointer;
-  font-family: inherit;
-  transition: background 0.15s ease, color 0.15s ease;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.guest-btn:hover {
-  background: var(--bg-elevated);
-  color: var(--text-primary);
+  /* A full touch target that does not push the card's padding out. */
+  .login-back {
+    min-height: 2.75rem;
+    margin-block: -0.625rem;
+  }
 }
 </style>

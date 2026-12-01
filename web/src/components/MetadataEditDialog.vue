@@ -239,10 +239,10 @@ function applySourcePreset(value: string): void {
 
 <template>
   <Teleport to="body">
-    <Transition name="metadata-fade">
+    <Transition name="overlay">
       <div
         v-if="open && track"
-        class="metadata-backdrop"
+        class="overlay-backdrop"
         role="dialog"
         aria-modal="true"
         aria-labelledby="metadata-dialog-title"
@@ -250,21 +250,21 @@ function applySourcePreset(value: string): void {
       >
         <div
           ref="panelRef"
-          class="metadata-panel"
+          class="dialog metadata-panel"
           tabindex="-1"
           @mousedown.stop
           @keydown="handleKeydown"
         >
-          <header class="metadata-header">
+          <header class="dialog__header">
             <h2
               id="metadata-dialog-title"
-              class="metadata-title"
+              class="dialog__title"
             >
               {{ t('metadata.title') }}
             </h2>
             <button
               type="button"
-              class="metadata-close"
+              class="icon-btn icon-btn--sm"
               :aria-label="t('common.actions.close')"
               :disabled="isSaving"
               @click="handleClose"
@@ -276,7 +276,7 @@ function applySourcePreset(value: string): void {
             </button>
           </header>
 
-          <div class="metadata-body">
+          <div class="dialog__body metadata-body">
             <section class="metadata-cover-section">
               <div class="metadata-cover">
                 <LazyCoverImage
@@ -293,7 +293,7 @@ function applySourcePreset(value: string): void {
                 />
               </div>
               <div class="metadata-cover-actions">
-                <label class="metadata-btn metadata-btn--secondary">
+                <label class="btn btn--secondary btn--sm">
                   <span
                     class="i-jannchie-image-plus"
                     aria-hidden="true"
@@ -310,7 +310,7 @@ function applySourcePreset(value: string): void {
                 <button
                   v-if="!removeCoverPending && (pendingCoverFile || track.coverUrl)"
                   type="button"
-                  class="metadata-btn metadata-btn--ghost"
+                  class="btn btn--ghost btn--sm"
                   :disabled="isSaving"
                   @click="handleRemoveCover"
                 >
@@ -323,7 +323,7 @@ function applySourcePreset(value: string): void {
                 <button
                   v-if="removeCoverPending"
                   type="button"
-                  class="metadata-btn metadata-btn--ghost"
+                  class="btn btn--ghost btn--sm"
                   :disabled="isSaving"
                   @click="handleUndoRemove"
                 >
@@ -335,7 +335,7 @@ function applySourcePreset(value: string): void {
                 </button>
                 <p
                   v-if="removeCoverPending"
-                  class="metadata-hint metadata-hint--warn"
+                  class="field__hint field__hint--danger"
                 >
                   {{ t('metadata.coverWillBeRemoved') }}
                 </p>
@@ -343,41 +343,41 @@ function applySourcePreset(value: string): void {
             </section>
 
             <div class="metadata-fields">
-              <label class="metadata-field">
-                <span class="metadata-label">{{ t('metadata.fields.title') }}</span>
+              <label class="field">
+                <span class="field__label">{{ t('metadata.fields.title') }}</span>
                 <input
                   v-model="title"
-                  class="metadata-input"
+                  class="input"
                   type="text"
                   :placeholder="t('metadata.placeholders.title')"
                   :disabled="isSaving"
                 >
               </label>
-              <label class="metadata-field">
-                <span class="metadata-label">{{ t('metadata.fields.artists') }}</span>
+              <label class="field">
+                <span class="field__label">{{ t('metadata.fields.artists') }}</span>
                 <input
                   v-model="artists"
-                  class="metadata-input"
+                  class="input"
                   type="text"
                   :placeholder="t('metadata.placeholders.artists')"
                   :disabled="isSaving"
                 >
               </label>
-              <label class="metadata-field">
-                <span class="metadata-label">{{ t('metadata.fields.album') }}</span>
+              <label class="field">
+                <span class="field__label">{{ t('metadata.fields.album') }}</span>
                 <input
                   v-model="album"
-                  class="metadata-input"
+                  class="input"
                   type="text"
                   :placeholder="t('metadata.placeholders.album')"
                   :disabled="isSaving"
                 >
               </label>
-              <div class="metadata-field">
-                <span class="metadata-label">{{ t('metadata.fields.source') }}</span>
+              <div class="field">
+                <span class="field__label">{{ t('metadata.fields.source') }}</span>
                 <input
                   v-model="source"
-                  class="metadata-input"
+                  class="input"
                   type="text"
                   :placeholder="t('metadata.placeholders.source')"
                   :disabled="isSaving"
@@ -387,23 +387,22 @@ function applySourcePreset(value: string): void {
                     v-for="preset in sourcePresets"
                     :key="preset"
                     type="button"
-                    class="metadata-chip"
-                    :class="{ 'metadata-chip--active': source === preset }"
+                    class="icon-btn icon-btn--sm icon-btn--filled metadata-chip"
+                    :aria-pressed="source === preset"
                     :title="getSourceDisplay(preset).label"
                     :aria-label="getSourceDisplay(preset).label"
                     :disabled="isSaving"
                     @click="applySourcePreset(preset)"
                   >
                     <span
-                      class="metadata-chip-icon"
                       :class="getSourceDisplay(preset).icon"
                       aria-hidden="true"
                     />
                   </button>
                   <button
                     type="button"
-                    class="metadata-chip"
-                    :class="{ 'metadata-chip--active': source === '' }"
+                    class="icon-btn icon-btn--sm icon-btn--filled metadata-chip"
+                    :aria-pressed="source === ''"
                     :title="t('metadata.sourceNone')"
                     :aria-label="t('metadata.sourceNone')"
                     :disabled="isSaving"
@@ -416,13 +415,13 @@ function applySourcePreset(value: string): void {
                   </button>
                 </div>
               </div>
-              <div class="metadata-field">
+              <div class="field">
                 <div class="metadata-label-row">
-                  <span class="metadata-label">{{ t('metadata.fields.lyrics') }}</span>
+                  <span class="field__label">{{ t('metadata.fields.lyrics') }}</span>
                   <span class="metadata-label-spacer" />
                   <span
                     v-if="track?.hasLyricsDoc"
-                    class="metadata-view"
+                    class="segmented segmented--sm"
                     role="group"
                     :title="lyricsEdited ? t('metadata.lyricsViewLocked') : undefined"
                   >
@@ -430,8 +429,8 @@ function applySourcePreset(value: string): void {
                       v-for="view in (['lrc', 'ttml'] as const)"
                       :key="view"
                       type="button"
-                      class="metadata-view-option"
-                      :class="{ 'metadata-view-option--on': lyricsView === view }"
+                      class="segmented__option"
+                      :aria-pressed="lyricsView === view"
                       :disabled="lyricsEdited && lyricsView !== view"
                       @click="showLyricsAs(view)"
                     >
@@ -440,8 +439,8 @@ function applySourcePreset(value: string): void {
                   </span>
                   <span
                     v-else
-                    class="metadata-mode-tag"
-                    :data-mode="lyricsMode"
+                    class="chip chip--sm"
+                    :class="{ 'chip--success': lyricsMode === 'lrc' || lyricsMode === 'ttml' }"
                   >
                     <template v-if="lyricsMode === 'lrc'">{{ t('metadata.lyricsModes.synced') }}</template>
                     <template v-else-if="lyricsMode === 'ttml'">{{ t('metadata.lyricsModes.ttml') }}</template>
@@ -451,22 +450,22 @@ function applySourcePreset(value: string): void {
                 </div>
                 <textarea
                   v-model="lyrics"
-                  class="metadata-textarea"
+                  class="input metadata-textarea"
                   rows="10"
                   :placeholder="t('metadata.placeholders.lyrics')"
                   :disabled="isSaving"
                 />
-                <p class="metadata-hint">
+                <p class="field__hint">
                   {{ track?.hasLyricsDoc && lyricsView === 'lrc' ? t('metadata.lyricsWordTimedHint') : t('metadata.lyricsHint') }}
                 </p>
               </div>
             </div>
           </div>
 
-          <footer class="metadata-footer">
+          <footer class="dialog__footer metadata-footer">
             <p
               v-if="error"
-              class="metadata-error"
+              class="field__hint field__hint--danger metadata-error"
               role="alert"
             >
               {{ error }}
@@ -474,7 +473,7 @@ function applySourcePreset(value: string): void {
             <div class="metadata-footer-actions">
               <button
                 type="button"
-                class="metadata-btn metadata-btn--ghost"
+                class="btn btn--ghost"
                 :disabled="isSaving"
                 @click="handleClose"
               >
@@ -482,7 +481,7 @@ function applySourcePreset(value: string): void {
               </button>
               <button
                 type="button"
-                class="metadata-btn metadata-btn--primary"
+                class="btn btn--primary"
                 :disabled="isSaving"
                 aria-keyshortcuts="Control+Enter Meta+Enter"
                 @click="handleSave"
@@ -503,69 +502,13 @@ function applySourcePreset(value: string): void {
 </template>
 
 <style scoped>
-.metadata-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 100;
-  background: rgba(0, 0, 0, 0.55);
-  backdrop-filter: blur(6px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 1rem;
-}
-
 .metadata-panel {
   width: min(720px, 100%);
-  max-height: calc(100vh - 2rem);
-  display: flex;
-  flex-direction: column;
-  background: var(--bg-primary);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-overlay);
-  overflow: hidden;
-  outline: none;
-}
-
-.metadata-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 1rem 1.25rem;
-  border-bottom: 1px solid var(--border);
-}
-
-.metadata-title {
-  font-size: 1rem;
-  font-weight: 500;
-  color: var(--text-primary);
-}
-
-.metadata-close {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 2rem;
-  height: 2rem;
-  border-radius: 999px;
-  border: none;
-  background: transparent;
-  color: var(--text-tertiary);
-  cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease;
-}
-
-.metadata-close:hover:enabled {
-  background: var(--bg-surface);
-  color: var(--text-primary);
 }
 
 .metadata-body {
-  padding: 1rem 1.25rem;
-  overflow-y: auto;
   display: grid;
-  gap: 1.25rem;
+  gap: 1.5rem;
   grid-template-columns: minmax(0, 1fr);
 }
 
@@ -578,7 +521,7 @@ function applySourcePreset(value: string): void {
 .metadata-cover-section {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
+  gap: 0.75rem;
   align-items: center;
 }
 
@@ -591,17 +534,17 @@ function applySourcePreset(value: string): void {
 .metadata-cover {
   width: 180px;
   height: 180px;
-  border-radius: 0.75rem;
+  border-radius: var(--radius-md);
   overflow: hidden;
-  background: var(--bg-elevated);
+  background: var(--surface-4);
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
 .metadata-cover-placeholder {
-  font-size: 2.25rem;
-  color: var(--text-tertiary);
+  font-size: 2rem;
+  color: var(--text-3);
 }
 
 .metadata-cover-actions {
@@ -614,14 +557,7 @@ function applySourcePreset(value: string): void {
 .metadata-fields {
   display: flex;
   flex-direction: column;
-  gap: 0.875rem;
-  min-width: 0;
-}
-
-.metadata-field {
-  display: flex;
-  flex-direction: column;
-  gap: 0.375rem;
+  gap: 1rem;
   min-width: 0;
 }
 
@@ -632,94 +568,15 @@ function applySourcePreset(value: string): void {
   gap: 0.5rem;
 }
 
-.metadata-label {
-  font-size: 0.75rem;
-  color: var(--text-tertiary);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-
 .metadata-label-spacer {
   flex: 1;
 }
 
-/* LRC to read and edit, TTML to see or paste all of it, word timing included. */
-.metadata-view {
-  display: inline-flex;
-  overflow: hidden;
-  border: 1px solid var(--border-strong);
-  border-radius: 999px;
-}
-
-.metadata-view-option {
-  padding: 0.125rem 0.6rem;
-  border: none;
-  background: none;
-  color: var(--text-tertiary);
-  font-size: 0.6875rem;
-  cursor: pointer;
-}
-
-.metadata-view-option--on {
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-
-.metadata-view-option:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
-.metadata-mode-tag {
-  font-size: 0.6875rem;
-  padding: 0.125rem 0.5rem;
-  border-radius: 999px;
-  background: var(--bg-surface);
-  color: var(--text-tertiary);
-}
-
-.metadata-mode-tag[data-mode='lrc'],
-.metadata-mode-tag[data-mode='ttml'] {
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-
-.metadata-input,
+/* Lyrics are edited as timed lines, so the columns have to hold. */
 .metadata-textarea {
-  width: 100%;
-  padding: 0.625rem 0.75rem;
-  background: var(--bg-surface);
-  color: var(--text-primary);
-  border: 1px solid transparent;
-  border-radius: 0.5rem;
-  font-size: 0.875rem;
-  outline: none;
-  transition: border-color 0.15s ease, background 0.15s ease;
-  font-family: inherit;
-}
-
-.metadata-input:focus,
-.metadata-textarea:focus {
-  background: var(--bg-elevated);
-  border-color: var(--accent);
-}
-
-.metadata-textarea {
-  resize: vertical;
   min-height: 10rem;
   line-height: 1.6;
   font-family: var(--font-mono);
-  font-size: 0.8125rem;
-}
-
-.metadata-hint {
-  font-size: 0.6875rem;
-  color: var(--text-tertiary);
-  margin: 0;
-}
-
-.metadata-hint--warn {
-  color: var(--danger);
 }
 
 .metadata-source-presets {
@@ -729,113 +586,26 @@ function applySourcePreset(value: string): void {
   margin-top: 0.125rem;
 }
 
-.metadata-chip {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 2rem;
-  height: 2rem;
-  padding: 0;
-  font-size: 0.75rem;
-  border-radius: 999px;
-  background: var(--bg-surface);
-  color: var(--text-secondary);
-  border: 1px solid transparent;
-  cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
-}
-
-.metadata-chip-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 1.1rem;
-  height: 1.1rem;
-  color: currentColor;
-  font-size: 0.9rem;
-  line-height: 1;
-}
-
-.metadata-chip:hover:enabled {
-  background: var(--bg-elevated);
-}
-
-.metadata-chip--active {
-  background: var(--accent-soft);
-  color: var(--accent);
-  border-color: var(--accent);
-}
-
-.metadata-chip:disabled {
-  opacity: 0.5;
-  cursor: default;
+/* The chosen source is the light one, like a chosen filter. */
+.metadata-chip[aria-pressed='true'],
+.metadata-chip[aria-pressed='true']:hover {
+  background: var(--accent);
+  color: var(--accent-contrast);
 }
 
 .metadata-footer {
-  padding: 0.875rem 1.25rem;
-  border-top: 1px solid var(--border);
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
+  justify-content: space-between;
+}
+
+.metadata-error {
+  flex: 1 1 100%;
 }
 
 .metadata-footer-actions {
   display: flex;
   justify-content: flex-end;
   gap: 0.5rem;
-}
-
-.metadata-error {
-  font-size: 0.8125rem;
-  color: var(--danger);
-  margin: 0;
-}
-
-.metadata-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.375rem;
-  padding: 0.5rem 0.875rem;
-  border-radius: 0.5rem;
-  border: 1px solid transparent;
-  font-size: 0.8125rem;
-  font-weight: 400;
-  cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
-}
-
-.metadata-btn:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
-
-.metadata-btn--primary {
-  background: var(--accent);
-  color: white;
-}
-
-.metadata-btn--primary:hover:enabled {
-  filter: brightness(1.05);
-}
-
-.metadata-btn--secondary {
-  background: var(--bg-surface);
-  color: var(--text-primary);
-}
-
-.metadata-btn--secondary:hover:enabled {
-  background: var(--bg-elevated);
-}
-
-.metadata-btn--ghost {
-  background: transparent;
-  color: var(--text-secondary);
-}
-
-.metadata-btn--ghost:hover:enabled {
-  background: var(--bg-surface);
-  color: var(--text-primary);
+  margin-left: auto;
 }
 
 .sr-only {
@@ -847,15 +617,5 @@ function applySourcePreset(value: string): void {
   overflow: hidden;
   clip: rect(0, 0, 0, 0);
   border: 0;
-}
-
-.metadata-fade-enter-active,
-.metadata-fade-leave-active {
-  transition: opacity 0.15s ease;
-}
-
-.metadata-fade-enter-from,
-.metadata-fade-leave-to {
-  opacity: 0;
 }
 </style>
