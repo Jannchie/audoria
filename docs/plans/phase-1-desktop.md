@@ -4,9 +4,9 @@
 
 ## 范围
 
-**要做**：Electron 桌面端内嵌现有的 `api/`（API 和 worker），使用本地 SQLite 和 fs 存储；支持导入本地文件、播放、编辑歌词与元数据；自动更新；Windows、macOS、Linux 三平台在 CI 中构建。
+**要做**：Electron 桌面端内嵌现有的 `api/`（API 和 worker），使用本地 SQLite 和 fs 存储；支持导入本地文件、播放、编辑歌词与元数据；自动更新；在 CI 中构建 Windows 版（首发只做 Windows，macOS 和 Linux 以后再说）。
 
-**不做**：同步、账号、远程服务器、“探索”（musicdl）、监视文件夹。
+**不做**：同步、账号、远程服务器、“探索”（musicdl）、监视文件夹、封面遮罩（onnxruntime 不打进安装包）。
 
 ## 现状中阻碍嵌入的地方
 
@@ -65,11 +65,10 @@ renderer 加载 audoria://app/  ──────────┘
 ### `apps/desktop`
 
 - **技术栈**：Electron、electron-builder、electron-updater；main 和 preload 用 TypeScript，用 esbuild 打包。
-- **API 打包**：用 esbuild 把 `api/src/desktop.ts` 打成单个文件，原生模块作为 external：
-  - `better-sqlite3` 需要按 Electron 的 ABI 重新编译（`@electron/rebuild`）；
-  - `sharp` 和 `onnxruntime-node` 基于 N-API，一般不需要重编，但要验证；
+- **API 打包**：用 esbuild 把 `api/src/desktop.ts` 打成单个文件，原生模块作为 external（M0 已验证，做法见下文“M0 结论”）：
+  - 运行时依赖装在 `apps/desktop/app`，用 npm 平铺安装，不进 pnpm workspace；
+  - `better-sqlite3` 要用 13.x，它和 `sharp`、`onnxruntime-node` 一样基于 N-API，不需要按 Electron 版本重编；
   - `kuromoji` 的词典文件和原生模块放进 `asarUnpack`。
-  - pnpm 的符号链接布局与 electron-builder 配合不好，所以 `apps/desktop` 要么只安装上述原生依赖，要么单独使用 `node-linker=hoisted`。**这是本阶段最大的技术风险，最先验证。**
 - **ffmpeg**：用 `ffmpeg-static` 和 `ffprobe-static` 按平台打包，路径通过 `FFMPEG_PATH` 和 `FFPROBE_PATH` 传入。
 - **前端**：打包时把 `web/dist` 放进 resources，由内嵌 API 的 `serveFrontend` 提供。
 - **数据目录**：`app.getPath('userData')/library`，设置页里能看到路径，也能打开。
@@ -85,14 +84,15 @@ renderer 加载 audoria://app/  ──────────┘
   - 启动时和之后每 6 小时检查一次，后台下载，下载完成后提示“重启以更新”；
   - 正在播放时不自动重启。
 - **签名**：
-  - macOS 不签名就无法自动更新（Squirrel.Mac 要求签名），需要 Apple Developer 账号（每年 99 美元）并做公证。
+  - （以后做 macOS 时）macOS 不签名就无法自动更新（Squirrel.Mac 要求签名），需要 Apple Developer 账号（每年 99 美元）并做公证。
   - Windows 不签名也能装，但会出现 SmartScreen 警告；可以用 Azure Trusted Signing（月付，价格较低）。
-  - Linux 发布 AppImage，自动更新不需要签名。
+  - （以后做 Linux 时）Linux 发布 AppImage，自动更新不需要签名。
 
 ### CI
 
 新增 `.github/workflows/desktop.yml`，在推送 `v*` tag 时触发：
-- 矩阵包含 `windows-latest`、`macos-latest`（arm64 和 x64）、`ubuntu-latest`；
+- 只在 `windows-latest` 上构建 x64；以后加 macOS、Linux 时再扩成矩阵；
+- 要显式执行 `npx install-electron`，见下文“M0 结论”；
 - 依次构建 `web/dist`、打包 API、执行 electron-builder，以 draft 形式发布到 GitHub Release；
 - 手动确认后再改成正式发布，electron-updater 只会看到正式发布的版本；
 - 版本号和 `web/package.json` 保持一致，沿用现在的 `version: vX.Y.Z` 提交方式。
@@ -109,12 +109,51 @@ renderer 加载 audoria://app/  ──────────┘
 | M3 | `apps/desktop` 开发模式：utilityProcess、`audoria://` 协议、preload、按功能开关隐藏“探索”、停用 service worker | `pnpm desktop:dev` 能导入本地文件、播放、拖动进度条；重启后 localStorage 还在 |
 | M4 | Windows 安装包，包含 ffmpeg 和原生依赖 | 干净机器上从安装到播放全流程可用 |
 | M5 | 自动更新 | 先装 v0.10.0，再发布 v0.10.1，应用能自动下载并在重启后完成更新 |
-| M6 | 三平台 CI，处理签名 | 推送 tag 后，三个平台的产物都出现在 draft Release 中 |
+| M6 | Windows CI（首发只做 Windows），处理签名 | 推送 tag 后，Windows 安装包和 `latest.yml` 出现在 draft Release 中 |
 | M7 | 桌面细节：托盘、单实例、窗口状态、数据目录入口 | 手工检查清单 |
+
+### M0 结论（2026-12-01，已完成）
+
+原型在 `apps/desktop`：主进程用 `utilityProcess` 跑自检，依次验证 better-sqlite3 读写、sharp 转码、onnxruntime-node、ffmpeg 生成音频再用 ffprobe 探测。onnxruntime 这一项在开发模式下真正推理（模型是手工编码的最小 ONNX，不需要下载）；打包版排除了它，于是检查的是“懒加载失败时只影响这一次调用”。结果显示在窗口里，同时写入 `%APPDATA%/Audoria/logs/selfcheck.log`。加 `--selfcheck-exit` 参数可以不开窗口，按结果给出退出码。
+
+```powershell
+pnpm -C apps/desktop app:install   # 第一次：npm 平铺安装 app/ 的运行时依赖
+pnpm -C apps/desktop dev           # 开发模式
+pnpm -C apps/desktop dist          # 打出 release/ 下的 NSIS 安装包和 win-unpacked
+```
+
+**验证结果**：Electron 45.5.0（Node 24.22.3）、win32-x64 下，以下三种运行方式四项自检全部通过：
+- 开发模式；
+- `win-unpacked`；
+- 用 NSIS 静默安装后的版本（窗口模式和 `--selfcheck-exit` 都试过），测试后已卸载。
+
+上面的安装测试用的是包含 onnxruntime 的版本。排除 onnxruntime 之后，又在开发模式和 `win-unpacked` 下各跑了一遍，四项都通过，onnxruntime 一项显示“已排除”。尚未在没有开发环境的干净 Windows 上验证，这留给 M4。
+
+**可行做法**
+- **两个 package.json**：`apps/desktop/package.json` 是 workspace 成员，只放构建工具（electron、electron-builder、esbuild）；`apps/desktop/app/package.json` 是被打包的应用，用 npm 平铺安装运行时依赖，electron-builder 的 `directories.app` 指向它。这样就避开了 pnpm 符号链接的问题，不需要 `node-linker=hoisted`。
+- **esbuild**：把 main 和 utility 进程打成 CJS，原生依赖和自带二进制的包作为 external。
+- **asarUnpack**：原生依赖和 ffmpeg/ffprobe 必须解包。`ffmpeg-static` 和 `ffprobe-static` 返回的路径指向 `app.asar` 内部，要换成 `app.asar.unpacked` 才能 spawn。
+- **排除 onnxruntime**：封面遮罩不进 v1。`api/` 已经是在 `storage.ts` 里懒加载 `coverMask.ts` 的，`@huggingface/transformers` 只在生成遮罩时才会被加载；electron-builder 的 `files` 排除 `onnxruntime-node` 和 `onnxruntime-common`，打包版里懒加载会报 `ERR_MODULE_NOT_FOUND`，其他功能不受影响。M1 的功能开关还要让 worker 在桌面端不再领取遮罩任务、也不再设置 `coverMaskRequestedAt`。以后要恢复，把 `electron-builder.yml` 里那两行排除换回注释中的按平台保留即可。
+- **按平台裁剪文件**：在 `files` 里用 `${platform}`/`${arch}` 只保留目标平台的二进制。`ffprobe-static` 自带全平台二进制共 336MB，`onnxruntime-node` 211MB，不裁剪的话安装包会大一倍以上。
+
+**遇到的坑**
+- **better-sqlite3 12.9.0 在 Electron 45 上编译失败**：Electron 45 的 V8 API 有变动（`GetPrototypeV2`、`External::Value` 等）。13.x 改成了按平台预编译的 N-API 二进制（`prebuilds/<platform>-<arch>.node`），不需要重编。**M1 要把 `api/` 的 better-sqlite3 一起升到 13.x**，并确认 drizzle 和现有测试不受影响。
+- **npm 11 默认不执行依赖的安装脚本**：需要在 `app/package.json` 的 `allowScripts` 里放行 better-sqlite3、ffmpeg-static、onnxruntime-node、sharp。ffmpeg-static 的二进制就是靠安装脚本下载的。
+- **electron 45 的 npm 包不再在 postinstall 时下载二进制**：要手动执行一次 `npx install-electron`，CI 里也要加这一步。为此在根 `package.json` 的 `onlyBuiltDependencies` 里加了 `electron`。
+- **在 `pnpm run` 下打包会误重编整个 monorepo**：electron-builder 从环境变量判断出 pnpm，就去重编根目录的 better-sqlite3 12.9（编译失败）。原生依赖全是 N-API 预编译，所以设 `npmRebuild: false`。依赖收集最后会回退到在 `app/` 目录逐级查找（日志里的 `pm=traversal`），结果正确。
+- **eslint 会扫到打包产物**：根 `eslint.config.mjs` 的 ignores 里加了 `apps/desktop/release/**`。
+- **还没签名**：electron-builder 会提示跳过签名，Windows 安装时会有 SmartScreen 警告。
+
+**体积**（Windows x64）
+- 排除 onnxruntime 后：NSIS 安装包约 160MB（167,356,792 字节），安装后约 520MB。带 onnxruntime 时分别约为 179MB 和 580MB。
+- Electron 本身：`Audoria.exe` 239MB，加上 dll 等其他文件。
+- 解包的依赖约 163MB：ffmpeg 80MB、ffprobe 61MB、sharp/libvips 20MB、better-sqlite3 2MB。
+
+**后续可以减重**：ffmpeg 和 ffprobe 改用只包含所需编解码器的精简构建，有望省掉 100MB 以上。
 
 ## 需要你决定
 
-1. 首发平台：只做 Windows，还是三平台一起？这决定 M6 是否进入首发。
+1. ~~首发平台~~ **已定：先只做 Windows。** M6 改为只做 Windows CI，macOS 和 Linux 以后再说。
 2. 签名预算：Apple Developer（每年 99 美元）；Windows 先不签名，还是用 Azure Trusted Signing。
 3. 应用标识：`appId`（例如 `com.jannchie.audoria`）和安装包名。
-4. 封面遮罩模型是否进入桌面版 v1。它最占资源，不放也不影响主要功能。
+4. ~~封面遮罩模型是否进入桌面版 v1~~ **已定：不进 v1。** 打包时排除 onnxruntime，做法见“M0 结论”。
