@@ -1,4 +1,5 @@
 import type { UtilityProcess } from 'electron'
+import type { DesktopMode } from './desktopConfig'
 import type { ServerMessage, ServerStop } from './protocol'
 import { randomBytes } from 'node:crypto'
 import { createWriteStream, mkdirSync } from 'node:fs'
@@ -7,6 +8,7 @@ import process from 'node:process'
 import { app, BrowserWindow, dialog, ipcMain, net, protocol, shell, utilityProcess } from 'electron'
 import ffmpegPath from 'ffmpeg-static'
 import { path as ffprobePath } from 'ffprobe-static'
+import { readDesktopMode, toServerOrigin, writeDesktopMode } from './desktopConfig'
 import { runSelfCheckApp } from './selfcheckMain'
 import { installUpdateNow, readyUpdate, startUpdater } from './updater'
 
@@ -44,6 +46,13 @@ interface RunningServer {
 let server: RunningServer | null = null
 let mainWindow: BrowserWindow | null = null
 let quitting = false
+// Read once at launch; switching modes saves the new one and relaunches.
+let desktopMode: DesktopMode = { mode: 'local' }
+
+/** The origin the window shows: the embedded app, or the connected server. */
+function windowOrigin(): string {
+  return desktopMode.mode === 'remote' ? desktopMode.serverOrigin : appOrigin
+}
 
 function libraryDir(): string {
   // A development run keeps its own library, away from the installed app's.
@@ -200,7 +209,29 @@ async function handleAppRequest(request: Request): Promise<Response> {
 }
 
 function isAppFrame(event: Electron.IpcMainInvokeEvent): boolean {
-  return event.senderFrame?.url.startsWith(`${appOrigin}/`) ?? false
+  return event.senderFrame?.url.startsWith(`${windowOrigin()}/`) ?? false
+}
+
+type ConnectResult = { ok: true } | { ok: false, error: 'invalid-url' | 'unreachable' | 'not-audoria' }
+
+/** Whether an Audoria server answers at this origin: its API reports its configuration. */
+async function probeServer(origin: string): Promise<ConnectResult> {
+  let response: Response
+  try {
+    response = await net.fetch(`${origin}/api/v1/app/config`, { signal: AbortSignal.timeout(8000) })
+  }
+  catch {
+    return { ok: false, error: 'unreachable' }
+  }
+  const body = await response.json().catch(() => null) as { api?: unknown } | null
+  return response.ok && typeof body?.api === 'object' ? { ok: true } : { ok: false, error: 'not-audoria' }
+}
+
+/** Saves the new mode and starts over in it: the library service runs only for the local one. */
+function relaunchIn(mode: DesktopMode): void {
+  writeDesktopMode(mode)
+  app.relaunch()
+  app.quit()
 }
 
 function registerIpc(): void {
@@ -208,7 +239,31 @@ function registerIpc(): void {
     if (!isAppFrame(event)) {
       throw new Error('Not allowed')
     }
-    return { version: app.getVersion(), dataDir: libraryDir() }
+    return {
+      version: app.getVersion(),
+      dataDir: libraryDir(),
+      serverOrigin: desktopMode.mode === 'remote' ? desktopMode.serverOrigin : null,
+    }
+  })
+  ipcMain.handle('desktop:connect-server', async (event, address: unknown): Promise<ConnectResult> => {
+    if (!isAppFrame(event)) {
+      throw new Error('Not allowed')
+    }
+    const origin = typeof address === 'string' ? toServerOrigin(address) : null
+    if (!origin) {
+      return { ok: false, error: 'invalid-url' }
+    }
+    const result = await probeServer(origin)
+    if (result.ok) {
+      relaunchIn({ mode: 'remote', serverOrigin: origin })
+    }
+    return result
+  })
+  ipcMain.handle('desktop:use-local-library', (event) => {
+    if (!isAppFrame(event)) {
+      throw new Error('Not allowed')
+    }
+    relaunchIn({ mode: 'local' })
   })
   ipcMain.handle('desktop:open-data-dir', async (event) => {
     if (!isAppFrame(event)) {
@@ -269,25 +324,75 @@ function createWindow(): BrowserWindow {
     return { action: 'deny' }
   })
   win.webContents.on('will-navigate', (event, url) => {
-    if (!url.startsWith(`${appOrigin}/`)) {
+    if (!url.startsWith(`${windowOrigin()}/`)) {
       event.preventDefault()
       openExternally(url)
     }
   })
-  void win.loadURL(`${appOrigin}/`)
+  if (desktopMode.mode === 'remote') {
+    offerWayOutWhenUnreachable(win, desktopMode.serverOrigin)
+  }
+  void win.loadURL(`${windowOrigin()}/`)
   return win
 }
 
+const unreachableText = {
+  en: { message: (origin: string) => `Can’t reach ${origin}`, buttons: ['Try again', 'Use this computer’s library', 'Quit'] },
+  ja: { message: (origin: string) => `${origin} に接続できません`, buttons: ['再試行', 'このコンピューターのライブラリを使う', '終了'] },
+  zh: { message: (origin: string) => `无法连接 ${origin}`, buttons: ['重试', '改用本机曲库', '退出'] },
+}
+
+/**
+ * The server's page is the only way back to the local library, so when it does
+ * not load (offline, the server down) the window would be a dead end. Instead
+ * the person is asked what to do.
+ */
+function offerWayOutWhenUnreachable(win: BrowserWindow, origin: string): void {
+  win.webContents.on('did-fail-load', (_event, errorCode, errorDescription, _url, isMainFrame) => {
+    // -3 is a load the page itself cancelled, such as by navigating again.
+    if (!isMainFrame || errorCode === -3) {
+      return
+    }
+    const locale = app.getLocale()
+    const text = locale.startsWith('zh') ? unreachableText.zh : locale.startsWith('ja') ? unreachableText.ja : unreachableText.en
+    win.show()
+    void dialog.showMessageBox(win, {
+      type: 'warning',
+      message: text.message(origin),
+      detail: errorDescription,
+      buttons: text.buttons,
+      defaultId: 0,
+      cancelId: 2,
+      noLink: true,
+    }).then(({ response }) => {
+      if (response === 0) {
+        void win.loadURL(`${origin}/`)
+      }
+      else if (response === 1) {
+        relaunchIn({ mode: 'local' })
+      }
+      else {
+        app.quit()
+      }
+    })
+  })
+}
+
 async function startApp(): Promise<void> {
-  try {
-    server = await startServer()
+  desktopMode = readDesktopMode()
+  // Connected to a server, the window shows that server's own web app; the
+  // library service on this computer is not needed.
+  if (desktopMode.mode === 'local') {
+    try {
+      server = await startServer()
+    }
+    catch (error) {
+      dialog.showErrorBox('Audoria', error instanceof Error ? error.message : String(error))
+      app.exit(1)
+      return
+    }
+    protocol.handle(appScheme, handleAppRequest)
   }
-  catch (error) {
-    dialog.showErrorBox('Audoria', error instanceof Error ? error.message : String(error))
-    app.exit(1)
-    return
-  }
-  protocol.handle(appScheme, handleAppRequest)
   registerIpc()
   mainWindow = createWindow()
   mainWindow.on('closed', () => {

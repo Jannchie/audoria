@@ -202,6 +202,7 @@ declare global {
   const useDeleteCover: typeof import('./composables/useMusic').useDeleteCover
   const useDeleteMusic: typeof import('./composables/useMusic').useDeleteMusic
   const useDeletePlaylist: typeof import('./composables/usePlaylists').useDeletePlaylist
+  const useDesktopLibrary: typeof import('./composables/useDesktopLibrary').useDesktopLibrary
   const useDeviceMotion: typeof import('@vueuse/core').useDeviceMotion
   const useDeviceOrientation: typeof import('@vueuse/core').useDeviceOrientation
   const useDevicePixelRatio: typeof import('@vueuse/core').useDevicePixelRatio
@@ -410,6 +411,9 @@ declare global {
   // @ts-ignore
   export type { ContextMenuItem, ContextMenuTrigger } from './composables/useContextMenu'
   import('./composables/useContextMenu')
+  // @ts-ignore
+  export type { ConnectError } from './composables/useDesktopLibrary'
+  import('./composables/useDesktopLibrary')
   // @ts-ignore
   export type { DropEdge } from './composables/useDragReorder'
   import('./composables/useDragReorder')

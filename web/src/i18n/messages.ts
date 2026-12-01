@@ -20,6 +20,18 @@ export const messages = {
     desktop: {
       restartToUpdate: 'Restart to update',
       updateReady: 'Version {version} has been downloaded',
+      library: {
+        title: 'Library',
+        connectServer: 'Connect to a server',
+        connect: 'Connect',
+        server: 'Server',
+        useLocal: 'Use this computer’s library',
+        errors: {
+          'invalid-url': 'Not a valid address',
+          'unreachable': 'Can’t reach this address',
+          'not-audoria': 'No Audoria server answers here',
+        },
+      },
     },
     nav: {
       library: 'Library',
@@ -530,6 +542,18 @@ export const messages = {
     desktop: {
       restartToUpdate: '再起動して更新',
       updateReady: 'バージョン {version} をダウンロードしました',
+      library: {
+        title: 'ライブラリ',
+        connectServer: 'サーバーに接続',
+        connect: '接続',
+        server: 'サーバー',
+        useLocal: 'このコンピューターのライブラリを使う',
+        errors: {
+          'invalid-url': 'アドレスが正しくありません',
+          'unreachable': 'このアドレスに接続できません',
+          'not-audoria': 'Audoria サーバーではありません',
+        },
+      },
     },
     nav: {
       library: 'ライブラリ',
@@ -1040,6 +1064,18 @@ export const messages = {
     desktop: {
       restartToUpdate: '重启以更新',
       updateReady: '新版本 {version} 已下载',
+      library: {
+        title: '曲库',
+        connectServer: '连接服务器',
+        connect: '连接',
+        server: '服务器',
+        useLocal: '改用本机曲库',
+        errors: {
+          'invalid-url': '地址无效',
+          'unreachable': '无法连接这个地址',
+          'not-audoria': '这里没有 Audoria 服务器',
+        },
+      },
     },
     nav: {
       library: '音乐库',

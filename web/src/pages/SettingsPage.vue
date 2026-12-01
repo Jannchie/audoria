@@ -7,6 +7,7 @@ import { useI18n } from 'vue-i18n'
 import { useAppConfigQuery, useUpdateAppConfig } from '../composables/useAppConfig'
 import { useAppScroll } from '../composables/useAppScroll'
 import { useAuth } from '../composables/useAuth'
+import { useDesktopLibrary } from '../composables/useDesktopLibrary'
 import { useSettings } from '../composables/useSettings'
 import { coverEffectDefinitions } from '../constants/coverEffects'
 import { localeLabels } from '../i18n/locales'
@@ -137,12 +138,18 @@ const runtimeForm = reactive<RuntimeForm>({
 const runtimeSaveError = ref('')
 const runtimeSaveSucceeded = ref(false)
 const runtimeRestartRequired = ref(false)
-const activeSection = ref<SettingsSection>(isGuest.value ? 'appearance' : 'runtime')
+// The runtime settings configure a server. The desktop app's own library
+// service is configured by the app itself, so there they are left out (and,
+// as for a guest, so is the switch between sections).
+const desktopLibrary = useDesktopLibrary()
+const isLocalDesktop = 'audoriaDesktop' in globalThis && globalThis.location.protocol === 'audoria:'
+const showsRuntime = computed(() => !isGuest.value && !isLocalDesktop)
+const activeSection = ref<SettingsSection>(showsRuntime.value ? 'runtime' : 'appearance')
 const expandedProvider = ref<ExpandedProvider>(null)
 
 // Switch to runtime section if user authenticates while on this page
-watch(isGuest, (now) => {
-  if (!now && activeSection.value !== 'runtime') {
+watch(showsRuntime, (now) => {
+  if (now && activeSection.value !== 'runtime') {
     activeSection.value = 'runtime'
   }
 })
@@ -395,7 +402,7 @@ const activeLanguageHint = computed(() => {
       </div>
       <!-- A guest has one section only, so there is nothing to switch. -->
       <div
-        v-if="!isGuest"
+        v-if="showsRuntime"
         class="page-header__actions"
       >
         <div
@@ -424,7 +431,7 @@ const activeLanguageHint = computed(() => {
     </header>
 
     <div class="page-body">
-      <template v-if="activeSection === 'runtime' && !isGuest">
+      <template v-if="activeSection === 'runtime' && showsRuntime">
         <div
           v-if="appConfigLoading"
           class="panel settings-card"
@@ -895,10 +902,92 @@ const activeLanguageHint = computed(() => {
         v-else
         class="settings-stack"
       >
+        <!-- The desktop app only: which library the window shows. -->
+        <section
+          v-if="desktopLibrary.isDesktop.value"
+          class="settings-group"
+        >
+          <h2 class="group-label settings-group__label">
+            {{ t('desktop.library.title') }}
+          </h2>
+          <div class="panel settings-card">
+            <div class="settings-item">
+              <div
+                v-if="desktopLibrary.serverOrigin.value"
+                class="form-row"
+              >
+                <div class="form-row__text">
+                  <p class="form-row__label">
+                    {{ t('desktop.library.server') }}
+                  </p>
+                  <p class="form-row__hint">
+                    {{ desktopLibrary.serverOrigin.value }}
+                  </p>
+                </div>
+                <div class="form-row__control">
+                  <button
+                    type="button"
+                    class="btn"
+                    :disabled="desktopLibrary.busy.value"
+                    @click="desktopLibrary.useLocalLibrary"
+                  >
+                    {{ t('desktop.library.useLocal') }}
+                  </button>
+                </div>
+              </div>
+
+              <form
+                v-else
+                class="form-row settings-row"
+                @submit.prevent="desktopLibrary.connect"
+              >
+                <div class="form-row__text">
+                  <label
+                    class="form-row__label"
+                    for="desktop-server-address"
+                  >
+                    {{ t('desktop.library.connectServer') }}
+                  </label>
+                </div>
+                <div class="form-row__control settings-row__choice">
+                  <div class="server-address">
+                    <input
+                      id="desktop-server-address"
+                      v-model="desktopLibrary.address.value"
+                      class="input"
+                      type="text"
+                      inputmode="url"
+                      autocomplete="url"
+                      spellcheck="false"
+                      placeholder="https://music.example.com"
+                      :aria-invalid="desktopLibrary.error.value ? 'true' : undefined"
+                      :disabled="desktopLibrary.busy.value"
+                    >
+                    <button
+                      type="submit"
+                      class="btn"
+                      :disabled="desktopLibrary.busy.value || !desktopLibrary.address.value.trim()"
+                    >
+                      {{ t('desktop.library.connect') }}
+                    </button>
+                  </div>
+                  <p
+                    v-if="desktopLibrary.error.value"
+                    class="field__hint field__hint--danger"
+                    role="alert"
+                  >
+                    {{ t(`desktop.library.errors.${desktopLibrary.error.value}`) }}
+                  </p>
+                </div>
+              </form>
+            </div>
+          </div>
+        </section>
+
         <section class="settings-group">
-          <!-- Signed in, the section switch in the header already says this. -->
+          <!-- Where the header has the section switch, it already says this. -->
           <h2
-            v-if="isGuest"
+            v-if="!showsRuntime"
             class="group-label settings-group__label"
           >
             {{ t('settings.groups.appearance') }}
@@ -1318,5 +1407,17 @@ const activeLanguageHint = computed(() => {
 
 .settings-save__status--error {
   color: var(--danger);
+}
+
+/* The desktop app's server address and its Connect button share a line. */
+.server-address {
+  display: flex;
+  gap: 0.5rem;
+  width: 100%;
+}
+
+.server-address .input {
+  flex: 1;
+  min-width: 0;
 }
 </style>
