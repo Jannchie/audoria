@@ -3,7 +3,7 @@
   "type": "module",
   "version": "0.9.0",
   "private": true,
-  "description": "Audoria desktop shell (M0: packaging spike for native dependencies)",
+  "description": "Audoria for Windows: an Electron shell around the embedded API and the web app",
   "scripts": {
     "app:install": "npm --prefix app install --no-audit --no-fund",
     "build": "node scripts/build.mjs",

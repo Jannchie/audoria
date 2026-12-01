@@ -4,9 +4,9 @@ import path from 'node:path'
 import process from 'node:process'
 import { app, BrowserWindow, utilityProcess } from 'electron'
 
-// `--selfcheck-exit` runs the checks without a window, for scripted runs: the
-// exit code is 0 only when every check passed.
-const exitAfterCheck = process.argv.includes('--selfcheck-exit')
+// The native dependency self-check from M0, kept for verifying a packaged
+// build: `--selfcheck` shows the results in a window, `--selfcheck-exit` runs
+// without one and exits 0 only when every check passed.
 
 const htmlEscapes: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }
 function escapeHtml(s: string): string {
@@ -55,7 +55,7 @@ async function runSelfCheck(): Promise<SelfCheckReport> {
   })
 }
 
-async function start(): Promise<void> {
+export async function runSelfCheckApp(exitAfterCheck: boolean): Promise<void> {
   const win = exitAfterCheck
     ? null
     : new BrowserWindow({ width: 1000, height: 640, backgroundColor: '#161618' })
@@ -92,10 +92,3 @@ async function start(): Promise<void> {
   }
   await win?.loadURL(render(report, logFile))
 }
-
-app.whenReady().then(start, (error) => {
-  console.error(error)
-  app.exit(3)
-})
-
-app.on('window-all-closed', () => app.quit())
