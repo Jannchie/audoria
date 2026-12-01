@@ -1,5 +1,6 @@
 import type { Buffer } from 'node:buffer'
 import { spawn } from 'node:child_process'
+import { env } from 'node:process'
 
 /**
  * Runs ffmpeg or ffprobe to its end. Rejects when the tool is not installed or
@@ -15,7 +16,9 @@ export async function runMediaTool(
   onStdout?: (chunk: Buffer) => void,
 ): Promise<void> {
   await new Promise<void>((resolve, reject) => {
-    const proc = spawn(tool, args, { stdio: ['ignore', onStdout ? 'pipe' : 'ignore', 'pipe'] })
+    // A host that ships its own binaries (the desktop app) points at them here.
+    const command = (tool === 'ffmpeg' ? env.FFMPEG_PATH : env.FFPROBE_PATH) || tool
+    const proc = spawn(command, args, { stdio: ['ignore', onStdout ? 'pipe' : 'ignore', 'pipe'] })
     let stderr = ''
     if (onStdout) {
       proc.stdout?.on('data', onStdout)

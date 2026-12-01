@@ -46,6 +46,10 @@ export interface AppConfig {
     candidateTtlMs: number
     workerPollMs: number
   }
+  features: {
+    explore: boolean
+    coverMask: boolean
+  }
 }
 
 export interface AppConfigUpdate {

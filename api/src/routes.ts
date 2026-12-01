@@ -337,6 +337,10 @@ const AppConfigSchema = z.object({
     candidateTtlMs: z.number().int().openapi({ example: 1_800_000 }),
     workerPollMs: z.number().int().openapi({ example: 3000 }),
   }),
+  features: z.object({
+    explore: z.boolean().openapi({ description: 'Explore and Parse: importing from third-party sources' }),
+    coverMask: z.boolean().openapi({ description: 'Cover foreground masks' }),
+  }),
 }).openapi('AppConfig')
 
 const AppConfigUpdateSchema = z.object({
@@ -456,6 +460,7 @@ function toAppConfigResponse(appConfig = loadConfig()) {
       candidateTtlMs: appConfig.importCandidateTtlMs,
       workerPollMs: appConfig.importWorkerPollMs,
     },
+    features: { ...appConfig.features },
   }
 }
 
@@ -670,6 +675,17 @@ async function strictAuthMiddleware(c: any, next: any) {
   setSessionCookie(c, newToken)
 
   return next()
+}
+
+// Explore and Parse (every musicdl route lives under /music/imports) answer as
+// if they did not exist where the deployment leaves them out.
+for (const p of ['/music/imports', '/music/imports/*']) {
+  api.use(p, async (c, next) => {
+    if (!config.features.explore) {
+      return c.json({ message: 'Not Found' }, 404)
+    }
+    return next()
+  })
 }
 
 for (const p of apiReadAuthPaths) {

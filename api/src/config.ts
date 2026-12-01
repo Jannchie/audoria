@@ -24,7 +24,25 @@ catch {
   // Node filesystem or dotenv bootstrap failed
 }
 export const projectRootEnvPath = path.resolve(projectRootDir, '.env')
-export const appDataDir = path.resolve(projectRootDir, 'api/data')
+
+// An embedding host (the desktop app) hands over its whole configuration in the
+// environment and sets AUDORIA_LOAD_DOTENV=false, so a checkout's .env, which
+// may point at a real bucket, never leaks into it. The .env is read before the
+// paths below so it can set AUDORIA_DATA_DIR too.
+if (env.AUDORIA_LOAD_DOTENV !== 'false') {
+  try {
+    loadEnv?.({ path: projectRootEnvPath })
+  }
+  catch {
+    // dotenv bootstrap failed
+  }
+}
+
+// Everything the server writes lives here unless configured otherwise: the
+// database, fs storage, settings, secrets and downloaded models.
+export const appDataDir = env.AUDORIA_DATA_DIR
+  ? path.resolve(env.AUDORIA_DATA_DIR)
+  : path.resolve(projectRootDir, 'api/data')
 export const appConfigJsonPath = path.resolve(appDataDir, 'app-config.json')
 export const secretsJsonPath = path.resolve(appDataDir, 'secrets.json')
 
@@ -116,6 +134,32 @@ export interface AppConfig {
   importCandidateTtlMs: number
   importWorkerPollMs: number
   secretKey: string | null
+  features: AppFeatures
+}
+
+/**
+ * Parts of the server a deployment can leave out. Both default to on, which is
+ * what a self-hosted server runs; the desktop app turns them off.
+ */
+export interface AppFeatures {
+  /** Finding and importing music from third-party sources (musicdl): Explore and Parse. */
+  explore: boolean
+  /** The cover foreground mask, which needs the onnxruntime model. */
+  coverMask: boolean
+}
+
+function readFlagEnv(source: ConfigSource, key: string, fallback: boolean): boolean {
+  const raw = source[key]?.trim().toLowerCase()
+  if (!raw) {
+    return fallback
+  }
+  if (raw === 'true' || raw === '1') {
+    return true
+  }
+  if (raw === 'false' || raw === '0') {
+    return false
+  }
+  throw new Error(`${key} must be true or false`)
 }
 
 function requireEnv(source: ConfigSource, key: string): string {
@@ -190,7 +234,7 @@ function loadStorageConfig(source: ConfigSource): AppConfig['storage'] {
   }
 
   if (backendValue === 'fs') {
-    const rootDir = resolveProjectPath(source.STORAGE_FS_ROOT ?? './api/data/storage')
+    const rootDir = source.STORAGE_FS_ROOT ? resolveProjectPath(source.STORAGE_FS_ROOT) : path.join(appDataDir, 'storage')
     tryMkdirSync(rootDir)
     return {
       backend: 'fs',
@@ -326,7 +370,7 @@ export function readEffectiveConfigSource(source: ConfigSource = env): ConfigSou
 
 export function loadConfig(source: ConfigSource = readEffectiveConfigSource()): AppConfig {
   const dbType = source.DB_TYPE === 'd1' ? 'd1' : 'sqlite'
-  const dbPath = resolveProjectPath(source.DB_PATH ?? './api/data/audoria.sqlite')
+  const dbPath = source.DB_PATH ? resolveProjectPath(source.DB_PATH) : path.join(appDataDir, 'audoria.sqlite')
   const d1 = loadD1Config(source)
   if (dbType === 'sqlite') {
     tryMkdirSync(path.dirname(dbPath))
@@ -343,14 +387,11 @@ export function loadConfig(source: ConfigSource = readEffectiveConfigSource()): 
     importCandidateTtlMs: Number(source.IMPORT_CANDIDATE_TTL_MS ?? 30 * 60 * 1000),
     importWorkerPollMs: Number(source.IMPORT_WORKER_POLL_MS ?? 3000),
     secretKey: source.SECRET_KEY?.trim() || null,
+    features: {
+      explore: readFlagEnv(source, 'FEATURE_EXPLORE', true),
+      coverMask: readFlagEnv(source, 'FEATURE_COVER_MASK', true),
+    },
   }
-}
-
-try {
-  loadEnv?.({ path: projectRootEnvPath })
-}
-catch {
-  // dotenv bootstrap failed
 }
 
 export const config = loadConfig()
