@@ -183,6 +183,13 @@ export async function updateTrackVocals(id: string, vocals: {
   )
 }
 
+export async function updateTrackWaveform(id: string, waveform: string | null): Promise<void> {
+  await queryRun(db.update(schema.tracks)
+    .set({ waveform })
+    .where(eq(schema.tracks.id, id)),
+  )
+}
+
 export async function updateTrackImportedMetadata(id: string, metadata: {
   coverStorageBackend: string | null
   coverStorageKey: string | null

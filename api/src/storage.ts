@@ -13,6 +13,7 @@ import { AUDIO_SNIFF_BYTES, sniffAudioFormat, withAudioExtension } from './audio
 import { config } from './config.js'
 import { __db as db, listTracks, tracks, updateTrackFileFormat, updateTrackStoredFile } from './db/index.js'
 import { formatDurationText, probeDurationSecondsFromFile, readEmbeddedMetadata, remuxFlacToMp4 } from './probeAudio.js'
+import { measureWaveform } from './waveform.js'
 
 interface ByteRange { start: number, end: number }
 
@@ -546,9 +547,10 @@ export async function storeTrackFile({
   const prepared = await prepareTrackFile(filePath, filename || 'audio', contentType)
   const storageKey = `music/${id}-${prepared.filename}`
 
-  const [{ durationSeconds, durationText }, embedded] = await Promise.all([
+  const [{ durationSeconds, durationText }, embedded, waveform] = await Promise.all([
     probeAudioDuration(filePath),
     readEmbeddedMetadata(filePath),
+    measureWaveform(filePath),
   ])
 
   const storageBackend = getActiveStorageBackend()
@@ -596,6 +598,7 @@ export async function storeTrackFile({
     vocalsStorageBackend: null,
     vocalsStorageKey: null,
     vocalsUpdatedAt: null,
+    waveform,
     sortOrder: null,
     playCount: 0,
     skipCount: 0,
@@ -860,6 +863,22 @@ export async function migrateFlacTracksToMp4(): Promise<number> {
     }
   }
   return migrated
+}
+
+/**
+ * Measures the waveform of a track that is already stored, for tracks stored
+ * before waveforms were kept. ffmpeg needs a seekable file (an MP4 may keep
+ * its index at the end), so the object is copied to disk first.
+ */
+export async function measureStoredTrackWaveform(record: Track): Promise<string | null> {
+  const object = await getStoredTrack(record)
+  const tempFile = await writeTrackBodyToTempFile(object.body)
+  try {
+    return await measureWaveform(tempFile.filePath)
+  }
+  finally {
+    await tempFile.cleanup()
+  }
 }
 
 export async function readStoredTrackBuffer(record: Track): Promise<Buffer> {

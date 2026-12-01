@@ -1304,6 +1304,35 @@ export type PutMusicByIdVocalsResponses = {
 
 export type PutMusicByIdVocalsResponse = PutMusicByIdVocalsResponses[keyof PutMusicByIdVocalsResponses];
 
+export type GetMusicByIdWaveformData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/music/{id}/waveform';
+};
+
+export type GetMusicByIdWaveformErrors = {
+    /**
+     * Not found, or the track has no waveform
+     */
+    404: {
+        message: string;
+    };
+};
+
+export type GetMusicByIdWaveformError = GetMusicByIdWaveformErrors[keyof GetMusicByIdWaveformErrors];
+
+export type GetMusicByIdWaveformResponses = {
+    /**
+     * Waveform levels
+     */
+    200: Blob | File;
+};
+
+export type GetMusicByIdWaveformResponse = GetMusicByIdWaveformResponses[keyof GetMusicByIdWaveformResponses];
+
 export type GetMusicByIdDownloadData = {
     body?: never;
     path: {

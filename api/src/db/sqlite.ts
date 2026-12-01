@@ -118,6 +118,7 @@ export function initSqlite(dbPath: string): void {
       vocals_storage_backend TEXT,
       vocals_storage_key TEXT,
       vocals_updated_at INTEGER,
+      waveform TEXT,
       sort_order INTEGER,
       play_count INTEGER NOT NULL DEFAULT 0,
       skip_count INTEGER NOT NULL DEFAULT 0,
@@ -326,6 +327,9 @@ export function initSqlite(dbPath: string): void {
   }
   if (!statColumns.has('vocals_updated_at')) {
     sqlite.exec('ALTER TABLE tracks ADD COLUMN vocals_updated_at INTEGER')
+  }
+  if (!statColumns.has('waveform')) {
+    sqlite.exec('ALTER TABLE tracks ADD COLUMN waveform TEXT')
   }
 
   const importJobColumns = sqlite.prepare('PRAGMA table_info(music_import_jobs)').all() as Array<{ name: string }>

@@ -43,6 +43,7 @@ function insertTrack(): Track {
     vocalsStorageBackend: null,
     vocalsStorageKey: null,
     vocalsUpdatedAt: null,
+    waveform: null,
     sortOrder: null,
     playCount: 0,
     skipCount: 0,

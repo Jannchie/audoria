@@ -10,7 +10,8 @@
     "backfill:cover-masks": "tsx scripts/backfill-cover-masks.ts",
     "backfill:cover-thumbhashes": "tsx scripts/backfill-cover-thumbhashes.ts",
     "backfill:duration": "tsx scripts/backfill-duration.ts",
-    "backfill:source-identifier": "tsx scripts/backfill-source-identifier.ts"
+    "backfill:source-identifier": "tsx scripts/backfill-source-identifier.ts",
+    "backfill:waveforms": "tsx scripts/backfill-waveforms.ts"
   },
   "dependencies": {
     "@audoria/lyrics-core": "workspace:*",

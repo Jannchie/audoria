@@ -118,3 +118,9 @@ Backfill missing source identifiers:
 ```bash
 pnpm -C api backfill:source-identifier
 ```
+
+Measure the waveform of tracks stored before waveforms were kept (`-- --all` measures every track again):
+
+```bash
+pnpm -C api backfill:waveforms
+```

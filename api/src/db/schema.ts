@@ -34,6 +34,9 @@ export const tracks = sqliteTable('tracks', {
   vocalsStorageBackend: text('vocals_storage_backend'),
   vocalsStorageKey: text('vocals_storage_key'),
   vocalsUpdatedAt: integer('vocals_updated_at', { mode: 'number' }),
+  // Loudness along the track for the progress bar, measured when the file is stored
+  // (see waveform.ts for the encoding). Null when the audio could not be decoded.
+  waveform: text('waveform'),
   sortOrder: integer('sort_order', { mode: 'number' }),
   playCount: integer('play_count', { mode: 'number' }).notNull().default(0),
   skipCount: integer('skip_count', { mode: 'number' }).notNull().default(0),

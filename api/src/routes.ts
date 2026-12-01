@@ -61,6 +61,7 @@ import {
   storeTrackCover,
   storeTrackVocals,
 } from './storage.js'
+import { decodeWaveform, WAVEFORM_BUCKETS } from './waveform.js'
 
 function buildCoverPath(id: string, variant: 'cover' | 'thumb' = 'cover'): string {
   if (variant === 'thumb') {
@@ -2245,6 +2246,54 @@ api.openapi(getVocalsRoute, async (c) => {
     }
     throw error
   }
+})
+
+const getWaveformRoute = createRoute({
+  method: 'get',
+  path: '/music/{id}/waveform',
+  summary: 'Get a track\'s waveform',
+  description: `The track's loudness along its length for drawing a progress bar: ${WAVEFORM_BUCKETS} bytes, one level each from 0 (silent) to 255 (the track's loud passages), evenly spaced in time. Measured once when the track is stored and never changed, so the response may be cached for good.`,
+  request: {
+    params: trackParamsSchema,
+  },
+  responses: {
+    200: {
+      description: 'Waveform levels',
+      content: {
+        'application/octet-stream': {
+          schema: z.string().openapi({ format: 'binary' }),
+        },
+      },
+    },
+    404: {
+      description: 'Not found, or the track has no waveform',
+      content: {
+        'application/json': {
+          schema: ErrorSchema,
+        },
+      },
+    },
+  },
+})
+
+api.openapi(getWaveformRoute, async (c) => {
+  const { id } = c.req.valid('param')
+  const record = await getTrackById(id)
+  const levels = decodeWaveform(record?.waveform ?? null)
+  if (!levels) {
+    // A waveform can still be added later (backfill:waveforms), so its absence must not be cached.
+    return c.json({ message: record ? 'Waveform not found' : 'Music not found' }, 404, { 'Cache-Control': 'no-store' })
+  }
+  return new Response(levels, {
+    status: 200,
+    headers: {
+      'Content-Type': 'application/octet-stream',
+      'Content-Length': `${levels.byteLength}`,
+      // A track's audio is never replaced, so neither are its levels. Should the
+      // measurement itself change, clients have to ask under a new URL.
+      'Cache-Control': 'public, max-age=31536000, immutable',
+    },
+  })
 })
 
 const putVocalsRoute = createRoute({
