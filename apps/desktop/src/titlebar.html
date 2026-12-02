@@ -6,10 +6,11 @@
     <title>Audoria</title>
     <!--
       The window's title bar, drawn by the app above the page (see createWindow
-      in main.ts): the whole strip drags the window, the window controls are
-      drawn over its right end, and a waiting update shows just left of them.
-      The brand sits at the left, where the web app's sidebar would put it
-      (main.ts hides the sidebar's own). titlebarPreload.ts drives the button.
+      in main.ts): the whole strip drags the window, and the window controls
+      are drawn over its right end. The brand sits at the left, where the web
+      app's sidebar would put it (main.ts hides the sidebar's own), and opens
+      the app's menu. Left of the controls, the update status shows, or the
+      button that installs a downloaded update. titlebarPreload.ts drives both.
     -->
     <style>
       html,
@@ -28,21 +29,37 @@
         app-region: drag;
       }
 
+      button {
+        border: 0;
+        font: inherit;
+        -webkit-app-region: no-drag;
+        app-region: no-drag;
+      }
+
       /* Lined up with the sidebar's navigation below: icon at 18px, label at
-         44px, the label's size and weight. */
-      .brand {
+         44px, the label's size and weight, and its hover fill. */
+      #brand {
+        position: fixed;
+        top: 4px;
+        left: 8px;
         display: flex;
         align-items: center;
         gap: 10px;
-        /* The page covers the rest of this document; the strip is what shows. */
-        height: env(titlebar-area-height, 32px);
-        padding-left: 18px;
+        height: 24px;
+        padding: 0 10px;
+        border-radius: 6px;
+        background: transparent;
         color: #ededf0;
         font-size: 14px;
         letter-spacing: -0.015em;
+        cursor: default;
       }
 
-      #update {
+      #brand:hover {
+        background: #26262a;
+      }
+
+      #status {
         position: fixed;
         top: 4px;
         /* Left of the window controls, whose width the overlay reports. */
@@ -51,37 +68,34 @@
         align-items: center;
         height: 24px;
         padding: 0 10px;
-        border: 0;
         border-radius: 6px;
-        background: #26262a;
-        color: #ededf0;
-        font: inherit;
-        cursor: pointer;
-        -webkit-app-region: no-drag;
-        app-region: no-drag;
+        background: transparent;
+        color: #a1a1aa;
+        font-variant-numeric: tabular-nums;
       }
 
-      #update:hover {
-        background: #2d2d32;
-      }
-
-      #update.is-shown {
+      #status.is-shown {
         display: inline-flex;
       }
 
-      #update:disabled {
-        opacity: 0.6;
-        cursor: default;
+      #status.is-button {
+        background: #26262a;
+        color: #ededf0;
+        cursor: pointer;
+      }
+
+      #status.is-button:hover {
+        background: #2d2d32;
       }
     </style>
   </head>
   <body>
-    <div class="brand">
+    <button id="brand" type="button">
       <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true">
         <path d="M4 10v4M8 6.5v11M12 3.5v17M16 7.5v9M20 10.5v3" />
       </svg>
       Audoria
-    </div>
-    <button id="update" type="button"></button>
+    </button>
+    <button id="status" type="button"></button>
   </body>
 </html>

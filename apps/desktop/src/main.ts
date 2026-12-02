@@ -6,12 +6,13 @@ import { createWriteStream, mkdirSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
-import { app, BrowserWindow, dialog, ipcMain, net, protocol, shell, utilityProcess, WebContentsView } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, shell, utilityProcess, WebContentsView } from 'electron'
 import ffmpegPath from 'ffmpeg-static'
 import { path as ffprobePath } from 'ffprobe-static'
 import { decryptToken, encryptToken, readDesktopMode, toServerOrigin, writeDesktopMode } from './desktopConfig'
 import { runSelfCheckApp } from './selfcheckMain'
-import { installUpdateNow, readyUpdate, startUpdater } from './updater'
+import { localText, titleBarMenu, titleBarStatus } from './titleBar'
+import { checkForUpdatesNow, installUpdateNow, onUpdateState, startUpdater, updateState } from './updater'
 
 // The page is served from this origin. Its requests are forwarded to the
 // embedded API by the main process, which adds the launch token; the page
@@ -46,6 +47,8 @@ interface RunningServer {
 
 let server: RunningServer | null = null
 let mainWindow: BrowserWindow | null = null
+/** The page, in its view below the title bar (see createWindow). */
+let pageView: WebContentsView | null = null
 let quitting = false
 // Read once at launch; switching modes saves the new one and relaunches.
 let desktopMode: DesktopMode = { mode: 'local' }
@@ -322,10 +325,7 @@ function registerIpc(): void {
     if (!isAppFrame(event)) {
       throw new Error('Not allowed')
     }
-    if (desktopMode.mode === 'sync') {
-      await signOutDevice(desktopMode)
-    }
-    relaunchIn({ mode: 'local' })
+    await leaveServer()
   })
   ipcMain.handle('desktop:open-data-dir', async (event) => {
     if (!isAppFrame(event)) {
@@ -333,37 +333,45 @@ function registerIpc(): void {
     }
     await shell.openPath(libraryDir())
   })
-  // The title bar's update button (titlebarPreload.ts), answered for the
-  // window's own title bar only.
-  ipcMain.handle('titlebar:get-update', (event) => {
-    if (event.sender !== mainWindow?.webContents) {
-      throw new Error('Not allowed')
-    }
-    const update = readyUpdate()
-    return update ? updateLabel(update.version) : null
+
+  // The title bar (titlebarPreload.ts): its update status and button, and
+  // the menu its brand opens.
+  ipcMain.handle('titlebar:get-status', (event) => {
+    fromTitleBar(event)
+    return titleBarStatus(updateState())
   })
   ipcMain.handle('titlebar:install-update', (event) => {
-    if (event.sender !== mainWindow?.webContents) {
-      throw new Error('Not allowed')
-    }
+    fromTitleBar(event)
     installUpdateNow()
+  })
+  ipcMain.handle('titlebar:open-menu', (event, x: unknown, y: unknown) => {
+    fromTitleBar(event)
+    if (!mainWindow) {
+      return
+    }
+    Menu.buildFromTemplate(titleBarMenu(desktopMode, updateState(), {
+      checkForUpdates: checkForUpdatesNow,
+      installUpdate: installUpdateNow,
+      useLocalLibrary: () => void leaveServer(),
+      openConnectSettings: () => void pageView?.webContents.loadURL(`${appOrigin}/settings`),
+      openLibraryFolder: () => void shell.openPath(libraryDir()),
+    })).popup({ window: mainWindow, x: Math.round(Number(x) || 0), y: Math.round(Number(y) || 0) })
   })
 }
 
-const updateText = {
-  en: { label: 'Restart to update', title: (version: string) => `Version ${version} has been downloaded` },
-  ja: { label: '再起動して更新', title: (version: string) => `バージョン ${version} をダウンロードしました` },
-  zh: { label: '重启以更新', title: (version: string) => `新版本 ${version} 已下载` },
+/** Answers the window's own title bar only. */
+function fromTitleBar(event: Electron.IpcMainInvokeEvent): void {
+  if (event.sender !== mainWindow?.webContents) {
+    throw new Error('Not allowed')
+  }
 }
 
-function localText<T>(texts: { en: T, ja: T, zh: T }): T {
-  const locale = app.getLocale()
-  return locale.startsWith('zh') ? texts.zh : locale.startsWith('ja') ? texts.ja : texts.en
-}
-
-function updateLabel(version: string): { label: string, title: string } {
-  const text = localText(updateText)
-  return { label: text.label, title: text.title(version) }
+/** Back to the library on this computer, signing this device out of a server it synced with. */
+async function leaveServer(): Promise<void> {
+  if (desktopMode.mode === 'sync') {
+    await signOutDevice(desktopMode)
+  }
+  relaunchIn({ mode: 'local' })
 }
 
 function openExternally(url: string): void {
@@ -413,6 +421,7 @@ function createWindow(): BrowserWindow {
     },
   })
   page.setBackgroundColor('#161618')
+  pageView = page
   win.contentView.addChildView(page)
   // A page in HTML full screen takes the title bar's room too.
   let pageFullScreen = false
@@ -519,9 +528,10 @@ async function startApp(): Promise<void> {
   mainWindow.on('closed', () => {
     mainWindow = null
   })
-  startUpdater((update) => {
-    mainWindow?.webContents.send('titlebar:update-ready', updateLabel(update.version))
+  onUpdateState((state) => {
+    mainWindow?.webContents.send('titlebar:status', titleBarStatus(state))
   })
+  startUpdater()
 }
 
 function main(): void {
