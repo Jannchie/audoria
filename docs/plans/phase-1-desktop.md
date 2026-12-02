@@ -233,7 +233,7 @@ pnpm -C apps/desktop dist          # 打出 release/ 下的 NSIS 安装包和 wi
   - BrowserWindow 本体只加载 `titlebar.html`，这是一条 32px 高、整条都能拖拽的标题栏，左侧放品牌（标志加 “Audoria”），右端是 Windows 原生的窗口按钮（`titleBarOverlay`），下载好的更新会在按钮左边显示“重启以更新”。
   - 应用页面放在下方的 `WebContentsView` 里，窗口尺寸变化时同步调整；页面进入 HTML 全屏时，标题栏的高度也让给页面。
   - 不管页面是本地的还是服务器的、是新版还是旧版，都不需要为窗口按钮让位，也不需要提供拖拽区。
-- **web 端的改动**：删掉了 `useTitleBarOverlay`、拖拽条和 `DesktopUpdateButton`。preload 存在时会给 `<html>` 加上 `desktop-app` 类，侧边栏的品牌行因此隐藏，导航紧接在标题栏下方开始。
+- **web 端的改动**：删掉了 `useTitleBarOverlay`、拖拽条和 `DesktopUpdateButton`。侧边栏的品牌行由主进程在页面 `dom-ready` 时注入 CSS 隐藏（`insertCSS`），不靠页面自己配合，所以旧版服务器网页也不会出现两个品牌。标题栏品牌的图标在 x=18、文字在 x=44、字号 14px，和下方导航项对齐。
 - **验证**：向窗口发送 `WM_NCHITTEST` 命中测试，标题栏左侧、中间、靠近窗口按钮处都返回 `HTCAPTION`（可拖拽），最小化按钮返回 8，关闭按钮返回 20，标题栏下方是页面（`HTCLIENT`）。截图确认品牌和侧边栏导航对齐。
 
 ### M5 结论（2026-12-01，已完成）

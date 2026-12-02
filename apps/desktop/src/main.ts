@@ -432,6 +432,12 @@ function createWindow(): BrowserWindow {
     layout()
   })
 
+  // The title bar carries the brand, so the page's sidebar leaves its own out.
+  // Put in from here rather than by the page, so a server's pages of any
+  // version look the same.
+  page.webContents.on('dom-ready', () => {
+    void page.webContents.insertCSS('.sidebar-brand { display: none !important; }')
+  })
   win.once('ready-to-show', () => win.show())
   win.on('focus', () => page.webContents.focus())
   // Links out of the app open in the browser; the page stays on the app.

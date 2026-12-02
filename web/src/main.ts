@@ -98,11 +98,6 @@ async function setupPWAAutoUpdate() {
 
 setupPWAAutoUpdate()
 
-// The desktop app draws its own title bar, brand included, above the page.
-if ('audoriaDesktop' in globalThis) {
-  document.documentElement.classList.add('desktop-app')
-}
-
 const apiBase = import.meta.env.VITE_API_BASE ?? '/api/v1'
 client.setConfig({
   baseUrl: apiBase,

@@ -9,8 +9,7 @@
       in main.ts): the whole strip drags the window, the window controls are
       drawn over its right end, and a waiting update shows just left of them.
       The brand sits at the left, where the web app's sidebar would put it
-      (the page leaves it out in the desktop app). titlebarPreload.ts drives
-      the button.
+      (main.ts hides the sidebar's own). titlebarPreload.ts drives the button.
     -->
     <style>
       html,
@@ -29,15 +28,17 @@
         app-region: drag;
       }
 
+      /* Lined up with the sidebar's navigation below: icon at 18px, label at
+         44px, the label's size and weight. */
       .brand {
         display: flex;
         align-items: center;
-        gap: 8px;
+        gap: 10px;
         /* The page covers the rest of this document; the strip is what shows. */
         height: env(titlebar-area-height, 32px);
         padding-left: 18px;
         color: #ededf0;
-        font-size: 13px;
+        font-size: 14px;
         letter-spacing: -0.015em;
       }
 

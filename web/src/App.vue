@@ -709,9 +709,4 @@ watchEffect(() => {
 .tab:focus-visible {
   outline-offset: -4px;
 }
-
-/* The desktop app shows the brand in its title bar, right above. */
-:global(.desktop-app .sidebar-brand) {
-  display: none;
-}
 </style>
