@@ -20,6 +20,7 @@ import { deletePlayEventsForTrack, recordPlayEvent } from '../src/db/playStats.j
 import * as schema from '../src/db/schema.js'
 import { initSqlite } from '../src/db/sqlite.js'
 import { applyingRemoteChanges, playlistTrackId } from '../src/sync/changeLog.js'
+import { logUnloggedEntities } from '../src/sync/entities.js'
 import { insertTrackRow } from './fixtures.js'
 
 function changes(): Array<Pick<Change, 'entity' | 'entityId' | 'deleted'> & { fields: string[] | null }> {
@@ -113,5 +114,24 @@ describe('play counts', () => {
     assert.equal(row?.playCount, 2)
     assert.equal(row?.listenedSeconds, 340)
     assert.equal(row?.lastPlayedAt, now - 200_000)
+  })
+
+  it('logs, whole, what a server held before it kept a change log', async () => {
+    const [a, b] = [insertTrackRow(), insertTrackRow()]
+    const playlist = await createPlaylist({ name: 'Mix', description: null })
+    await addTrackToPlaylist(playlist.id, a.id)
+    const now = Date.now()
+    await recordPlayEvent({ sessionId: 's1', track: a, startedAt: now - 200_000, listenedSeconds: 150, durationSeconds: null, status: 'ended', now })
+    // As if all of it predated the log, except b's later edit.
+    db.delete(schema.changes).run()
+    await updateTrackWaveform(b.id, 'AAAA')
+
+    assert.equal(await logUnloggedEntities(), 4)
+    assert.equal(changeOf('track', a.id)?.fields, null)
+    assert.deepEqual(changeOf('track', b.id)?.fields, ['waveform'])
+    assert.equal(changeOf('playlist', playlist.id)?.fields, null)
+    assert.equal(changeOf('playlistTrack', playlistTrackId(playlist.id, a.id))?.fields, null)
+    assert.equal(changes().filter(row => row.entity === 'playEvent').length, 1)
+    assert.equal(await logUnloggedEntities(), 0)
   })
 })

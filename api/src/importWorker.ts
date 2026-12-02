@@ -16,6 +16,7 @@ import {
 import { lyricsColumnsFromSource } from './lyrics/store.js'
 import { MusicDlBridgeError, MusicDlUnavailableError, openMusicDlStream } from './musicdl.js'
 import { backfillAssetHashes, migrateFlacTracksToMp4, repairTrackFormats, storeTrack, storeTrackCover, storeTrackCoverMask } from './storage.js'
+import { logUnloggedEntities } from './sync/entities.js'
 
 const coverFetchTimeoutMs = 15_000
 const maxCoverAssetBytes = 20 * 1024 * 1024
@@ -237,6 +238,14 @@ async function maintainStoredTracks(): Promise<void> {
     const hashed = await backfillAssetHashes()
     if (hashed > 0) {
       console.warn(`Hashed the stored files of ${hashed} track(s)`)
+    }
+    // On a server (a device that syncs logs its library as it first syncs):
+    // what predates the change log goes into it, so devices can pull it.
+    if (!config.sync) {
+      const logged = await logUnloggedEntities()
+      if (logged > 0) {
+        console.warn(`Logged ${logged} existing item(s) for sync`)
+      }
     }
   }
   catch (error) {

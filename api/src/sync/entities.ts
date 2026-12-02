@@ -351,3 +351,21 @@ export async function listAllEntityIds(): Promise<Array<{ entity: SyncEntity, id
     ...eventRows.map(row => ({ entity: 'playEvent' as const, id: row.id })),
   ]
 }
+
+/**
+ * Logs, whole, every entity that has no change logged: what a server held
+ * before it kept a change log, which no device could otherwise pull. Returns
+ * how many it logged; once all are, it logs none.
+ */
+export async function logUnloggedEntities(): Promise<number> {
+  const logged = await queryAll<Array<{ entity: string, entityId: string }>>(db.select({ entity: schema.changes.entity, entityId: schema.changes.entityId }).from(schema.changes))
+  const known = new Set(logged.map(row => `${row.entity} ${row.entityId}`))
+  let count = 0
+  for (const { entity, id } of await listAllEntityIds()) {
+    if (!known.has(`${entity} ${id}`)) {
+      await recordChange(entity, id)
+      count += 1
+    }
+  }
+  return count
+}
