@@ -238,3 +238,45 @@ syncClientApi.post('/run', async (c) => {
   requestSyncNow()
   return c.body(null, 202)
 })
+
+const pinSchema = z.object({
+  entity: z.enum(['track', 'playlist']),
+  id: z.string().min(1).max(128),
+  pinned: z.boolean(),
+})
+
+syncClientApi.get('/pins', async (c) => {
+  const { listPins } = await import('./files.js')
+  return c.json(await listPins())
+})
+
+syncClientApi.put('/pins', async (c) => {
+  const parsed = pinSchema.safeParse(await c.req.json().catch(() => null))
+  if (!parsed.success) {
+    return c.json({ message: 'Invalid pin' }, 400)
+  }
+  const { setPin, downloadPinnedAudio, enforceCacheLimit } = await import('./files.js')
+  await setPin(parsed.data.entity, parsed.data.id, parsed.data.pinned)
+  // Kept right away rather than at the next round; unpinned audio may now
+  // have to make room.
+  void downloadPinnedAudio().then(enforceCacheLimit).catch((error: unknown) => {
+    console.warn(`Could not keep pinned audio: ${error instanceof Error ? error.message : String(error)}`)
+  })
+  return c.body(null, 204)
+})
+
+syncClientApi.get('/cache', async (c) => {
+  const { getCacheLimit, getCacheUsage } = await import('./files.js')
+  return c.json({ limitBytes: await getCacheLimit(), ...(await getCacheUsage()) })
+})
+
+syncClientApi.put('/cache', async (c) => {
+  const parsed = z.object({ limitBytes: z.number().int().min(0) }).safeParse(await c.req.json().catch(() => null))
+  if (!parsed.success) {
+    return c.json({ message: 'Invalid limit' }, 400)
+  }
+  const { setCacheLimit, enforceCacheLimit } = await import('./files.js')
+  await setCacheLimit(parsed.data.limitBytes)
+  await enforceCacheLimit()
+  return c.body(null, 204)
+})

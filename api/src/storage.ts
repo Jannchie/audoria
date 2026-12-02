@@ -1197,6 +1197,14 @@ export async function storeBlob(sha256: string, body: Readable, maxBytes: number
   }
 }
 
+/**
+ * Writes a file into this device's own storage (the file system), as a device
+ * that syncs does with files it keeps from its server.
+ */
+export async function putLocalObject(key: string, body: Readable, contentType: string | null, contentLength?: number): Promise<void> {
+  await fsDriver.putObject({ key, body, contentType, contentLength })
+}
+
 /** The size of a stored object, or null when there is none. */
 export async function statStoredObject(ref: { backend: string, key: string }): Promise<{ size: number, contentType: string | null } | null> {
   return getStorageDriver(ref.backend as StorageBackend).statObject(ref.key)

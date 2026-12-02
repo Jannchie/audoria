@@ -375,6 +375,13 @@ export function initSqlite(dbPath: string): void {
       PRIMARY KEY (entity, entity_id)
     );
 
+    CREATE TABLE IF NOT EXISTS audio_cache (
+      track_id TEXT PRIMARY KEY,
+      size INTEGER NOT NULL,
+      cached_at INTEGER NOT NULL,
+      last_used_at INTEGER NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS sync_state (
       key TEXT PRIMARY KEY,
       value TEXT NOT NULL

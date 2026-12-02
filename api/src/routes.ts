@@ -65,6 +65,7 @@ import {
   storeTrackVocals,
 } from './storage.js'
 import { createDevice, findDeviceByToken, listDevices, revokeDevice } from './sync/devices.js'
+import { noteTrackPlayed } from './sync/files.js'
 import { syncApi, syncClientApi } from './sync/routes.js'
 import { decodeWaveform, WAVEFORM_BUCKETS, WAVEFORM_VERSION } from './waveform.js'
 
@@ -87,6 +88,8 @@ function toMusicResponse(row: Track, playlistIds: string[] = []) {
     lyrics: row.lyrics,
     hasLyricsDoc: row.lyricsDoc !== null,
     hasVocals: row.vocalsStorageKey !== null,
+    // On a device that syncs, audio only the server has plays only online.
+    availableOffline: row.storageBackend !== 'remote',
     title: row.title,
     artists: row.artists,
     album: row.album,
@@ -179,6 +182,7 @@ const MusicSchema = z.object({
   lyrics: z.string().nullable().openapi({ example: '[00:00.00] Lyrics line' }),
   hasLyricsDoc: z.boolean().openapi({ description: 'The lyrics have been edited into a document, fetched from /music/{id}/lyrics; otherwise `lyrics` is the whole of them' }),
   hasVocals: z.boolean().openapi({ description: 'A vocal analysis is stored, fetched from /music/{id}/vocals' }),
+  availableOffline: z.boolean().openapi({ description: 'The audio is on this device. False on a device that syncs, for audio only its server has' }),
   title: z.string().nullable().openapi({ example: '稻香' }),
   artists: z.string().nullable().openapi({ example: '周杰伦' }),
   album: z.string().nullable().openapi({ example: '魔杰座' }),
@@ -2468,6 +2472,7 @@ api.openapi(downloadRoute, async (c) => {
 
   const object = await getStoredTrack(record, range ?? undefined)
   const webStream = Readable.toWeb(object.body) as unknown as globalThis.ReadableStream
+  noteTrackPlayed(record)
 
   const headers: Record<string, string> = {
     'Content-Type': record.contentType ?? 'application/octet-stream',

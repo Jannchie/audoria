@@ -10,6 +10,7 @@ import * as schema from '../db/schema.js'
 import { getStoredObject } from '../storage.js'
 import { applyingRemoteChanges, onChangeRecorded, recordChange } from './changeLog.js'
 import { applyDelete, applyUpsert, findTrackFile, InvalidOpError, listAllEntityIds, readEntityState } from './entities.js'
+import { afterSyncRound } from './files.js'
 import { serverFetch, ServerUnauthorizedError } from './serverClient.js'
 
 // A device's side of sync (see docs/plans/phase-2-sync.md). Each round pushes
@@ -325,5 +326,6 @@ export async function startSyncLoop({ signal }: { signal?: AbortSignal } = {}): 
 /** Starts syncing in this process: the loop, and a round soon after each change here. */
 export function startSyncing({ signal }: { signal?: AbortSignal } = {}): Promise<void> {
   onChangeRecorded(requestSync)
+  onAfterSyncRound(afterSyncRound)
   return startSyncLoop({ signal })
 }

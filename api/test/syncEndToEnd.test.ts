@@ -9,6 +9,7 @@ import process from 'node:process'
 // The api package has no vitest dependency; it runs on the built-in runner.
 // eslint-disable-next-line test/no-import-node-test
 import { after, before, describe, it } from 'node:test'
+import sharp from 'sharp'
 import { config } from '../src/config.js'
 import {
   addTrackToPlaylist,
@@ -17,11 +18,13 @@ import {
   getPlaylistTrackIds,
   getTrackById,
   listPlaylists,
+  updateTrackCover,
   updateTrackEditableMetadata,
 } from '../src/db/index.js'
 import { initSqlite } from '../src/db/sqlite.js'
-import { getStoredTrack, readStoredTrackBuffer, storeTrackFile } from '../src/storage.js'
+import { getStoredTrack, readStoredTrackBuffer, readStoredTrackCoverBuffer, storeTrackCover, storeTrackFile } from '../src/storage.js'
 import { syncOnce } from '../src/sync/client.js'
+import { cacheTrackAudio, downloadPinnedAudio, downloadSmallAssets, enforceCacheLimit, setCacheLimit, setPin } from '../src/sync/files.js'
 
 // Two devices and a server, for real: the server runs in a child process, and
 // this process plays each device in turn by switching to its own database and
@@ -110,6 +113,7 @@ describe('sync between two devices and a server', () => {
 
   let trackId = ''
   let playlistId = ''
+  let coverBytes = Buffer.alloc(0)
   const audio = silentWav()
 
   it('carries a track, its file and a playlist from one device to the other', async () => {
@@ -118,6 +122,20 @@ describe('sync between two devices and a server', () => {
     writeFileSync(filePath, audio)
     const track = await storeTrackFile({ filePath, filename: 'tone.wav', contentType: 'audio/wav' })
     trackId = track.id
+    const image = await sharp({ create: { width: 64, height: 64, channels: 3, background: '#3a6' } }).png().toBuffer()
+    const cover = await storeTrackCover({ trackId: track.id, body: image })
+    await updateTrackCover(track.id, {
+      backend: cover.cover.backend,
+      key: cover.cover.key,
+      contentType: cover.cover.contentType,
+      sha256: cover.cover.sha256,
+      thumbBackend: cover.thumb.backend,
+      thumbKey: cover.thumb.key,
+      thumbContentType: cover.thumb.contentType,
+      thumbSha256: cover.thumb.sha256,
+      thumbhash: cover.thumbhash,
+    })
+    coverBytes = await readStoredTrackCoverBuffer((await getTrackById(track.id))!)
     const playlist = await createPlaylist({ name: 'Road trip', description: null })
     playlistId = playlist.id
     await addTrackToPlaylist(playlist.id, track.id)
@@ -135,6 +153,38 @@ describe('sync between two devices and a server', () => {
     const playlists = await listPlaylists()
     assert.deepEqual(playlists.map(p => p.name), ['Road trip'])
     assert.deepEqual(await getPlaylistTrackIds(playlistId), [trackId])
+  })
+
+  it('keeps covers, played audio and pinned audio here, and gives back what the cache has no room for', async () => {
+    useDevice('b')
+    await downloadSmallAssets()
+    let track = await getTrackById(trackId)
+    assert.equal(track?.coverStorageBackend, 'fs', 'covers are kept')
+    const keptCover = await readStoredTrackCoverBuffer(track!)
+    assert.ok(keptCover.equals(coverBytes))
+
+    await cacheTrackAudio(trackId)
+    track = await getTrackById(trackId)
+    assert.equal(track?.storageBackend, 'fs', 'played audio is kept')
+    const keptAudio = await readStoredTrackBuffer(track!)
+    assert.ok(keptAudio.equals(audio))
+
+    await setCacheLimit(1)
+    await enforceCacheLimit()
+    track = await getTrackById(trackId)
+    assert.equal(track?.storageBackend, 'remote', 'over the limit, it goes back to the server')
+
+    await setPin('playlist', playlistId, true)
+    await downloadPinnedAudio()
+    await enforceCacheLimit()
+    track = await getTrackById(trackId)
+    assert.equal(track?.storageBackend, 'fs', 'a pinned playlist’s tracks stay whatever the limit')
+
+    await setPin('playlist', playlistId, false)
+    await enforceCacheLimit()
+    track = await getTrackById(trackId)
+    assert.equal(track?.storageBackend, 'remote')
+    await setCacheLimit(10 * 1024 ** 3)
   })
 
   it('merges edits to different fields made on each device while apart', async () => {

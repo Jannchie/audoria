@@ -203,6 +203,18 @@ export const offlinePins = sqliteTable('offline_pins', {
   primaryKey({ columns: [table.entity, table.entityId] }),
 ])
 
+/**
+ * On a device that syncs: audio fetched from the server and kept here, which
+ * makes room for newer plays when the cache is full unless it is pinned.
+ * Audio added on this device is the device's own and never listed here.
+ */
+export const audioCache = sqliteTable('audio_cache', {
+  trackId: text('track_id').primaryKey(),
+  size: integer('size', { mode: 'number' }).notNull(),
+  cachedAt: integer('cached_at', { mode: 'number' }).notNull(),
+  lastUsedAt: integer('last_used_at', { mode: 'number' }).notNull(),
+})
+
 /** On a device that syncs: small values the sync engine keeps between runs (its cursors). */
 export const syncState = sqliteTable('sync_state', {
   key: text('key').primaryKey(),
@@ -211,3 +223,5 @@ export const syncState = sqliteTable('sync_state', {
 
 export type Change = InferSelectModel<typeof changes>
 export type Device = InferSelectModel<typeof devices>
+export type InferPin = InferSelectModel<typeof offlinePins>
+export type AudioCacheEntry = InferSelectModel<typeof audioCache>
