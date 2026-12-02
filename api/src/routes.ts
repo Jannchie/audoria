@@ -45,6 +45,7 @@ import {
 } from './db/index.js'
 import { deletePlayEventsForTrack, getListeningStats, PlaySessionConflictError, recordPlayEvent } from './db/playStats.js'
 import { annotateLyricsFurigana } from './furigana.js'
+import { parseRangeHeader } from './httpRange.js'
 import { LyricsDocSchema } from './lyrics/schema.js'
 import { lyricsColumnsFromDoc, lyricsColumnsFromEdit, readLyricsDoc } from './lyrics/store.js'
 import { MusicDlBridgeError, MusicDlUnavailableError, resolveMusicDlSongInfo, resolveMusicUrl, searchMusicDl } from './musicdl.js'
@@ -63,6 +64,7 @@ import {
   storeTrackCover,
   storeTrackVocals,
 } from './storage.js'
+import { syncApi } from './sync/routes.js'
 import { decodeWaveform, WAVEFORM_BUCKETS, WAVEFORM_VERSION } from './waveform.js'
 
 function buildCoverPath(id: string, variant: 'cover' | 'thumb' = 'cover'): string {
@@ -660,7 +662,7 @@ function setSessionCookie(c: Context, token: string): void {
 // Paths where GET (read) requests are allowed without auth
 const apiReadAuthPaths = ['/music/*', '/playlists/*', '/stats/*', '/app/*', '/openapi.json', '/docs']
 // Paths that always require full authentication
-const apiWriteAuthPaths = ['/auth/check']
+const apiWriteAuthPaths = ['/auth/check', '/sync/*']
 
 async function readAuthMiddleware(c: any, next: any) {
   const secretKey = config.secretKey
@@ -1859,66 +1861,6 @@ const coverMaskRoute = createRoute({
   },
 })
 
-interface ParsedRange {
-  start: number
-  end: number
-}
-
-function parseRangeHeader(rangeHeader: string | null, size: number): ParsedRange | null {
-  if (!rangeHeader || !rangeHeader.startsWith('bytes=')) {
-    return null
-  }
-  if (size <= 0) {
-    return null
-  }
-
-  const match = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim())
-  if (!match) {
-    return null
-  }
-
-  const [
-    ,
-    startString,
-    endString,
-  ] = match
-
-  const start = startString ? Number(startString) : Number.NaN
-  const end = endString ? Number(endString) : Number.NaN
-
-  if (
-    (startString && !Number.isSafeInteger(start))
-    || (endString && !Number.isSafeInteger(end))
-  ) {
-    return null
-  }
-
-  if (Number.isNaN(start) && Number.isNaN(end)) {
-    return null
-  }
-
-  if (Number.isNaN(start)) {
-    const suffixLength = end
-    if (Number.isNaN(suffixLength) || suffixLength <= 0) {
-      return null
-    }
-    const boundedLength = Math.min(suffixLength, size)
-    return {
-      start: size - boundedLength,
-      end: Math.max(size - 1, 0),
-    }
-  }
-
-  const rangeStart = start
-  const rangeEnd = Number.isNaN(end) ? size - 1 : end
-
-  if (rangeStart < 0 || rangeEnd >= size || rangeStart > rangeEnd) {
-    return null
-  }
-
-  return { start: rangeStart, end: rangeEnd }
-}
-
 function buildContentDisposition(filename: string): string {
   const fallback = filename
     .replaceAll(/[^\u0020-\u007E]/g, '_')
@@ -3053,6 +2995,9 @@ api.openapi(listeningStatsRoute, async (c) => {
 // ── OpenAPI document and reference page ──
 // Part of `api` itself, so they are served wherever it is mounted, under the
 // same access rules as its other routes.
+
+// Sync between a server and the devices that keep a copy of its library.
+api.route('/sync', syncApi)
 
 api.doc31('/openapi.json', {
   openapi: '3.1.0',

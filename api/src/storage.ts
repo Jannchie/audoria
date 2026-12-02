@@ -6,7 +6,8 @@ import { mkdir, mkdtemp, open, rename, rm, stat, unlink } from 'node:fs/promises
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { pipeline, Readable, Transform } from 'node:stream'
-import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3'
+import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3'
+import { and, eq, or } from 'drizzle-orm'
 import sharp from 'sharp'
 import { rgbaToThumbHash } from 'thumbhash'
 import { AUDIO_SNIFF_BYTES, sniffAudioFormat, withAudioExtension } from './audioFormat.js'
@@ -74,6 +75,8 @@ interface StorageDriver {
     range?: ByteRange
   }) => Promise<StoredObject>
   deleteObject: (key: string) => Promise<void>
+  /** The object's size, or null when there is no such object. */
+  statObject: (key: string) => Promise<{ size: number, contentType: string | null } | null>
 }
 
 function getActiveStorageBackend(): StorageBackend {
@@ -161,6 +164,23 @@ const s3Driver: StorageDriver = {
       }),
     )
   },
+
+  async statObject(key) {
+    const s3 = config.storage.s3
+    if (!s3) {
+      throw new Error('S3 storage is not configured')
+    }
+    try {
+      const head = await getS3Client().send(new HeadObjectCommand({ Bucket: s3.bucket, Key: key }))
+      return { size: Number(head.ContentLength ?? 0), contentType: head.ContentType ?? null }
+    }
+    catch (error) {
+      if (isStorageObjectMissingError(error)) {
+        return null
+      }
+      throw error
+    }
+  },
 }
 
 function normalizeStorageKey(key: string): string {
@@ -216,6 +236,19 @@ const fsDriver: StorageDriver = {
   async deleteObject(key) {
     const targetPath = resolveFsPath(key)
     await rm(targetPath, { force: true })
+  },
+
+  async statObject(key) {
+    try {
+      const stats = await stat(resolveFsPath(key))
+      return { size: stats.size, contentType: null }
+    }
+    catch (error) {
+      if (isStorageObjectMissingError(error)) {
+        return null
+      }
+      throw error
+    }
   },
 }
 
@@ -486,18 +519,6 @@ function getVocalsObjectRef(record: Track): ObjectRef | null {
     backend: record.vocalsStorageBackend as StorageBackend,
     key: record.vocalsStorageKey,
   }
-}
-
-function listCoverObjectRefs(record: Track): ObjectRef[] {
-  const refs = [
-    getCoverObjectRef(record, 'cover'),
-    getCoverObjectRef(record, 'thumb'),
-    getCoverMaskObjectRef(record),
-  ].filter((value): value is ObjectRef => value !== null)
-
-  return refs.filter((ref, index) =>
-    refs.findIndex(candidate => candidate.backend === ref.backend && candidate.key === ref.key) === index,
-  )
 }
 
 async function createCoverVariant(body: Uint8Array, variant: CoverVariant): Promise<Buffer> {
@@ -771,23 +792,90 @@ async function deleteObjectIfPresent(ref: ObjectRef): Promise<void> {
 }
 
 export async function deleteStoredTrack(record: Track): Promise<void> {
-  await deleteObjectIfPresent(getTrackObjectRef(record))
-
-  const assetRefs = [...listCoverObjectRefs(record), getVocalsObjectRef(record)]
-    .filter((value): value is ObjectRef => value !== null)
-  await Promise.all(assetRefs.map(deleteObjectIfPresent))
+  await deleteUnreferencedObjects(trackObjectRefs(record), { exceptTrackId: record.id })
 }
 
+export type TrackObjectRole = 'audio' | 'cover' | 'coverThumb' | 'coverMask' | 'vocals'
+
+/** Every stored object a track points at, with what it is to the track. */
+export function trackObjectRefs(record: Track): Array<ObjectRef & { role: TrackObjectRole }> {
+  const refs: Array<ObjectRef & { role: TrackObjectRole }> = []
+  const add = (role: TrackObjectRole, ref: ObjectRef | null) => {
+    if (ref && ref.key) {
+      refs.push({ ...ref, role })
+    }
+  }
+  add('audio', getTrackObjectRef(record))
+  add('cover', getCoverObjectRef(record, 'cover'))
+  if (record.coverThumbStorageBackend && record.coverThumbStorageKey) {
+    add('coverThumb', getCoverObjectRef(record, 'thumb'))
+  }
+  add('coverMask', getCoverMaskObjectRef(record))
+  add('vocals', getVocalsObjectRef(record))
+  return refs
+}
+
+async function isObjectReferenced(ref: ObjectRef & { role: TrackObjectRole }, exceptTrackId?: string): Promise<boolean> {
+  if (ref.role === 'coverMask') {
+    // A mask's key names its track (see getTrackCoverMaskKey): it is in use
+    // while that track is.
+    const trackId = /^covers\/([^/]+)\//.exec(ref.key)?.[1]
+    if (!trackId || trackId === exceptTrackId) {
+      return false
+    }
+    const owner = await db.select({ id: tracks.id }).from(tracks).where(eq(tracks.id, trackId)).get()
+    return owner !== undefined
+  }
+  const t = tracks
+  const users = await db.select({ id: t.id }).from(t).where(or(
+    and(eq(t.storageBackend, ref.backend), eq(t.storageKey, ref.key)),
+    and(eq(t.coverStorageBackend, ref.backend), eq(t.coverStorageKey, ref.key)),
+    and(eq(t.coverThumbStorageBackend, ref.backend), eq(t.coverThumbStorageKey, ref.key)),
+    and(eq(t.vocalsStorageBackend, ref.backend), eq(t.vocalsStorageKey, ref.key)),
+  )).all() as Array<{ id: string }>
+  return users.some(user => user.id !== exceptTrackId)
+}
+
+/**
+ * Deletes the stored objects that no track points at any more. Files a device
+ * uploads are stored once under their hash and may be shared by tracks, so a
+ * track going (or changing a file) only removes what nothing else uses.
+ */
+export async function deleteUnreferencedObjects(
+  refs: Array<ObjectRef & { role: TrackObjectRole }>,
+  options: { exceptTrackId?: string } = {},
+): Promise<void> {
+  const seen = new Set<string>()
+  for (const ref of refs) {
+    const id = `${ref.backend}:${ref.key}`
+    if (seen.has(id)) {
+      continue
+    }
+    seen.add(id)
+    if (!(await isObjectReferenced(ref, options.exceptTrackId))) {
+      await deleteObjectIfPresent(ref)
+    }
+  }
+}
+
+/**
+ * Deletes a track's cover, thumbnail and mask before the track stops pointing
+ * at them. The cover and thumbnail stay if another track shares them (files
+ * pushed by a device are stored once by hash); the mask is the track's own.
+ */
 export async function deleteTrackCover(record: Track): Promise<void> {
-  const coverRefs = listCoverObjectRefs(record)
-  await Promise.all(coverRefs.map(ref => getStorageDriver(ref.backend).deleteObject(ref.key)))
+  await deleteTrackCoverExcept(record, [], { exceptTrackId: record.id })
 }
 
-export async function deleteTrackCoverExcept(record: Track, keepRefs: ObjectRef[]): Promise<void> {
+/** As deleteTrackCover, keeping `keepRefs` (the cover just stored in their place). */
+export async function deleteTrackCoverExcept(record: Track, keepRefs: ObjectRef[], options: { exceptTrackId?: string } = {}): Promise<void> {
   const keepKeys = new Set(keepRefs.map(ref => `${ref.backend}:${ref.key}`))
-  const coverRefs = listCoverObjectRefs(record)
+  const refs = trackObjectRefs(record)
+    .filter(ref => ref.role === 'cover' || ref.role === 'coverThumb' || ref.role === 'coverMask')
     .filter(ref => !keepKeys.has(`${ref.backend}:${ref.key}`))
-  await Promise.all(coverRefs.map(ref => getStorageDriver(ref.backend).deleteObject(ref.key)))
+  const mask = refs.filter(ref => ref.role === 'coverMask')
+  await Promise.all(mask.map(deleteObjectIfPresent))
+  await deleteUnreferencedObjects(refs.filter(ref => ref.role !== 'coverMask'), options)
 }
 
 /**
@@ -1001,6 +1089,73 @@ export async function getStoredTrack(record: TrackFileLocation, range?: ByteRang
     key: ref.key,
     range,
   })
+}
+
+// ── Files by hash, as devices that sync exchange them ──
+
+const SHA256_PATTERN = /^[0-9a-f]{64}$/
+
+export function isSha256(value: string): boolean {
+  return SHA256_PATTERN.test(value)
+}
+
+/** Where a file a device uploads is stored: once per hash, whatever tracks use it. */
+export function blobKey(sha256: string): string {
+  return `blobs/${sha256.slice(0, 2)}/${sha256}`
+}
+
+/** An uploaded file whose bytes did not hash to the name it was sent under. */
+export class BlobHashMismatchError extends Error {}
+
+/** An upload larger than a file can be. */
+export class BlobTooLargeError extends Error {}
+
+/**
+ * Stores an uploaded file under its hash, after checking that the bytes hash
+ * to it: a device names files by hash, so a wrong one would hand other devices
+ * the wrong bytes. Returns where it was stored.
+ */
+export async function storeBlob(sha256: string, body: Readable, maxBytes: number, contentType: string | null): Promise<ObjectRef & { size: number }> {
+  const hash = createHash('sha256')
+  let size = 0
+  const counted = new Transform({
+    transform(chunk, _encoding, callback) {
+      const buffer = toBufferChunk(chunk)
+      size += buffer.byteLength
+      if (size > maxBytes) {
+        callback(new BlobTooLargeError(`Upload exceeds ${maxBytes} bytes`))
+        return
+      }
+      hash.update(buffer)
+      callback(null, buffer)
+    },
+  })
+  const tempFile = await writeTrackBodyToTempFile(body.pipe(counted))
+  try {
+    if (hash.digest('hex') !== sha256) {
+      throw new BlobHashMismatchError('The uploaded bytes do not hash to the name they were sent under')
+    }
+    const ref = { backend: getActiveStorageBackend(), key: blobKey(sha256) }
+    await getStorageDriver(ref.backend).putObject({
+      key: ref.key,
+      body: createReadStream(tempFile.filePath),
+      contentType,
+      contentLength: tempFile.size,
+    })
+    return { ...ref, size: tempFile.size }
+  }
+  finally {
+    await tempFile.cleanup()
+  }
+}
+
+/** The size of a stored object, or null when there is none. */
+export async function statStoredObject(ref: { backend: string, key: string }): Promise<{ size: number, contentType: string | null } | null> {
+  return getStorageDriver(ref.backend as StorageBackend).statObject(ref.key)
+}
+
+export async function getStoredObject(ref: { backend: string, key: string }, range?: ByteRange): Promise<StoredObject> {
+  return getStorageDriver(ref.backend as StorageBackend).getObject({ key: ref.key, range })
 }
 
 export function isStorageObjectMissingError(error: unknown): boolean {
