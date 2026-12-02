@@ -1,14 +1,19 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
-import { app } from 'electron'
+import { app, safeStorage } from 'electron'
 
 /**
  * Where the window's library lives:
  * - `local`: the API embedded in the app, with the library on this computer;
+ * - `sync`: the same, kept in sync with a self-hosted server; the device's
+ *   token on that server is stored encrypted by the operating system;
  * - `remote`: a self-hosted Audoria server, whose own web app the window opens
  *   (signing in, Explore and everything else as in a browser).
  */
-export type DesktopMode = { mode: 'local' } | { mode: 'remote', serverOrigin: string }
+export type DesktopMode
+  = | { mode: 'local' }
+    | { mode: 'sync', serverOrigin: string, deviceId: string, encryptedToken: string }
+    | { mode: 'remote', serverOrigin: string }
 
 function configPath(): string {
   // A development run keeps its own, as it keeps its own library.
@@ -17,9 +22,13 @@ function configPath(): string {
 
 export function readDesktopMode(): DesktopMode {
   try {
-    const parsed = JSON.parse(readFileSync(configPath(), 'utf8')) as Partial<{ mode: string, serverOrigin: string }>
-    if (parsed.mode === 'remote' && typeof parsed.serverOrigin === 'string' && toServerOrigin(parsed.serverOrigin)) {
-      return { mode: 'remote', serverOrigin: parsed.serverOrigin }
+    const parsed = JSON.parse(readFileSync(configPath(), 'utf8')) as Partial<{ mode: string, serverOrigin: string, deviceId: string, encryptedToken: string }>
+    const serverOrigin = typeof parsed.serverOrigin === 'string' ? toServerOrigin(parsed.serverOrigin) : null
+    if (parsed.mode === 'remote' && serverOrigin) {
+      return { mode: 'remote', serverOrigin }
+    }
+    if (parsed.mode === 'sync' && serverOrigin && typeof parsed.deviceId === 'string' && typeof parsed.encryptedToken === 'string') {
+      return { mode: 'sync', serverOrigin, deviceId: parsed.deviceId, encryptedToken: parsed.encryptedToken }
     }
   }
   catch {
@@ -49,4 +58,13 @@ export function toServerOrigin(input: string): string | null {
   catch {
     return null
   }
+}
+
+/** Encrypts a device token with the operating system's key store (DPAPI on Windows). */
+export function encryptToken(token: string): string {
+  return safeStorage.encryptString(token).toString('base64')
+}
+
+export function decryptToken(encrypted: string): string {
+  return safeStorage.decryptString(Buffer.from(encrypted, 'base64'))
 }

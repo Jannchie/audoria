@@ -9,8 +9,11 @@ import { useAppScroll } from '../composables/useAppScroll'
 import { useAuth } from '../composables/useAuth'
 import { useDesktopLibrary } from '../composables/useDesktopLibrary'
 import { useSettings } from '../composables/useSettings'
+import { isLocalDesktop, useCacheQuery, useRevokeDevice, useRunSync, useServerDevicesQuery, useSetCacheLimit, useSyncStatusQuery } from '../composables/useSync'
 import { coverEffectDefinitions } from '../constants/coverEffects'
 import { localeLabels } from '../i18n/locales'
+import { formatBytes } from '../utils/audio'
+import { formatRelativeTime } from '../utils/listeningFormat'
 import { getSourceDisplay } from '../utils/source'
 
 interface ProviderFormEntry {
@@ -62,7 +65,7 @@ const knownProviders: Array<{ key: string, label: string, defaultModel: string, 
   { key: 'deepseek', label: 'DeepSeek', defaultModel: 'deepseek-v4-flash', defaultBaseUrl: 'https://api.deepseek.com/v1' },
 ]
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const {
   localePreference,
   effectiveLocale,
@@ -142,9 +145,47 @@ const runtimeRestartRequired = ref(false)
 // service is configured by the app itself, so there they are left out (and,
 // as for a guest, so is the switch between sections).
 const desktopLibrary = useDesktopLibrary()
-const isLocalDesktop = 'audoriaDesktop' in globalThis && globalThis.location.protocol === 'audoria:'
 const showsRuntime = computed(() => !isGuest.value && !isLocalDesktop)
 const activeSection = ref<SettingsSection>(showsRuntime.value ? 'runtime' : 'appearance')
+
+// ── Sync: the desktop app's side, and a server's signed-in devices ──
+const GB = 1024 ** 3
+const cacheLimitOptions = [2, 5, 10, 20, 50]
+const syncStatusQuery = useSyncStatusQuery()
+const cacheQuery = useCacheQuery()
+const runSync = useRunSync()
+const setCacheLimit = useSetCacheLimit()
+const syncStatus = computed(() => syncStatusQuery.data.value ?? null)
+const syncNeedsAttention = computed(() => syncStatus.value?.phase === 'unauthorized' || syncStatus.value?.phase === 'error')
+const syncStatusText = computed(() => {
+  const status = syncStatus.value
+  if (!status) {
+    return ''
+  }
+  const parts = [t(`desktop.sync.phases.${status.phase}`)]
+  if (status.lastSyncedAt && status.phase !== 'syncing') {
+    parts.push(t('desktop.sync.lastSynced', { time: formatRelativeTime(new Date(status.lastSyncedAt).toISOString(), locale.value) }))
+  }
+  if (status.pending > 0) {
+    parts.push(t('desktop.sync.pending', { n: status.pending }))
+  }
+  return parts.join(' · ')
+})
+const cacheLimitGb = computed(() => Math.round((cacheQuery.data.value?.limitBytes ?? 10 * GB) / GB))
+const cacheUsageText = computed(() => {
+  const cache = cacheQuery.data.value
+  return cache ? t('desktop.sync.cacheUsage', { cached: formatBytes(cache.cachedBytes), pinned: formatBytes(cache.pinnedBytes) }) : ''
+})
+// A signed-in visitor of a server's own pages sees the devices syncing with it.
+const devicesQuery = useServerDevicesQuery(() => !isLocalDesktop && !isGuest.value)
+const devices = computed(() => devicesQuery.data.value ?? [])
+const revokeDevice = useRevokeDevice()
+
+function deviceLastSeen(lastSeenAt: number | null): string {
+  return lastSeenAt
+    ? t('desktop.sync.lastSeen', { time: formatRelativeTime(new Date(lastSeenAt).toISOString(), locale.value) })
+    : t('desktop.sync.neverSeen')
+}
 const expandedProvider = ref<ExpandedProvider>(null)
 
 // Switch to runtime section if user authenticates while on this page
@@ -911,11 +952,97 @@ const activeLanguageHint = computed(() => {
             {{ t('desktop.library.title') }}
           </h2>
           <div class="panel settings-card">
-            <div class="settings-item">
-              <div
-                v-if="desktopLibrary.serverOrigin.value"
-                class="form-row"
-              >
+            <!-- Synced with a server -->
+            <template v-if="desktopLibrary.mode.value === 'sync'">
+              <div class="settings-item">
+                <div class="form-row">
+                  <div class="form-row__text">
+                    <p class="form-row__label">
+                      {{ t('desktop.library.server') }}
+                    </p>
+                    <p class="form-row__hint">
+                      {{ desktopLibrary.serverOrigin.value }}
+                    </p>
+                  </div>
+                  <div class="form-row__control">
+                    <button
+                      type="button"
+                      class="btn"
+                      :disabled="desktopLibrary.busy.value"
+                      @click="desktopLibrary.useLocalLibrary"
+                    >
+                      {{ t('desktop.library.disconnect') }}
+                    </button>
+                  </div>
+                </div>
+              </div>
+              <div class="settings-item">
+                <div class="form-row">
+                  <div class="form-row__text">
+                    <p class="form-row__label">
+                      {{ t('desktop.sync.status') }}
+                    </p>
+                    <p
+                      class="form-row__hint sync-status"
+                      :class="{ 'field__hint--danger': syncNeedsAttention }"
+                    >
+                      {{ syncStatusText }}
+                    </p>
+                  </div>
+                  <div class="form-row__control">
+                    <button
+                      type="button"
+                      class="btn"
+                      :disabled="syncStatus?.phase === 'syncing' || runSync.isPending.value"
+                      @click="runSync.mutate()"
+                    >
+                      <span
+                        :class="syncStatus?.phase === 'syncing' ? 'i-jannchie-loading-spinner' : 'i-jannchie-cloud-sync'"
+                        aria-hidden="true"
+                      />
+                      {{ t('desktop.sync.syncNow') }}
+                    </button>
+                  </div>
+                </div>
+              </div>
+              <div class="settings-item">
+                <div class="form-row settings-row">
+                  <div class="form-row__text">
+                    <p class="form-row__label">
+                      {{ t('desktop.sync.cacheLimit') }}
+                    </p>
+                    <p class="form-row__hint sync-status">
+                      {{ cacheUsageText }}
+                    </p>
+                  </div>
+                  <div class="form-row__control settings-row__choice">
+                    <div
+                      class="segmented"
+                      role="group"
+                      :aria-label="t('desktop.sync.cacheLimit')"
+                    >
+                      <button
+                        v-for="gb in cacheLimitOptions"
+                        :key="gb"
+                        type="button"
+                        class="segmented__option sync-status"
+                        :aria-pressed="cacheLimitGb === gb"
+                        @click="setCacheLimit.mutate(gb * GB)"
+                      >
+                        {{ gb }} GB
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </template>
+
+            <!-- Showing a server's own pages -->
+            <div
+              v-else-if="desktopLibrary.mode.value === 'remote'"
+              class="settings-item"
+            >
+              <div class="form-row">
                 <div class="form-row__text">
                   <p class="form-row__label">
                     {{ t('desktop.library.server') }}
@@ -935,12 +1062,15 @@ const activeLanguageHint = computed(() => {
                   </button>
                 </div>
               </div>
+            </div>
 
-              <form
-                v-else
-                class="form-row settings-row"
-                @submit.prevent="desktopLibrary.connect"
-              >
+            <!-- On this computer only -->
+            <form
+              v-else
+              class="settings-item"
+              @submit.prevent="desktopLibrary.connect"
+            >
+              <div class="form-row settings-row">
                 <div class="form-row__text">
                   <label
                     class="form-row__label"
@@ -949,18 +1079,51 @@ const activeLanguageHint = computed(() => {
                     {{ t('desktop.library.connectServer') }}
                   </label>
                 </div>
-                <div class="form-row__control settings-row__choice">
+                <div class="form-row__control settings-row__choice server-connect">
+                  <div
+                    class="segmented"
+                    role="group"
+                    :aria-label="t('desktop.library.connectServer')"
+                  >
+                    <button
+                      type="button"
+                      class="segmented__option"
+                      :aria-pressed="desktopLibrary.sync.value"
+                      @click="desktopLibrary.sync.value = true"
+                    >
+                      {{ t('desktop.library.modeSync') }}
+                    </button>
+                    <button
+                      type="button"
+                      class="segmented__option"
+                      :aria-pressed="!desktopLibrary.sync.value"
+                      @click="desktopLibrary.sync.value = false"
+                    >
+                      {{ t('desktop.library.modeRemote') }}
+                    </button>
+                  </div>
+                  <input
+                    id="desktop-server-address"
+                    v-model="desktopLibrary.address.value"
+                    class="input"
+                    type="text"
+                    inputmode="url"
+                    autocomplete="url"
+                    spellcheck="false"
+                    placeholder="https://music.example.com"
+                    :aria-invalid="desktopLibrary.error.value && desktopLibrary.error.value !== 'wrong-key' ? 'true' : undefined"
+                    :disabled="desktopLibrary.busy.value"
+                  >
                   <div class="server-address">
                     <input
-                      id="desktop-server-address"
-                      v-model="desktopLibrary.address.value"
+                      v-if="desktopLibrary.sync.value"
+                      v-model="desktopLibrary.secretKey.value"
                       class="input"
-                      type="text"
-                      inputmode="url"
-                      autocomplete="url"
-                      spellcheck="false"
-                      placeholder="https://music.example.com"
-                      :aria-invalid="desktopLibrary.error.value ? 'true' : undefined"
+                      type="password"
+                      autocomplete="current-password"
+                      :placeholder="t('desktop.library.secretKey')"
+                      :aria-label="t('desktop.library.secretKey')"
+                      :aria-invalid="desktopLibrary.error.value === 'wrong-key' ? 'true' : undefined"
                       :disabled="desktopLibrary.busy.value"
                     >
                     <button
@@ -968,6 +1131,11 @@ const activeLanguageHint = computed(() => {
                       class="btn"
                       :disabled="desktopLibrary.busy.value || !desktopLibrary.address.value.trim()"
                     >
+                      <span
+                        v-if="desktopLibrary.busy.value"
+                        class="i-jannchie-loading-spinner"
+                        aria-hidden="true"
+                      />
                       {{ t('desktop.library.connect') }}
                     </button>
                   </div>
@@ -979,7 +1147,45 @@ const activeLanguageHint = computed(() => {
                     {{ t(`desktop.library.errors.${desktopLibrary.error.value}`) }}
                   </p>
                 </div>
-              </form>
+              </div>
+            </form>
+          </div>
+        </section>
+
+        <!-- A server's own pages: the devices that sync with it. -->
+        <section
+          v-if="devices.length > 0"
+          class="settings-group"
+        >
+          <h2 class="group-label settings-group__label">
+            {{ t('desktop.sync.devices') }}
+          </h2>
+          <div class="panel settings-card">
+            <div
+              v-for="device in devices"
+              :key="device.id"
+              class="settings-item"
+            >
+              <div class="form-row">
+                <div class="form-row__text">
+                  <p class="form-row__label">
+                    {{ device.name }}
+                  </p>
+                  <p class="form-row__hint">
+                    {{ deviceLastSeen(device.lastSeenAt) }}
+                  </p>
+                </div>
+                <div class="form-row__control">
+                  <button
+                    type="button"
+                    class="btn btn--danger"
+                    :disabled="revokeDevice.isPending.value"
+                    @click="revokeDevice.mutate(device.id)"
+                  >
+                    {{ t('desktop.sync.revoke') }}
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
         </section>
@@ -1419,5 +1625,18 @@ const activeLanguageHint = computed(() => {
 .server-address .input {
   flex: 1;
   min-width: 0;
+}
+
+/* Connecting the desktop app to a server: mode, address, key and button stacked. */
+.server-connect {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.5rem;
+}
+
+/* Counts and sizes that change while the page is open. */
+.sync-status {
+  font-variant-numeric: tabular-nums;
 }
 </style>

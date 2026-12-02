@@ -3,12 +3,13 @@ import type { DesktopMode } from './desktopConfig'
 import type { ServerMessage, ServerStop } from './protocol'
 import { randomBytes } from 'node:crypto'
 import { createWriteStream, mkdirSync } from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { app, BrowserWindow, dialog, ipcMain, net, protocol, shell, utilityProcess } from 'electron'
 import ffmpegPath from 'ffmpeg-static'
 import { path as ffprobePath } from 'ffprobe-static'
-import { readDesktopMode, toServerOrigin, writeDesktopMode } from './desktopConfig'
+import { decryptToken, encryptToken, readDesktopMode, toServerOrigin, writeDesktopMode } from './desktopConfig'
 import { runSelfCheckApp } from './selfcheckMain'
 import { installUpdateNow, readyUpdate, startUpdater } from './updater'
 
@@ -71,6 +72,14 @@ function openServerLog(): NodeJS.WritableStream {
   return createWriteStream(path.join(logDir, 'server.log'), { flags: 'a' })
 }
 
+/** For a library that syncs, the server and this device's token, handed to the library service. */
+function syncEnvironment(): Record<string, string> {
+  if (desktopMode.mode !== 'sync') {
+    return { AUDORIA_SYNC_ORIGIN: '', AUDORIA_SYNC_TOKEN: '' }
+  }
+  return { AUDORIA_SYNC_ORIGIN: desktopMode.serverOrigin, AUDORIA_SYNC_TOKEN: decryptToken(desktopMode.encryptedToken) }
+}
+
 async function startServer(): Promise<RunningServer> {
   if (!ffmpegPath) {
     throw new Error('ffmpeg-static has no binary for this platform')
@@ -95,6 +104,7 @@ async function startServer(): Promise<RunningServer> {
       FEATURE_COVER_MASK: 'false',
       FFMPEG_PATH: unpackedPath(ffmpegPath),
       FFPROBE_PATH: unpackedPath(ffprobePath),
+      ...syncEnvironment(),
     },
     stdio: 'pipe',
     serviceName: 'Audoria API',
@@ -212,7 +222,45 @@ function isAppFrame(event: Electron.IpcMainInvokeEvent): boolean {
   return event.senderFrame?.url.startsWith(`${windowOrigin()}/`) ?? false
 }
 
-type ConnectResult = { ok: true } | { ok: false, error: 'invalid-url' | 'unreachable' | 'not-audoria' }
+type ConnectResult = { ok: true } | { ok: false, error: 'invalid-url' | 'unreachable' | 'not-audoria' | 'wrong-key' }
+
+/** Signs this computer in to a server as a device of its own, for syncing (see api/src/sync/devices.ts). */
+async function signInDevice(origin: string, secretKey: string): Promise<{ ok: true, deviceId: string, token: string } | { ok: false, error: 'unreachable' | 'wrong-key' }> {
+  let response: Response
+  try {
+    response = await net.fetch(`${origin}/api/v1/auth/devices`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: secretKey, name: `Audoria on ${os.hostname()}` }),
+      signal: AbortSignal.timeout(8000),
+    })
+  }
+  catch {
+    return { ok: false, error: 'unreachable' }
+  }
+  if (response.status === 401) {
+    return { ok: false, error: 'wrong-key' }
+  }
+  const body = await response.json().catch(() => null) as { deviceId?: string, deviceToken?: string } | null
+  if (!response.ok || !body?.deviceId || !body.deviceToken) {
+    return { ok: false, error: 'unreachable' }
+  }
+  return { ok: true, deviceId: body.deviceId, token: body.deviceToken }
+}
+
+/** Revokes this computer's token on its server, as it stops syncing; unreachable, it is left. */
+async function signOutDevice(mode: Extract<DesktopMode, { mode: 'sync' }>): Promise<void> {
+  try {
+    await net.fetch(`${mode.serverOrigin}/api/v1/auth/devices/${mode.deviceId}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${decryptToken(mode.encryptedToken)}` },
+      signal: AbortSignal.timeout(5000),
+    })
+  }
+  catch {
+    // Revoked from the server's settings instead, if it matters.
+  }
+}
 
 /** Whether an Audoria server answers at this origin: its API reports its configuration. */
 async function probeServer(origin: string): Promise<ConnectResult> {
@@ -242,10 +290,11 @@ function registerIpc(): void {
     return {
       version: app.getVersion(),
       dataDir: libraryDir(),
-      serverOrigin: desktopMode.mode === 'remote' ? desktopMode.serverOrigin : null,
+      mode: desktopMode.mode,
+      serverOrigin: desktopMode.mode === 'local' ? null : desktopMode.serverOrigin,
     }
   })
-  ipcMain.handle('desktop:connect-server', async (event, address: unknown): Promise<ConnectResult> => {
+  ipcMain.handle('desktop:connect-server', async (event, address: unknown, options: unknown): Promise<ConnectResult> => {
     if (!isAppFrame(event)) {
       throw new Error('Not allowed')
     }
@@ -254,14 +303,27 @@ function registerIpc(): void {
       return { ok: false, error: 'invalid-url' }
     }
     const result = await probeServer(origin)
-    if (result.ok) {
-      relaunchIn({ mode: 'remote', serverOrigin: origin })
+    if (!result.ok) {
+      return result
     }
-    return result
+    const { sync, secretKey } = (options ?? {}) as { sync?: unknown, secretKey?: unknown }
+    if (sync === true) {
+      const device = await signInDevice(origin, typeof secretKey === 'string' ? secretKey : '')
+      if (!device.ok) {
+        return device
+      }
+      relaunchIn({ mode: 'sync', serverOrigin: origin, deviceId: device.deviceId, encryptedToken: encryptToken(device.token) })
+      return { ok: true }
+    }
+    relaunchIn({ mode: 'remote', serverOrigin: origin })
+    return { ok: true }
   })
-  ipcMain.handle('desktop:use-local-library', (event) => {
+  ipcMain.handle('desktop:use-local-library', async (event) => {
     if (!isAppFrame(event)) {
       throw new Error('Not allowed')
+    }
+    if (desktopMode.mode === 'sync') {
+      await signOutDevice(desktopMode)
     }
     relaunchIn({ mode: 'local' })
   })
@@ -382,7 +444,7 @@ async function startApp(): Promise<void> {
   desktopMode = readDesktopMode()
   // Connected to a server, the window shows that server's own web app; the
   // library service on this computer is not needed.
-  if (desktopMode.mode === 'local') {
+  if (desktopMode.mode !== 'remote') {
     try {
       server = await startServer()
     }

@@ -21,6 +21,10 @@ export type Music = {
      * A vocal analysis is stored, fetched from /music/{id}/vocals
      */
     hasVocals: boolean;
+    /**
+     * The audio is on this device. False on a device that syncs, for audio only its server has
+     */
+    availableOffline: boolean;
     title: string | null;
     artists: string | null;
     album: string | null;
@@ -269,6 +273,16 @@ export type AppConfig = {
     imports: {
         candidateTtlMs: number;
         workerPollMs: number;
+    };
+    features: {
+        /**
+         * Explore and Parse: importing from third-party sources
+         */
+        explore: boolean;
+        /**
+         * Cover foreground masks
+         */
+        coverMask: boolean;
     };
 };
 

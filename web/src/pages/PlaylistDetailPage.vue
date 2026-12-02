@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { ContextMenuItem } from '../composables/useContextMenu'
 import type { TrackSortKey } from '../composables/useTrackSort'
 import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -21,6 +22,7 @@ import {
   useReorderPlaylistTracks,
   useUpdatePlaylist,
 } from '../composables/usePlaylists'
+import { useIsSyncing, usePinsQuery, useSetPin } from '../composables/useSync'
 import { useToast } from '../composables/useToast'
 import { useTrackContextMenu } from '../composables/useTrackContextMenu'
 import { sortTracks, TRACK_SORT_KEYS } from '../composables/useTrackSort'
@@ -52,6 +54,9 @@ const { confirm } = useConfirm()
 const toast = useToast()
 const { buildItems } = useTrackContextMenu()
 const { openFromEvent, openFromAnchor } = useContextMenu()
+const isSyncing = useIsSyncing()
+const pinsQuery = usePinsQuery()
+const setPin = useSetPin()
 
 const name = ref('')
 const description = ref('')
@@ -194,6 +199,17 @@ function cancelEdit(): void {
   isEditing.value = false
 }
 
+// On a desktop that syncs: keep every track of the playlist here for offline use.
+function keepOfflineItem(id: string): ContextMenuItem {
+  const pinned = pinsQuery.data.value?.playlists.includes(id) ?? false
+  return {
+    id: 'keep-offline',
+    label: pinned ? t('desktop.sync.stopKeepingOffline') : t('desktop.sync.keepOffline'),
+    icon: pinned ? 'i-jannchie-pin-off' : 'i-jannchie-pin',
+    onSelect: () => setPin.mutateAsync({ entity: 'playlist', id, pinned: !pinned }),
+  }
+}
+
 function openHeaderMenu(event: MouseEvent): void {
   event.stopPropagation()
   const anchor = event.currentTarget as HTMLElement | null
@@ -215,6 +231,7 @@ function openHeaderMenu(event: MouseEvent): void {
       icon: 'i-jannchie-list-music-plus',
       onSelect: () => goToLibrary(),
     },
+    ...(isSyncing.value && playlistId.value ? [keepOfflineItem(playlistId.value)] : []),
     { id: 'div', label: '', divider: true },
     {
       id: 'delete',

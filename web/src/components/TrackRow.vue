@@ -140,6 +140,13 @@ function openMore(event: MouseEvent): void {
           aria-hidden="true"
         />
         <span class="track-row__artist-name">{{ track.artists || track.filename }}</span>
+        <!-- On a desktop that syncs: the audio is on the server only, so it plays online. -->
+        <span
+          v-if="track.availableOffline === false"
+          class="track-row__cloud i-jannchie-cloud"
+          :title="t('desktop.sync.cloudOnly')"
+          aria-hidden="true"
+        />
       </p>
     </div>
 
@@ -362,5 +369,11 @@ function openMore(event: MouseEvent): void {
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+}
+
+.track-row__cloud {
+  flex-shrink: 0;
+  font-size: 0.875em;
+  color: var(--text-3);
 }
 </style>

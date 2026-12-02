@@ -16,6 +16,6 @@ contextBridge.exposeInMainWorld('audoriaDesktop', {
     }
   },
   installUpdate: () => ipcRenderer.invoke('desktop:install-update'),
-  connectServer: (address: string) => ipcRenderer.invoke('desktop:connect-server', address),
+  connectServer: (address: string, options?: { sync: boolean, secretKey?: string }) => ipcRenderer.invoke('desktop:connect-server', address, options),
   useLocalLibrary: () => ipcRenderer.invoke('desktop:use-local-library'),
 })

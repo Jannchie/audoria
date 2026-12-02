@@ -58,6 +58,7 @@ declare global {
   const injectLocal: typeof import('@vueuse/core').injectLocal
   const isDefined: typeof import('@vueuse/core').isDefined
   const isFeatureOn: typeof import('./composables/useAppConfig').isFeatureOn
+  const isLocalDesktop: typeof import('./composables/useSync').isLocalDesktop
   const isLrcFormat: typeof import('./composables/useLyrics').isLrcFormat
   const isProxy: typeof import('vue').isProxy
   const isReactive: typeof import('vue').isReactive
@@ -175,6 +176,7 @@ declare global {
   const useBreakpoints: typeof import('@vueuse/core').useBreakpoints
   const useBroadcastChannel: typeof import('@vueuse/core').useBroadcastChannel
   const useBrowserLocation: typeof import('@vueuse/core').useBrowserLocation
+  const useCacheQuery: typeof import('./composables/useSync').useCacheQuery
   const useCached: typeof import('@vueuse/core').useCached
   const useCardParallax: typeof import('./composables/useCardParallax').useCardParallax
   const useClipboard: typeof import('@vueuse/core').useClipboard
@@ -245,6 +247,7 @@ declare global {
   const useIntersectionObserver: typeof import('@vueuse/core').useIntersectionObserver
   const useInterval: typeof import('@vueuse/core').useInterval
   const useIntervalFn: typeof import('@vueuse/core').useIntervalFn
+  const useIsSyncing: typeof import('./composables/useSync').useIsSyncing
   const useKeyModifier: typeof import('@vueuse/core').useKeyModifier
   const useKeyboardDetect: typeof import('./composables/useKeyboardDetect').useKeyboardDetect
   const useKeyboardShortcuts: typeof import('./composables/useKeyboardShortcuts').useKeyboardShortcuts
@@ -280,6 +283,7 @@ declare global {
   const useParseMusicUrl: typeof import('./composables/useMusic').useParseMusicUrl
   const usePerformanceObserver: typeof import('@vueuse/core').usePerformanceObserver
   const usePermission: typeof import('@vueuse/core').usePermission
+  const usePinsQuery: typeof import('./composables/useSync').usePinsQuery
   const usePlayTracker: typeof import('./composables/usePlayTracker').usePlayTracker
   const usePlaybackClock: typeof import('./composables/usePlaybackClock').usePlaybackClock
   const usePlaybackControls: typeof import('./composables/usePlaybackControls').usePlaybackControls
@@ -302,10 +306,13 @@ declare global {
   const useQueuePanel: typeof import('./composables/useQueuePanel').useQueuePanel
   const useRafFn: typeof import('@vueuse/core').useRafFn
   const useRefHistory: typeof import('@vueuse/core').useRefHistory
+  const useReloadOnPulledChanges: typeof import('./composables/useSync').useReloadOnPulledChanges
   const useRemoveTrackFromPlaylist: typeof import('./composables/usePlaylists').useRemoveTrackFromPlaylist
   const useReorderMusic: typeof import('./composables/useMusic').useReorderMusic
   const useReorderPlaylistTracks: typeof import('./composables/usePlaylists').useReorderPlaylistTracks
   const useResizeObserver: typeof import('@vueuse/core').useResizeObserver
+  const useRevokeDevice: typeof import('./composables/useSync').useRevokeDevice
+  const useRunSync: typeof import('./composables/useSync').useRunSync
   const useSSRWidth: typeof import('@vueuse/core').useSSRWidth
   const useScreenOrientation: typeof import('@vueuse/core').useScreenOrientation
   const useScreenSafeArea: typeof import('@vueuse/core').useScreenSafeArea
@@ -313,7 +320,10 @@ declare global {
   const useScroll: typeof import('@vueuse/core').useScroll
   const useScrollLock: typeof import('@vueuse/core').useScrollLock
   const useSearchMusicImport: typeof import('./composables/useMusic').useSearchMusicImport
+  const useServerDevicesQuery: typeof import('./composables/useSync').useServerDevicesQuery
   const useSessionStorage: typeof import('@vueuse/core').useSessionStorage
+  const useSetCacheLimit: typeof import('./composables/useSync').useSetCacheLimit
+  const useSetPin: typeof import('./composables/useSync').useSetPin
   const useSettings: typeof import('./composables/useSettings').useSettings
   const useShare: typeof import('@vueuse/core').useShare
   const useShortcutHelp: typeof import('./composables/useKeyboardShortcuts').useShortcutHelp
@@ -328,6 +338,7 @@ declare global {
   const useStyleTag: typeof import('@vueuse/core').useStyleTag
   const useSupported: typeof import('@vueuse/core').useSupported
   const useSwipe: typeof import('@vueuse/core').useSwipe
+  const useSyncStatusQuery: typeof import('./composables/useSync').useSyncStatusQuery
   const useTemplateRef: typeof import('vue').useTemplateRef
   const useTemplateRefsList: typeof import('@vueuse/core').useTemplateRefsList
   const useTextDirection: typeof import('@vueuse/core').useTextDirection
@@ -412,7 +423,7 @@ declare global {
   export type { ContextMenuItem, ContextMenuTrigger } from './composables/useContextMenu'
   import('./composables/useContextMenu')
   // @ts-ignore
-  export type { ConnectError } from './composables/useDesktopLibrary'
+  export type { ConnectError, DesktopLibraryMode } from './composables/useDesktopLibrary'
   import('./composables/useDesktopLibrary')
   // @ts-ignore
   export type { DropEdge } from './composables/useDragReorder'
@@ -432,6 +443,9 @@ declare global {
   // @ts-ignore
   export type { PlayMode, PlaybackContextType, TrackLike, PlaybackContextInput } from './composables/usePlayerState'
   import('./composables/usePlayerState')
+  // @ts-ignore
+  export type { SyncPhase, SyncStatus, Pins, CacheInfo, ServerDevice } from './composables/useSync'
+  import('./composables/useSync')
   // @ts-ignore
   export type { ToastTone, ToastOptions, Toast } from './composables/useToast'
   import('./composables/useToast')
