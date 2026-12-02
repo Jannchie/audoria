@@ -14,13 +14,17 @@ import { config } from '../src/config.js'
 import {
   addTrackToPlaylist,
   createPlaylist,
+  __db as db,
   deleteTrackRecord,
   getPlaylistTrackIds,
   getTrackById,
+  getTrackWaveform,
   listPlaylists,
   updateTrackCover,
   updateTrackEditableMetadata,
+  updateTrackWaveform,
 } from '../src/db/index.js'
+import * as schema from '../src/db/schema.js'
 import { initSqlite } from '../src/db/sqlite.js'
 import { getStoredTrack, readStoredTrackBuffer, readStoredTrackCoverBuffer, storeTrackCover, storeTrackFile } from '../src/storage.js'
 import { syncOnce } from '../src/sync/client.js'
@@ -206,6 +210,24 @@ describe('sync between two devices and a server', () => {
       assert.equal(track?.lyrics, 'la la', device)
       assert.equal(track?.album, 'Tests', device)
     }
+  })
+
+  it('hands over a whole library made before it synced, whatever was logged of it', async () => {
+    useDevice('c')
+    const filePath = path.join(root, 'tone-c.wav')
+    writeFileSync(filePath, audio)
+    const track = await storeTrackFile({ filePath, filename: 'tone-c.wav', contentType: 'audio/wav' })
+    // As in a library older than the change log: the track itself was never
+    // logged, only a later edit to one of its fields.
+    db.delete(schema.changes).run()
+    await updateTrackWaveform(track.id, 'AAAA')
+    await syncOnce()
+
+    useDevice('a')
+    await syncOnce()
+    const arrived = await getTrackById(track.id)
+    assert.equal(arrived?.audioSha256, track.audioSha256)
+    assert.equal(await getTrackWaveform(track.id), 'AAAA')
   })
 
   it('removes a track everywhere once one device deletes it', async () => {

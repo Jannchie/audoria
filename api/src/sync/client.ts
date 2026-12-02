@@ -1,10 +1,11 @@
 import type { SyncEntity } from './changeLog.js'
 import type { BlobResolver, EntityState } from './entities.js'
 import type { OpResult, SyncOp } from './routes.js'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { Readable } from 'node:stream'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { and, asc, count, eq, gt } from 'drizzle-orm'
+import { config } from '../config.js'
 import { __db as db } from '../db/index.js'
 import * as schema from '../db/schema.js'
 import { getStoredObject } from '../storage.js'
@@ -33,9 +34,11 @@ export interface SyncStatus {
   /** Changes made here and not yet on the server. */
   pending: number
   lastError: string | null
+  /** When changes from the server were last applied here: the pages reload their data then. */
+  lastPulledAt: number | null
 }
 
-const status: SyncStatus = { phase: 'idle', lastSyncedAt: null, pending: 0, lastError: null }
+const status: SyncStatus = { phase: 'idle', lastSyncedAt: null, pending: 0, lastError: null, lastPulledAt: null }
 let wake: (() => void) | null = null
 let roundRunning: Promise<void> | null = null
 
@@ -107,20 +110,34 @@ export function requestSyncNow(): void {
 }
 
 /**
- * Hands the server everything this library already has, the first time it
- * syncs: those entities were made before anything was logged.
+ * Hands a server everything this library has, the first time it syncs with
+ * that server: whole, since the server has none of it (a change logged for
+ * only some fields would not create anything there).
  */
 async function enqueueExistingLibrary(): Promise<void> {
   if (await readState('enqueuedExisting')) {
     return
   }
   for (const { entity, id } of await listAllEntityIds()) {
-    const logged = await queryGet(db.select({ seq: schema.changes.seq }).from(schema.changes).where(and(eq(schema.changes.entity, entity), eq(schema.changes.entityId, id))))
-    if (!logged) {
-      await recordChange(entity, id)
-    }
+    await recordChange(entity, id)
   }
   await writeState('enqueuedExisting', '1')
+}
+
+/**
+ * Starts afresh with a server (or a sign-in) this library has not synced
+ * with: cursors and ids from another belong to that one.
+ */
+async function resetForNewServer(): Promise<void> {
+  const sync = config.sync!
+  const identity = `${sync.origin} ${createHash('sha256').update(sync.token).digest('hex').slice(0, 16)}`
+  if (await readState('identity') === identity) {
+    return
+  }
+  for (const key of ['clientId', 'pushedSeq', 'pullCursor', 'enqueuedExisting']) {
+    await queryRun(db.delete(schema.syncState).where(eq(schema.syncState.key, key)))
+  }
+  await writeState('identity', identity)
 }
 
 /** Uploads a file the server lacks, from where this device keeps it. */
@@ -231,6 +248,7 @@ async function pull(): Promise<void> {
         continue
       }
       try {
+        status.lastPulledAt = Date.now()
         await applyingRemoteChanges(async () => {
           await (change.deleted || !change.state ? applyDelete(change.entity, change.id) : applyUpsert(change.entity, change.id, change.state, resolveClientBlob))
         })
@@ -260,6 +278,7 @@ export function onAfterSyncRound(step: () => Promise<void>): void {
 }
 
 async function round(): Promise<void> {
+  await resetForNewServer()
   let clientId = await readState('clientId')
   if (!clientId) {
     clientId = randomUUID()
