@@ -18,8 +18,6 @@ export const messages = {
       goBack: 'Go back',
     },
     desktop: {
-      restartToUpdate: 'Restart to update',
-      updateReady: 'Version {version} has been downloaded',
       library: {
         title: 'Library',
         connectServer: 'Connect to a server',
@@ -567,8 +565,6 @@ export const messages = {
       goBack: '戻る',
     },
     desktop: {
-      restartToUpdate: '再起動して更新',
-      updateReady: 'バージョン {version} をダウンロードしました',
       library: {
         title: 'ライブラリ',
         connectServer: 'サーバーに接続',
@@ -1116,8 +1112,6 @@ export const messages = {
       goBack: '返回',
     },
     desktop: {
-      restartToUpdate: '重启以更新',
-      updateReady: '新版本 {version} 已下载',
       library: {
         title: '曲库',
         connectServer: '连接服务器',

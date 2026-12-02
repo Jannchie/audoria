@@ -5,6 +5,7 @@
 //   ESM: the api's config module uses top-level await and import.meta.url.
 // Native and binary-shipping packages stay external: they are installed flat
 // into ./app/node_modules and unpacked from the asar archive at packaging time.
+import { copyFile } from 'node:fs/promises'
 import { build } from 'esbuild'
 
 const external = [
@@ -40,6 +41,7 @@ await build({
   entryPoints: {
     main: 'src/main.ts',
     preload: 'src/preload.ts',
+    titlebarPreload: 'src/titlebarPreload.ts',
     selfcheck: 'src/selfcheck.ts',
   },
   outExtension: { '.js': '.cjs' },
@@ -68,3 +70,6 @@ await build({
     ].join('\n'),
   },
 })
+
+// The title bar's page, loaded from next to the main process.
+await copyFile('src/titlebar.html', 'app/dist/titlebar.html')

@@ -6,7 +6,7 @@ import { createWriteStream, mkdirSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
-import { app, BrowserWindow, dialog, ipcMain, net, protocol, shell, utilityProcess } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, net, protocol, shell, utilityProcess, WebContentsView } from 'electron'
 import ffmpegPath from 'ffmpeg-static'
 import { path as ffprobePath } from 'ffprobe-static'
 import { decryptToken, encryptToken, readDesktopMode, toServerOrigin, writeDesktopMode } from './desktopConfig'
@@ -333,18 +333,37 @@ function registerIpc(): void {
     }
     await shell.openPath(libraryDir())
   })
-  ipcMain.handle('desktop:get-ready-update', (event) => {
-    if (!isAppFrame(event)) {
+  // The title bar's update button (titlebarPreload.ts), answered for the
+  // window's own title bar only.
+  ipcMain.handle('titlebar:get-update', (event) => {
+    if (event.sender !== mainWindow?.webContents) {
       throw new Error('Not allowed')
     }
-    return readyUpdate()
+    const update = readyUpdate()
+    return update ? updateLabel(update.version) : null
   })
-  ipcMain.handle('desktop:install-update', (event) => {
-    if (!isAppFrame(event)) {
+  ipcMain.handle('titlebar:install-update', (event) => {
+    if (event.sender !== mainWindow?.webContents) {
       throw new Error('Not allowed')
     }
     installUpdateNow()
   })
+}
+
+const updateText = {
+  en: { label: 'Restart to update', title: (version: string) => `Version ${version} has been downloaded` },
+  ja: { label: '再起動して更新', title: (version: string) => `バージョン ${version} をダウンロードしました` },
+  zh: { label: '重启以更新', title: (version: string) => `新版本 ${version} 已下载` },
+}
+
+function localText<T>(texts: { en: T, ja: T, zh: T }): T {
+  const locale = app.getLocale()
+  return locale.startsWith('zh') ? texts.zh : locale.startsWith('ja') ? texts.ja : texts.en
+}
+
+function updateLabel(version: string): { label: string, title: string } {
+  const text = localText(updateText)
+  return { label: text.label, title: text.title(version) }
 }
 
 function openExternally(url: string): void {
@@ -353,9 +372,15 @@ function openExternally(url: string): void {
   }
 }
 
-// Level with the sidebar's brand row (2.5rem) in the web app.
-const titleBarHeight = 40
+// The title bar the app draws above the page: as tall as Windows' own.
+const titleBarHeight = 32
 
+/**
+ * The window is the app's title bar (titlebar.html): it drags the window,
+ * and the window controls are drawn over its right end. The page sits in a
+ * view below it, so no page has to make room for the controls or offer
+ * somewhere to drag the window by, whatever it is (a server's pages included).
+ */
 function createWindow(): BrowserWindow {
   const win = new BrowserWindow({
     width: 1280,
@@ -368,33 +393,62 @@ function createWindow(): BrowserWindow {
     // A packaged app shows its executable's icon; a development run would
     // otherwise show Electron's.
     ...(app.isPackaged ? {} : { icon: path.resolve(distDir, '../../build/icon.ico') }),
-    // No title bar: the page reaches the top edge and the window controls are
-    // drawn over it (web/src/composables/useTitleBarOverlay.ts). The colours
-    // are the shell's: --bg under the controls, --text-2 for their glyphs.
+    // The colours are the web app's: --bg under the controls, --text-2 for
+    // their glyphs.
     titleBarStyle: 'hidden',
     titleBarOverlay: { color: '#161618', symbolColor: '#a1a1aa', height: titleBarHeight },
+    webPreferences: {
+      preload: path.join(distDir, 'titlebarPreload.cjs'),
+      sandbox: true,
+      contextIsolation: true,
+    },
+  })
+  void win.loadFile(path.join(distDir, 'titlebar.html'))
+
+  const page = new WebContentsView({
     webPreferences: {
       preload: path.join(distDir, 'preload.cjs'),
       sandbox: true,
       contextIsolation: true,
     },
   })
+  page.setBackgroundColor('#161618')
+  win.contentView.addChildView(page)
+  // A page in HTML full screen takes the title bar's room too.
+  let pageFullScreen = false
+  const layout = () => {
+    const { width, height } = win.getContentBounds()
+    const top = pageFullScreen ? 0 : titleBarHeight
+    page.setBounds({ x: 0, y: top, width, height: height - top })
+  }
+  layout()
+  win.on('resize', layout)
+  page.webContents.on('enter-html-full-screen', () => {
+    pageFullScreen = true
+    layout()
+  })
+  page.webContents.on('leave-html-full-screen', () => {
+    pageFullScreen = false
+    layout()
+  })
+
   win.once('ready-to-show', () => win.show())
-  // Links out of the app open in the browser; the window stays on the app.
-  win.webContents.setWindowOpenHandler(({ url }) => {
+  win.on('focus', () => page.webContents.focus())
+  // Links out of the app open in the browser; the page stays on the app.
+  page.webContents.setWindowOpenHandler(({ url }) => {
     openExternally(url)
     return { action: 'deny' }
   })
-  win.webContents.on('will-navigate', (event, url) => {
+  page.webContents.on('will-navigate', (event, url) => {
     if (!url.startsWith(`${windowOrigin()}/`)) {
       event.preventDefault()
       openExternally(url)
     }
   })
   if (desktopMode.mode === 'remote') {
-    offerWayOutWhenUnreachable(win, desktopMode.serverOrigin)
+    offerWayOutWhenUnreachable(win, page.webContents, desktopMode.serverOrigin)
   }
-  void win.loadURL(`${windowOrigin()}/`)
+  void page.webContents.loadURL(`${windowOrigin()}/`)
   return win
 }
 
@@ -409,14 +463,13 @@ const unreachableText = {
  * not load (offline, the server down) the window would be a dead end. Instead
  * the person is asked what to do.
  */
-function offerWayOutWhenUnreachable(win: BrowserWindow, origin: string): void {
-  win.webContents.on('did-fail-load', (_event, errorCode, errorDescription, _url, isMainFrame) => {
+function offerWayOutWhenUnreachable(win: BrowserWindow, page: Electron.WebContents, origin: string): void {
+  page.on('did-fail-load', (_event, errorCode, errorDescription, _url, isMainFrame) => {
     // -3 is a load the page itself cancelled, such as by navigating again.
     if (!isMainFrame || errorCode === -3) {
       return
     }
-    const locale = app.getLocale()
-    const text = locale.startsWith('zh') ? unreachableText.zh : locale.startsWith('ja') ? unreachableText.ja : unreachableText.en
+    const text = localText(unreachableText)
     win.show()
     void dialog.showMessageBox(win, {
       type: 'warning',
@@ -428,7 +481,7 @@ function offerWayOutWhenUnreachable(win: BrowserWindow, origin: string): void {
       noLink: true,
     }).then(({ response }) => {
       if (response === 0) {
-        void win.loadURL(`${origin}/`)
+        void page.loadURL(`${origin}/`)
       }
       else if (response === 1) {
         relaunchIn({ mode: 'local' })
@@ -461,7 +514,7 @@ async function startApp(): Promise<void> {
     mainWindow = null
   })
   startUpdater((update) => {
-    mainWindow?.webContents.send('desktop:update-ready', update)
+    mainWindow?.webContents.send('titlebar:update-ready', updateLabel(update.version))
   })
 }
 

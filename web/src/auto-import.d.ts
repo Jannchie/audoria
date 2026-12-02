@@ -66,6 +66,7 @@ declare global {
   const isRef: typeof import('vue').isRef
   const isShallow: typeof import('vue').isShallow
   const jobProgress: typeof import('./composables/useMusic').jobProgress
+  const keepOfflineMenuItem: typeof import('./composables/useSync').keepOfflineMenuItem
   const layoutLyricLine: typeof import('./composables/useLyrics').layoutLyricLine
   const linesFromDoc: typeof import('./composables/useLyrics').linesFromDoc
   const looksLikeTtml: typeof import('./composables/useLyrics').looksLikeTtml
@@ -306,6 +307,7 @@ declare global {
   const useQueuePanel: typeof import('./composables/useQueuePanel').useQueuePanel
   const useRafFn: typeof import('@vueuse/core').useRafFn
   const useRefHistory: typeof import('@vueuse/core').useRefHistory
+  const useReloadOnLibraryChanges: typeof import('./composables/useSync').useReloadOnLibraryChanges
   const useReloadOnPulledChanges: typeof import('./composables/useSync').useReloadOnPulledChanges
   const useRemoveTrackFromPlaylist: typeof import('./composables/usePlaylists').useRemoveTrackFromPlaylist
   const useReorderMusic: typeof import('./composables/useMusic').useReorderMusic
