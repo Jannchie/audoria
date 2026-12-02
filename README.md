@@ -6,6 +6,12 @@
 
 <p align="center">A personal music library and player.</p>
 
+<p align="center">
+  <a href="https://harl.jannchie.com/u/jannchie?project=audoria"><img src="https://harl.jannchie.com/badge/jannchie/tokens.svg?project=audoria&amp;range=all" alt="Harness Tokens" /></a>
+  <a href="https://harl.jannchie.com/u/jannchie?project=audoria"><img src="https://harl.jannchie.com/badge/jannchie/cost.svg?project=audoria&amp;range=all" alt="Harness Cost" /></a>
+  <a href="https://harl.jannchie.com/u/jannchie?project=audoria"><img src="https://harl.jannchie.com/badge/jannchie/hours.svg?project=audoria&amp;range=all" alt="Harness Time" /></a>
+</p>
+
 ## Overview
 
 Audoria runs as a Node application that serves:
@@ -140,3 +146,5 @@ This starts:
 - `web/` — frontend SPA
 - `Dockerfile` — production container build
 - `docker-compose.yml` — local container orchestration
+
+[![harl models](https://harl.jannchie.com/card/jannchie/models.svg?project=audoria&range=all)](https://harl.jannchie.com/u/jannchie?project=audoria)
