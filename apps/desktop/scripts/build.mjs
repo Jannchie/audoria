@@ -73,3 +73,5 @@ await build({
 
 // The title bar's page, loaded from next to the main process.
 await copyFile('src/titlebar.html', 'app/dist/titlebar.html')
+// The tray's icon; the window's comes from the executable.
+await copyFile('build/icon.ico', 'app/dist/icon.ico')

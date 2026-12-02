@@ -12,6 +12,7 @@ import { path as ffprobePath } from 'ffprobe-static'
 import { decryptToken, encryptToken, readDesktopMode, toServerOrigin, writeDesktopMode } from './desktopConfig'
 import { runSelfCheckApp } from './selfcheckMain'
 import { localText, titleBarMenu, titleBarStatus } from './titleBar'
+import { createTray, showWindow, startAtLoginMenuItem, startHiddenArg } from './tray'
 import { checkForUpdatesNow, installUpdateNow, onUpdateState, startUpdater, updateState } from './updater'
 
 // The page is served from this origin. Its requests are forwarded to the
@@ -349,13 +350,17 @@ function registerIpc(): void {
     if (!mainWindow) {
       return
     }
-    Menu.buildFromTemplate(titleBarMenu(desktopMode, updateState(), {
-      checkForUpdates: checkForUpdatesNow,
-      installUpdate: installUpdateNow,
-      useLocalLibrary: () => void leaveServer(),
-      openConnectSettings: () => void pageView?.webContents.loadURL(`${appOrigin}/settings`),
-      openLibraryFolder: () => void shell.openPath(libraryDir()),
-    })).popup({ window: mainWindow, x: Math.round(Number(x) || 0), y: Math.round(Number(y) || 0) })
+    Menu.buildFromTemplate([
+      ...titleBarMenu(desktopMode, updateState(), {
+        checkForUpdates: checkForUpdatesNow,
+        installUpdate: installUpdateNow,
+        useLocalLibrary: () => void leaveServer(),
+        openConnectSettings: () => void pageView?.webContents.loadURL(`${appOrigin}/settings`),
+        openLibraryFolder: () => void shell.openPath(libraryDir()),
+      }),
+      { type: 'separator' },
+      startAtLoginMenuItem(),
+    ]).popup({ window: mainWindow, x: Math.round(Number(x) || 0), y: Math.round(Number(y) || 0) })
   })
 }
 
@@ -418,6 +423,8 @@ function createWindow(): BrowserWindow {
       preload: path.join(distDir, 'preload.cjs'),
       sandbox: true,
       contextIsolation: true,
+      // Hidden in the tray, the player keeps time and moves on as usual.
+      backgroundThrottling: false,
     },
   })
   page.setBackgroundColor('#161618')
@@ -447,7 +454,18 @@ function createWindow(): BrowserWindow {
   page.webContents.on('dom-ready', () => {
     void page.webContents.insertCSS('.sidebar-brand { display: none !important; }')
   })
-  win.once('ready-to-show', () => win.show())
+  // Started at sign-in, the app waits in the tray until asked for.
+  if (!process.argv.includes(startHiddenArg)) {
+    win.once('ready-to-show', () => win.show())
+  }
+  // Closing hides the window in the tray, and the music plays on; quitting
+  // (from the tray, or to update or switch libraries) closes it for real.
+  win.on('close', (event) => {
+    if (!quitting) {
+      event.preventDefault()
+      win.hide()
+    }
+  })
   win.on('focus', () => page.webContents.focus())
   // Links out of the app open in the browser; the page stays on the app.
   page.webContents.setWindowOpenHandler(({ url }) => {
@@ -528,6 +546,7 @@ async function startApp(): Promise<void> {
   mainWindow.on('closed', () => {
     mainWindow = null
   })
+  createTray(mainWindow, path.join(distDir, 'icon.ico'))
   onUpdateState((state) => {
     mainWindow?.webContents.send('titlebar:status', titleBarStatus(state))
   })
@@ -553,10 +572,7 @@ function main(): void {
   }
   app.on('second-instance', () => {
     if (mainWindow) {
-      if (mainWindow.isMinimized()) {
-        mainWindow.restore()
-      }
-      mainWindow.focus()
+      showWindow(mainWindow)
     }
   })
 
