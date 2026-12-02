@@ -66,22 +66,39 @@ jobs:
       # made here as a draft, the files go into it, and it is published last.
       - name: Build the installer
         shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
             version="${GITHUB_REF_NAME#v}"
-            publish=always
-            gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "$version" --notes ""
           else
             version="$(node -p "require('./apps/desktop/app/package.json').version")"
-            publish=never
           fi
           pnpm -C apps/desktop build
-          pnpm -C apps/desktop exec electron-builder --win --x64 --publish "$publish" "-c.extraMetadata.version=$version"
-          if [[ "$publish" == "always" ]]; then
-            gh release edit "$GITHUB_REF_NAME" --draft=false --latest
+          pnpm -C apps/desktop exec electron-builder --win --x64 --publish never "-c.extraMetadata.version=$version"
+
+      # The workflow publishes rather than electron-builder: electron-builder
+      # looks the release up by its tag, and GitHub's listing can lag behind a
+      # release just made, so its parallel uploads each made a release of their
+      # own (v0.11.3 ended up with three). Here the release is made once and
+      # every file goes to it by id; it is published once all are in.
+      - name: Publish the release
+        if: github.ref_type == 'tag'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          id="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq ".[] | select(.tag_name == \"$GITHUB_REF_NAME\") | .id" | head -n 1)"
+          if [[ -z "$id" ]]; then
+            id="$(gh api "repos/$GITHUB_REPOSITORY/releases" -f tag_name="$GITHUB_REF_NAME" -f name="$version" -f body="" -F draft=true --jq .id)"
           fi
+          shopt -s nullglob
+          for file in apps/desktop/release/*.exe apps/desktop/release/*.blockmap apps/desktop/release/latest.yml; do
+            # latest.yml names the installer with dashes, as electron-builder uploads it.
+            name="$(basename "$file")"
+            name="${name// /-}"
+            curl --fail --silent --show-error -X POST               -H "Authorization: Bearer $GH_TOKEN" -H "Content-Type: application/octet-stream"               --data-binary "@$file"               "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$id/assets?name=$name" > /dev/null
+          done
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$id" -F draft=false -f make_latest=true > /dev/null
 
       - name: Keep the installer
         if: github.ref_type != 'tag'

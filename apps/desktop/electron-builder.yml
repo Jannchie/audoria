@@ -54,7 +54,7 @@ publish:
   provider: github
   owner: Jannchie
   repo: audoria
-  # The release workflow (.github/workflows/desktop.yml) makes the draft,
-  # electron-builder fills it, and the workflow publishes it once every file
-  # is in. Installed apps pick it up on their next check.
+  # Only read for app-update.yml, which tells installed apps where to look:
+  # the release workflow (.github/workflows/desktop.yml) uploads the files
+  # and publishes the release itself.
   releaseType: draft
