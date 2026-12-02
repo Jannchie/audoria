@@ -9,8 +9,10 @@
 import process from 'node:process'
 import { serve } from '@hono/node-server'
 import { createApp } from './app.js'
+import { config } from './config.js'
 import { initRuntimeDb } from './db/runtime.js'
 import { startWorker } from './importWorker.js'
+import { startSyncing } from './sync/client.js'
 
 /** Electron's channel to the parent process, present only in a utilityProcess. */
 interface ParentPort {
@@ -43,6 +45,13 @@ const worker = startWorker({ signal: stopping.signal }).catch((error: unknown) =
   console.error('Import worker stopped:', error)
 })
 
+// Connected to a server, the library syncs with it (see sync/client.ts).
+const syncing = config.sync
+  ? startSyncing({ signal: stopping.signal }).catch((error: unknown) => {
+      console.error('Sync stopped:', error)
+    })
+  : Promise.resolve()
+
 // Asked to stop, it lets the task in hand finish rather than leave a half
 // imported track behind.
 parentPort.on('message', ({ data }) => {
@@ -51,5 +60,5 @@ parentPort.on('message', ({ data }) => {
   }
   stopping.abort()
   server.close()
-  void worker.then(() => process.exit(0))
+  void Promise.all([worker, syncing]).then(() => process.exit(0))
 })

@@ -35,11 +35,11 @@ describe('change log', () => {
     initSqlite(':memory:')
   })
 
-  it('keeps one row per entity, with the fields changed since', async () => {
+  it('keeps one row per entity, with the fields that changed value since', async () => {
     const track = insertTrackRow()
     await updateTrackLyrics(track.id, { lyrics: 'la', lyricsDoc: null })
     await updateTrackWaveform(track.id, 'AAAA')
-    assert.deepEqual(changes(), [{ entity: 'track', entityId: track.id, deleted: 0, fields: ['lyrics', 'lyricsDoc', 'waveform'] }])
+    assert.deepEqual(changes(), [{ entity: 'track', entityId: track.id, deleted: 0, fields: ['lyrics', 'waveform'] }])
   })
 
   it('records a deletion in place of the changes before it', async () => {

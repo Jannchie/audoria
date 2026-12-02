@@ -15,6 +15,7 @@ import { config } from './config.js'
 import { __db as db, listTracks, tracks, updateTrackAssetHashes, updateTrackCoverMask, updateTrackFileFormat, updateTrackStoredFile } from './db/index.js'
 import { formatDurationText, probeDurationSecondsFromFile, readEmbeddedMetadata, remuxFlacToMp4 } from './probeAudio.js'
 import { recordChange } from './sync/changeLog.js'
+import { serverFetch } from './sync/serverClient.js'
 import { measureWaveform } from './waveform.js'
 
 interface ByteRange { start: number, end: number }
@@ -252,9 +253,52 @@ const fsDriver: StorageDriver = {
   },
 }
 
+/**
+ * Files only the server has, on a device that syncs: the key is the file's
+ * hash, and reading it fetches it from the server (ranges included, so a
+ * track plays while it downloads). Nothing is written or deleted there.
+ */
+const remoteDriver: StorageDriver = {
+  async putObject() {
+    throw new Error('A file only the server has cannot be written here')
+  },
+
+  async getObject({ key, range }) {
+    const response = await serverFetch(`/sync/blobs/${key}`, {
+      headers: range ? { Range: `bytes=${range.start}-${range.end}` } : {},
+    })
+    if (response.status === 404) {
+      throw Object.assign(new Error(`The server has no file ${key}`), { code: 'ENOENT' })
+    }
+    if (!response.ok || !response.body) {
+      throw new Error(`The server answered ${response.status} for file ${key}`)
+    }
+    return {
+      body: Readable.fromWeb(response.body as never),
+      contentType: response.headers.get('content-type'),
+      contentLength: Number(response.headers.get('content-length') ?? 0),
+    }
+  },
+
+  async deleteObject() {
+    // The server keeps its files; this device only stops pointing at one.
+  },
+
+  async statObject(key) {
+    const response = await serverFetch(`/sync/blobs/${key}`, { method: 'HEAD' })
+    if (response.status === 404) {
+      return null
+    }
+    return { size: Number(response.headers.get('content-length') ?? 0), contentType: null }
+  },
+}
+
 function getStorageDriver(backend: StorageBackend): StorageDriver {
   if (backend === 'fs') {
     return fsDriver
+  }
+  if (backend === 'remote') {
+    return remoteDriver
   }
   return s3Driver
 }
@@ -500,6 +544,10 @@ function getCoverObjectRef(record: Track, variant: CoverVariant = 'cover'): Obje
 function getCoverMaskObjectRef(record: Track): ObjectRef | null {
   if (!record.coverStorageBackend || !record.coverStorageKey) {
     return null
+  }
+  // A cover only the server has: its mask is fetched from there by hash too.
+  if (record.coverStorageBackend === 'remote') {
+    return record.coverMaskSha256 ? { backend: 'remote', key: record.coverMaskSha256 } : null
   }
   return {
     backend: record.coverStorageBackend as StorageBackend,

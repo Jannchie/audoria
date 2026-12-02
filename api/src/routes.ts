@@ -65,7 +65,7 @@ import {
   storeTrackVocals,
 } from './storage.js'
 import { createDevice, findDeviceByToken, listDevices, revokeDevice } from './sync/devices.js'
-import { syncApi } from './sync/routes.js'
+import { syncApi, syncClientApi } from './sync/routes.js'
 import { decodeWaveform, WAVEFORM_BUCKETS, WAVEFORM_VERSION } from './waveform.js'
 
 function buildCoverPath(id: string, variant: 'cover' | 'thumb' = 'cover'): string {
@@ -663,7 +663,7 @@ function setSessionCookie(c: Context, token: string): void {
 // Paths where GET (read) requests are allowed without auth
 const apiReadAuthPaths = ['/music/*', '/playlists/*', '/stats/*', '/app/*', '/openapi.json', '/docs']
 // Paths that always require full authentication
-const apiWriteAuthPaths = ['/auth/check', '/sync/*']
+const apiWriteAuthPaths = ['/auth/check', '/sync/*', '/sync-client/*']
 
 /**
  * A device that syncs sends its own token as `Authorization: Bearer` (see
@@ -3062,6 +3062,7 @@ api.openapi(listeningStatsRoute, async (c) => {
 
 // Sync between a server and the devices that keep a copy of its library.
 api.route('/sync', syncApi)
+api.route('/sync-client', syncClientApi)
 
 api.doc31('/openapi.json', {
   openapi: '3.1.0',

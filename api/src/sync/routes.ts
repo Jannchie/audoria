@@ -218,3 +218,23 @@ syncApi.put('/blobs/:sha256', async (c) => {
   }
   return c.body(null, 201)
 })
+
+/**
+ * A device's own view of its syncing, for its settings: where it stands, and
+ * a round started on request. Mounted at /sync-client of the device's API.
+ */
+export const syncClientApi = new Hono()
+
+syncClientApi.get('/status', async (c) => {
+  const { getSyncStatus } = await import('./client.js')
+  return c.json({ syncing: config.sync !== null, origin: config.sync?.origin ?? null, ...(await getSyncStatus()) })
+})
+
+syncClientApi.post('/run', async (c) => {
+  if (!config.sync) {
+    return c.json({ message: 'This library does not sync with a server' }, 409)
+  }
+  const { requestSyncNow } = await import('./client.js')
+  requestSyncNow()
+  return c.body(null, 202)
+})

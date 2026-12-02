@@ -48,7 +48,11 @@ export const secretsJsonPath = path.resolve(appDataDir, 'secrets.json')
 
 export type ConfigSource = Record<string, string | undefined>
 
-export type StorageBackend = 's3' | 'fs'
+/**
+ * Where a stored file lives. `remote`, on a device that syncs, is a file only
+ * its server has, named by its hash; it is fetched from there when read.
+ */
+export type StorageBackend = 's3' | 'fs' | 'remote'
 
 export const aiProviderDefinitions = {
   openai: { apiKeyEnvName: 'OPENAI_API_KEY', defaultModel: 'gpt-5.4-mini' },
@@ -137,6 +141,24 @@ export interface AppConfig {
   secretKey: string | null
   auth: AuthConfig
   features: AppFeatures
+  /** The server this library syncs with, on a device that syncs; null elsewhere. */
+  sync: SyncConfig | null
+}
+
+export interface SyncConfig {
+  /** The server's origin, such as https://music.example.com. */
+  origin: string
+  /** This device's token on that server (see sync/devices.ts). */
+  token: string
+}
+
+function loadSyncConfig(source: ConfigSource): SyncConfig | null {
+  const origin = source.AUDORIA_SYNC_ORIGIN?.trim()
+  const token = source.AUDORIA_SYNC_TOKEN?.trim()
+  if (!origin || !token) {
+    return null
+  }
+  return { origin: new URL(origin).origin, token }
 }
 
 /**
@@ -429,6 +451,7 @@ export function loadConfig(source: ConfigSource = readEffectiveConfigSource()): 
       explore: readFlagEnv(source, 'FEATURE_EXPLORE', true),
       coverMask: readFlagEnv(source, 'FEATURE_COVER_MASK', true),
     },
+    sync: loadSyncConfig(source),
   }
 }
 

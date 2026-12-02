@@ -100,6 +100,21 @@ export async function getTrackWaveform(id: string): Promise<string | null | unde
   return row?.waveform
 }
 
+/**
+ * Writes columns of a track and records, for sync, only those whose value
+ * changed. An edit form sends every field it shows; were the untouched ones
+ * recorded too, pushing them would overwrite what another device changed in
+ * the meantime.
+ */
+async function updateTrackFields(id: string, values: Partial<schema.TrackRow>): Promise<void> {
+  const before = await queryGet<schema.TrackRow | undefined>(db.select().from(schema.tracks).where(eq(schema.tracks.id, id)))
+  await queryRun(db.update(schema.tracks).set(values).where(eq(schema.tracks.id, id)))
+  const changed = Object.keys(values).filter(field => before?.[field as keyof schema.TrackRow] !== values[field as keyof schema.TrackRow])
+  if (changed.length > 0) {
+    await recordChange('track', id, { fields: changed })
+  }
+}
+
 export async function updateTrackEditableMetadata(id: string, metadata: {
   title: string | null
   artists: string | null
@@ -108,29 +123,21 @@ export async function updateTrackEditableMetadata(id: string, metadata: {
   lyrics: string | null
   lyricsDoc: string | null
 }): Promise<void> {
-  await queryRun(db.update(schema.tracks)
-    .set({
-      title: metadata.title,
-      artists: metadata.artists,
-      album: metadata.album,
-      source: metadata.source,
-      lyrics: metadata.lyrics,
-      lyricsDoc: metadata.lyricsDoc,
-    })
-    .where(eq(schema.tracks.id, id)),
-  )
-  await recordChange('track', id, { fields: ['title', 'artists', 'album', 'source', 'lyrics', 'lyricsDoc'] })
+  await updateTrackFields(id, {
+    title: metadata.title,
+    artists: metadata.artists,
+    album: metadata.album,
+    source: metadata.source,
+    lyrics: metadata.lyrics,
+    lyricsDoc: metadata.lyricsDoc,
+  })
 }
 
 export async function updateTrackLyrics(id: string, lyrics: {
   lyrics: string | null
   lyricsDoc: string | null
 }): Promise<void> {
-  await queryRun(db.update(schema.tracks)
-    .set(lyrics)
-    .where(eq(schema.tracks.id, id)),
-  )
-  await recordChange('track', id, { fields: ['lyrics', 'lyricsDoc'] })
+  await updateTrackFields(id, lyrics)
 }
 
 export async function updateTrackFileFormat(id: string, format: {
@@ -406,15 +413,15 @@ export async function updatePlaylist(id: string, input: {
   name: string
   description: string | null
 }): Promise<void> {
+  const before = await getPlaylistById(id)
+  const values = { name: normalizePlaylistName(input.name), description: input.description }
   await queryRun(db.update(schema.playlists)
-    .set({
-      name: normalizePlaylistName(input.name),
-      description: input.description,
-      updatedAt: Date.now(),
-    })
+    .set({ ...values, updatedAt: Date.now() })
     .where(eq(schema.playlists.id, id)),
   )
-  await recordChange('playlist', id, { fields: ['name', 'description', 'updatedAt'] })
+  // Only what changed, as for tracks (see updateTrackFields).
+  const changed = (Object.keys(values) as Array<keyof typeof values>).filter(field => before?.[field] !== values[field])
+  await recordChange('playlist', id, { fields: [...changed, 'updatedAt'] })
 }
 
 export async function deletePlaylist(id: string): Promise<void> {

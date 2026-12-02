@@ -15,6 +15,12 @@ import * as schema from '../db/schema.js'
 export type SyncEntity = 'track' | 'playlist' | 'playlistTrack' | 'playEvent'
 
 const remote = new AsyncLocalStorage<true>()
+const changeListeners: Array<() => void> = []
+
+/** Called after each change recorded here, as when a device syncs it soon after. */
+export function onChangeRecorded(listener: () => void): void {
+  changeListeners.push(listener)
+}
 
 /** Runs `apply` without recording its writes as changes of this device's own. */
 export function applyingRemoteChanges<T>(apply: () => Promise<T>): Promise<T> {
@@ -53,12 +59,16 @@ export async function recordChange(
   }
   const where = and(eq(schema.changes.entity, entity), eq(schema.changes.entityId, entityId))
   const previous = await queryGet<schema.Change | undefined>(db.select().from(schema.changes).where(where))
+  // On a device that syncs, a change already pushed is on the server: what
+  // changes next starts afresh. (A server never pushes, so this stays 0 there.)
+  const pushed = await queryGet<{ value: string } | undefined>(db.select({ value: schema.syncState.value }).from(schema.syncState).where(eq(schema.syncState.key, 'pushedSeq')))
+  const pending = previous && !previous.deleted && previous.seq > Number(pushed?.value ?? 0) ? previous : null
 
   let fields: string[] | null = null
   if (!change.deleted && change.fields) {
-    // A new entity (fields null) stays whole until it is pushed; otherwise the
-    // fields add up.
-    const before = previous && !previous.deleted ? previous.fields : '[]'
+    // An entity not yet pushed since it was made (fields null) stays whole;
+    // otherwise the fields changed since the last push add up.
+    const before = pending ? pending.fields : '[]'
     fields = before === null ? null : [...new Set([...JSON.parse(before) as string[], ...change.fields])]
   }
 
@@ -70,6 +80,9 @@ export async function recordChange(
     fields: fields === null ? null : JSON.stringify(fields),
     changedAt: Date.now(),
   }))
+  for (const listener of changeListeners) {
+    listener()
+  }
 }
 
 export async function recordChanges(
