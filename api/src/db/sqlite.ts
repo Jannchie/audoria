@@ -332,6 +332,55 @@ export function initSqlite(dbPath: string): void {
     sqlite.exec('ALTER TABLE tracks ADD COLUMN waveform TEXT')
   }
 
+  for (const column of ['audio_sha256', 'cover_sha256', 'cover_thumb_sha256', 'cover_mask_sha256', 'vocals_sha256']) {
+    if (!statColumns.has(column)) {
+      sqlite.exec(`ALTER TABLE tracks ADD COLUMN ${column} TEXT`)
+    }
+  }
+
+  sqlite.exec(`
+    CREATE INDEX IF NOT EXISTS tracks_audio_sha256_idx ON tracks (audio_sha256);
+
+    CREATE TABLE IF NOT EXISTS changes (
+      seq INTEGER PRIMARY KEY AUTOINCREMENT,
+      entity TEXT NOT NULL,
+      entity_id TEXT NOT NULL,
+      deleted INTEGER NOT NULL DEFAULT 0,
+      fields TEXT,
+      changed_at INTEGER NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS changes_entity_idx ON changes (entity, entity_id);
+
+    CREATE TABLE IF NOT EXISTS applied_ops (
+      op_id TEXT PRIMARY KEY,
+      applied_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS devices (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      token_hash TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      last_seen_at INTEGER,
+      revoked_at INTEGER
+    );
+
+    CREATE INDEX IF NOT EXISTS devices_token_hash_idx ON devices (token_hash);
+
+    CREATE TABLE IF NOT EXISTS offline_pins (
+      entity TEXT NOT NULL,
+      entity_id TEXT NOT NULL,
+      pinned_at INTEGER NOT NULL,
+      PRIMARY KEY (entity, entity_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS sync_state (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    );
+  `)
+
   const importJobColumns = sqlite.prepare('PRAGMA table_info(music_import_jobs)').all() as Array<{ name: string }>
   if (!importJobColumns.some(column => column.name === 'progress_bytes')) {
     sqlite.exec('ALTER TABLE music_import_jobs ADD COLUMN progress_bytes INTEGER')

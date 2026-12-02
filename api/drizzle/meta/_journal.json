@@ -43,6 +43,13 @@
       "when": 1796103218453,
       "tag": "0005_waveform",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1796188742203,
+      "tag": "0006_sync",
+      "breakpoints": true
     }
   ]
 }

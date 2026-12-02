@@ -15,7 +15,7 @@ import {
 } from './db/index.js'
 import { lyricsColumnsFromSource } from './lyrics/store.js'
 import { MusicDlBridgeError, MusicDlUnavailableError, openMusicDlStream } from './musicdl.js'
-import { migrateFlacTracksToMp4, repairTrackFormats, storeTrack, storeTrackCover, storeTrackCoverMask } from './storage.js'
+import { backfillAssetHashes, migrateFlacTracksToMp4, repairTrackFormats, storeTrack, storeTrackCover, storeTrackCoverMask } from './storage.js'
 
 const coverFetchTimeoutMs = 15_000
 const maxCoverAssetBytes = 20 * 1024 * 1024
@@ -173,6 +173,9 @@ async function processNextJob(): Promise<boolean> {
       coverThumbStorageKey: storedCover?.thumb.key ?? track.coverThumbStorageKey,
       coverThumbContentType: storedCover?.thumb.contentType ?? track.coverThumbContentType,
       coverThumbhash: storedCover?.thumbhash ?? track.coverThumbhash,
+      coverSha256: storedCover?.cover.sha256 ?? track.coverSha256,
+      coverThumbSha256: storedCover?.thumb.sha256 ?? track.coverThumbSha256,
+      coverMaskSha256: storedCover ? null : track.coverMaskSha256,
       coverMaskRequestedAt: storedCover ? Date.now() : track.coverMaskRequestedAt,
       ...lyricsColumnsFromSource(songInfo, track),
       title: songInfo.song_name ?? track.title,
@@ -229,6 +232,11 @@ async function maintainStoredTracks(): Promise<void> {
     const migrated = await migrateFlacTracksToMp4()
     if (migrated > 0) {
       console.warn(`Moved ${migrated} FLAC track(s) into MP4`)
+    }
+    // After the migration, which gives the tracks it converts new files.
+    const hashed = await backfillAssetHashes()
+    if (hashed > 0) {
+      console.warn(`Hashed the stored files of ${hashed} track(s)`)
     }
   }
   catch (error) {

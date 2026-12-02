@@ -148,6 +148,7 @@ export async function updateTrackStoredFile(id: string, file: {
   filename: string
   contentType: string | null
   size: number
+  audioSha256: string | null
 }): Promise<void> {
   await queryRun(db.update(schema.tracks)
     .set(file)
@@ -159,9 +160,11 @@ export async function updateTrackCover(id: string, cover: {
   backend: string | null
   key: string | null
   contentType: string | null
+  sha256: string | null
   thumbBackend: string | null
   thumbKey: string | null
   thumbContentType: string | null
+  thumbSha256: string | null
   thumbhash: string | null
 }): Promise<void> {
   await queryRun(db.update(schema.tracks)
@@ -169,11 +172,15 @@ export async function updateTrackCover(id: string, cover: {
       coverStorageBackend: cover.backend,
       coverStorageKey: cover.key,
       coverContentType: cover.contentType,
+      coverSha256: cover.sha256,
       coverThumbStorageBackend: cover.thumbBackend,
       coverThumbStorageKey: cover.thumbKey,
       coverThumbContentType: cover.thumbContentType,
+      coverThumbSha256: cover.thumbSha256,
       coverThumbhash: cover.thumbhash,
       coverMaskRequestedAt: cover.key ? Date.now() : null,
+      // The mask belonged to the cover that was replaced.
+      coverMaskSha256: null,
     })
     .where(eq(schema.tracks.id, id)),
   )
@@ -182,13 +189,32 @@ export async function updateTrackCover(id: string, cover: {
 export async function updateTrackVocals(id: string, vocals: {
   backend: string | null
   key: string | null
+  sha256: string | null
 }): Promise<void> {
   await queryRun(db.update(schema.tracks)
     .set({
       vocalsStorageBackend: vocals.backend,
       vocalsStorageKey: vocals.key,
+      vocalsSha256: vocals.sha256,
       vocalsUpdatedAt: vocals.key ? Date.now() : null,
     })
+    .where(eq(schema.tracks.id, id)),
+  )
+}
+
+export async function updateTrackCoverMask(id: string, sha256: string | null): Promise<void> {
+  await queryRun(db.update(schema.tracks)
+    .set({ coverMaskSha256: sha256 })
+    .where(eq(schema.tracks.id, id)),
+  )
+}
+
+type TrackAssetHashes = Pick<schema.TrackRow, 'audioSha256' | 'coverSha256' | 'coverThumbSha256' | 'coverMaskSha256' | 'vocalsSha256'>
+
+/** Fills in file hashes found for a track stored before files were hashed. */
+export async function updateTrackAssetHashes(id: string, hashes: Partial<TrackAssetHashes>): Promise<void> {
+  await queryRun(db.update(schema.tracks)
+    .set(hashes)
     .where(eq(schema.tracks.id, id)),
   )
 }
@@ -208,6 +234,9 @@ export async function updateTrackImportedMetadata(id: string, metadata: {
   coverThumbStorageKey: string | null
   coverThumbContentType: string | null
   coverThumbhash: string | null
+  coverSha256: string | null
+  coverThumbSha256: string | null
+  coverMaskSha256: string | null
   lyrics: string | null
   lyricsDoc: string | null
   title: string | null
@@ -229,6 +258,9 @@ export async function updateTrackImportedMetadata(id: string, metadata: {
       coverThumbStorageKey: metadata.coverThumbStorageKey,
       coverThumbContentType: metadata.coverThumbContentType,
       coverThumbhash: metadata.coverThumbhash,
+      coverSha256: metadata.coverSha256,
+      coverThumbSha256: metadata.coverThumbSha256,
+      coverMaskSha256: metadata.coverMaskSha256,
       lyrics: metadata.lyrics,
       lyricsDoc: metadata.lyricsDoc,
       title: metadata.title,

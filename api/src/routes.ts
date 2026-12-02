@@ -2434,7 +2434,7 @@ api.openapi(deleteVocalsRoute, async (c) => {
     return c.json({ message: 'Music not found' }, 404)
   }
   if (record.vocalsStorageKey) {
-    await updateTrackVocals(id, { backend: null, key: null })
+    await updateTrackVocals(id, { backend: null, key: null, sha256: null })
     await deleteTrackVocals(record)
   }
   return c.body(null, 204)
@@ -2726,9 +2726,11 @@ api.openapi(updateCoverRoute, async (c) => {
     backend: storedCover.cover.backend,
     key: storedCover.cover.key,
     contentType: storedCover.cover.contentType,
+    sha256: storedCover.cover.sha256,
     thumbBackend: storedCover.thumb.backend,
     thumbKey: storedCover.thumb.key,
     thumbContentType: storedCover.thumb.contentType,
+    thumbSha256: storedCover.thumb.sha256,
     thumbhash: storedCover.thumbhash,
   })
   // The old mask matched the old cover; the worker generates a new one.
@@ -2784,9 +2786,11 @@ api.openapi(deleteCoverRoute, async (c) => {
       backend: null,
       key: null,
       contentType: null,
+      sha256: null,
       thumbBackend: null,
       thumbKey: null,
       thumbContentType: null,
+      thumbSha256: null,
       thumbhash: null,
     })
   }

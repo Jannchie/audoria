@@ -1,6 +1,6 @@
 import type { StorageBackend } from './config.js'
 import type { Track, TrackRow } from './db/schema.js'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { mkdir, mkdtemp, open, rename, rm, stat, unlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -11,7 +11,7 @@ import sharp from 'sharp'
 import { rgbaToThumbHash } from 'thumbhash'
 import { AUDIO_SNIFF_BYTES, sniffAudioFormat, withAudioExtension } from './audioFormat.js'
 import { config } from './config.js'
-import { __db as db, listTracks, tracks, updateTrackFileFormat, updateTrackStoredFile } from './db/index.js'
+import { __db as db, listTracks, tracks, updateTrackAssetHashes, updateTrackCoverMask, updateTrackFileFormat, updateTrackStoredFile } from './db/index.js'
 import { formatDurationText, probeDurationSecondsFromFile, readEmbeddedMetadata, remuxFlacToMp4 } from './probeAudio.js'
 import { measureWaveform } from './waveform.js'
 
@@ -32,6 +32,7 @@ type StorageBody = Buffer | Readable
 
 type StoredCoverAsset = ObjectRef & {
   contentType: string | null
+  sha256: string
 }
 
 interface StoredCover {
@@ -331,6 +332,27 @@ async function readReadableToBuffer(body: Readable): Promise<Buffer> {
   return Buffer.concat(chunks)
 }
 
+/** The sha256 of some bytes, as lowercase hex: how synced devices name a file. */
+export function sha256OfBuffer(body: Uint8Array): string {
+  return createHash('sha256').update(body).digest('hex')
+}
+
+export async function sha256OfFile(filePath: string): Promise<string> {
+  const hash = createHash('sha256')
+  for await (const chunk of createReadStream(filePath)) {
+    hash.update(chunk as Buffer)
+  }
+  return hash.digest('hex')
+}
+
+async function sha256OfReadable(body: Readable): Promise<string> {
+  const hash = createHash('sha256')
+  for await (const chunk of body) {
+    hash.update(toBufferChunk(chunk))
+  }
+  return hash.digest('hex')
+}
+
 async function probeAudioDuration(
   filePath: string,
 ): Promise<{ durationSeconds: number | null, durationText: string | null }> {
@@ -560,6 +582,7 @@ export async function storeTrackFile({
       probeAudioDuration(filePath),
       readEmbeddedMetadata(filePath),
       measureWaveform(filePath),
+      sha256OfFile(prepared.filePath),
     ]),
     driver.putObject({
       key: storageKey,
@@ -576,7 +599,7 @@ export async function storeTrackFile({
     await driver.deleteObject(storageKey).catch(() => {})
     throw reading.reason
   }
-  const [{ durationSeconds, durationText }, embedded, waveform] = reading.value
+  const [{ durationSeconds, durationText }, embedded, waveform, audioSha256] = reading.value
 
   let embeddedCover: StoredCover | null = null
   if (embedded.cover) {
@@ -622,6 +645,11 @@ export async function storeTrackFile({
     listenedSeconds: 0,
     lastPlayedAt: null,
     createdAt,
+    audioSha256,
+    coverSha256: embeddedCover?.cover.sha256 ?? null,
+    coverThumbSha256: embeddedCover?.thumb.sha256 ?? null,
+    coverMaskSha256: null,
+    vocalsSha256: null,
   }
 
   db.insert(tracks).values(record).run()
@@ -669,11 +697,13 @@ export async function storeTrackCover({
       backend: storageBackend,
       key: coverKey,
       contentType: COVER_CONTENT_TYPE,
+      sha256: sha256OfBuffer(coverBody),
     },
     thumb: {
       backend: storageBackend,
       key: thumbKey,
       contentType: COVER_CONTENT_TYPE,
+      sha256: sha256OfBuffer(thumbBody),
     },
     thumbhash,
   }
@@ -724,6 +754,7 @@ export async function storeTrackCoverMask(record: Track): Promise<void> {
     body: maskBody,
     contentType: COVER_MASK_CONTENT_TYPE,
   })
+  await updateTrackCoverMask(record.id, sha256OfBuffer(maskBody))
 }
 
 async function deleteObjectIfPresent(ref: ObjectRef): Promise<void> {
@@ -767,7 +798,7 @@ export async function storeTrackVocals({
 }: {
   trackId: string
   body: Buffer
-}): Promise<{ backend: StorageBackend, key: string }> {
+}): Promise<{ backend: StorageBackend, key: string, sha256: string }> {
   const backend = getActiveStorageBackend()
   const key = getTrackVocalsKey(trackId)
   await getStorageDriver(backend).putObject({
@@ -776,7 +807,7 @@ export async function storeTrackVocals({
     contentType: 'application/octet-stream',
     contentLength: body.byteLength,
   })
-  return { backend, key }
+  return { backend, key, sha256: sha256OfBuffer(body) }
 }
 
 export async function readStoredTrackVocalsBuffer(record: Track): Promise<Buffer> {
@@ -862,6 +893,7 @@ export async function migrateFlacTracksToMp4(): Promise<number> {
           filename: prepared.filename,
           contentType: prepared.contentType,
           size: prepared.size,
+          audioSha256: await sha256OfFile(prepared.filePath),
         })
         const oldRef = getTrackObjectRef(record)
         if (oldRef.backend !== storageBackend || oldRef.key !== storageKey) {
@@ -880,6 +912,64 @@ export async function migrateFlacTracksToMp4(): Promise<number> {
     }
   }
   return migrated
+}
+
+/** The sha256 of a stored object, null when there is no such object. */
+async function hashObject(ref: ObjectRef | null): Promise<string | null> {
+  if (!ref) {
+    return null
+  }
+  try {
+    const object = await getStorageDriver(ref.backend).getObject({ key: ref.key })
+    return await sha256OfReadable(object.body)
+  }
+  catch (error) {
+    if (isStorageObjectMissingError(error)) {
+      return null
+    }
+    throw error
+  }
+}
+
+/**
+ * Hashes the stored files of tracks stored before files were hashed, one track
+ * at a time. A track's audio is read in full, so the first run over a large
+ * library on S3 downloads it once; later runs only look at what is missing.
+ * A cover mask that was never generated stays null. Returns how many tracks
+ * gained a hash.
+ */
+export async function backfillAssetHashes(): Promise<number> {
+  let hashed = 0
+  for (const record of await listTracks()) {
+    const hashes: Parameters<typeof updateTrackAssetHashes>[1] = {}
+    try {
+      if (!record.audioSha256) {
+        hashes.audioSha256 = await hashObject(getTrackObjectRef(record))
+      }
+      if (!record.coverSha256 && record.coverStorageKey) {
+        hashes.coverSha256 = await hashObject(getCoverObjectRef(record, 'cover'))
+      }
+      if (!record.coverThumbSha256 && record.coverThumbStorageKey) {
+        hashes.coverThumbSha256 = await hashObject(getCoverObjectRef(record, 'thumb'))
+      }
+      if (!record.coverMaskSha256 && record.coverStorageKey && !record.coverMaskRequestedAt) {
+        hashes.coverMaskSha256 = await hashObject(getCoverMaskObjectRef(record))
+      }
+      if (!record.vocalsSha256 && record.vocalsStorageKey) {
+        hashes.vocalsSha256 = await hashObject(getVocalsObjectRef(record))
+      }
+    }
+    catch (error) {
+      console.warn(`Failed to hash the files of ${record.id}: ${error instanceof Error ? error.message : String(error)}`)
+      continue
+    }
+    const found = Object.fromEntries(Object.entries(hashes).filter(([, value]) => value)) as typeof hashes
+    if (Object.keys(found).length > 0) {
+      await updateTrackAssetHashes(record.id, found)
+      hashed += 1
+    }
+  }
+  return hashed
 }
 
 /**
