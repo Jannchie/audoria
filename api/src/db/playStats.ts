@@ -3,27 +3,8 @@ import { and, desc, eq, gte, inArray, isNull, sql } from 'drizzle-orm'
 import { isCountedPlay } from '../playRules.js'
 import { recordChange, recordChanges } from '../sync/changeLog.js'
 import { __db as db } from './index.js'
+import { getChangedRows, queryAll, queryGet, queryRun } from './query.js'
 import * as schema from './schema.js'
-
-// Same thin wrappers as in ./index.ts: better-sqlite3 queries resolve
-// synchronously, D1 queries return promises.
-async function queryAll<T>(query: { all: () => T | Promise<T> }): Promise<T> {
-  return await query.all()
-}
-
-async function queryGet<T>(query: { get: () => T | Promise<T> }): Promise<T> {
-  return await query.get()
-}
-
-async function queryRun<T>(query: { run: () => T | Promise<T> }): Promise<T> {
-  return await query.run()
-}
-
-// better-sqlite3 reports `changes` at the top level, D1 nests it under `meta`.
-function getChangedRows(result: unknown): number {
-  const value = result as { changes?: number, meta?: { changes?: number } } | null | undefined
-  return Number(value?.changes ?? value?.meta?.changes ?? 0)
-}
 
 export type PlayEventStatus = 'playing' | 'ended' | 'skipped' | 'stopped'
 

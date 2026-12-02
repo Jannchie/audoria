@@ -1,11 +1,12 @@
 import type { TrackRow } from '../db/schema.js'
-import { createHash } from 'node:crypto'
-import { Readable } from 'node:stream'
 import { and, asc, eq, inArray, isNotNull, or, sql } from 'drizzle-orm'
 import { config } from '../config.js'
-import { __db as db } from '../db/index.js'
+import { __db as db, getTrackRowById } from '../db/index.js'
+import { queryAll, queryRun } from '../db/query.js'
 import * as schema from '../db/schema.js'
-import { deleteUnreferencedObjects, getStoredObject, putLocalObject } from '../storage.js'
+import { deleteUnreferencedObjects, keepServerFile, keepServerMask } from '../storage.js'
+import { bumpLibraryRevision } from './revision.js'
+import { readState, writeState } from './state.js'
 
 // On a device that syncs, which of the server's files are kept here:
 // - covers, thumbnails and cover masks: all of them, being small;
@@ -17,18 +18,6 @@ import { deleteUnreferencedObjects, getStoredObject, putLocalObject } from '../s
 const DEFAULT_CACHE_LIMIT_BYTES = 10 * 1024 * 1024 * 1024
 /** How often playing a cached track updates its last use, at most. */
 const LAST_USED_RESOLUTION_MS = 60_000
-
-async function queryAll<T>(query: { all: () => T | Promise<T> }): Promise<T> {
-  return await query.all()
-}
-
-async function queryGet<T>(query: { get: () => T | Promise<T> }): Promise<T> {
-  return await query.get()
-}
-
-async function queryRun<T>(query: { run: () => T | Promise<T> }): Promise<T> {
-  return await query.run()
-}
 
 // ── Pins ──
 
@@ -64,25 +53,6 @@ async function pinnedTrackIds(): Promise<Set<string>> {
 
 // ── Downloading ──
 
-async function fetchVerified(sha256: string): Promise<Buffer> {
-  const object = await getStoredObject({ backend: 'remote', key: sha256 })
-  const chunks: Buffer[] = []
-  const hash = createHash('sha256')
-  for await (const chunk of object.body) {
-    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as Uint8Array)
-    hash.update(buffer)
-    chunks.push(buffer)
-  }
-  if (hash.digest('hex') !== sha256) {
-    throw new Error(`The server's file ${sha256} did not match its hash`)
-  }
-  return Buffer.concat(chunks)
-}
-
-function getTrackRow(id: string): Promise<TrackRow | undefined> {
-  return queryGet<TrackRow | undefined>(db.select().from(schema.tracks).where(eq(schema.tracks.id, id)))
-}
-
 const caching = new Map<string, Promise<void>>()
 
 /** Downloads a track's audio from the server and keeps it here, once at a time per track. */
@@ -92,22 +62,21 @@ export function cacheTrackAudio(trackId: string): Promise<void> {
     return running
   }
   const task = (async () => {
-    const track = await getTrackRow(trackId)
+    const track = await getTrackRowById(trackId)
     if (!track || track.storageBackend !== 'remote' || !track.audioSha256) {
       return
     }
     const sha256 = track.audioSha256
-    const body = await fetchVerified(sha256)
-    const key = `music/${track.id}-${track.filename}`
-    await putLocalObject(key, Readable.from([body]), track.contentType, body.byteLength)
+    const kept = await keepServerFile(sha256, track.contentType)
     // Only if the track still points at what was fetched: a pull may have
     // given it another file meanwhile.
     await queryRun(db.update(schema.tracks)
-      .set({ storageBackend: 'fs', storageKey: key })
+      .set({ storageBackend: kept.backend, storageKey: kept.key })
       .where(and(eq(schema.tracks.id, trackId), eq(schema.tracks.audioSha256, sha256), eq(schema.tracks.storageBackend, 'remote'))))
     const now = Date.now()
-    await queryRun(db.insert(schema.audioCache).values({ trackId, size: body.byteLength, cachedAt: now, lastUsedAt: now })
-      .onConflictDoUpdate({ target: schema.audioCache.trackId, set: { size: body.byteLength, lastUsedAt: now } }))
+    await queryRun(db.insert(schema.audioCache).values({ trackId, size: kept.size, cachedAt: now, lastUsedAt: now })
+      .onConflictDoUpdate({ target: schema.audioCache.trackId, set: { size: kept.size, lastUsedAt: now } }))
+    bumpLibraryRevision()
   })().finally(() => caching.delete(trackId))
   caching.set(trackId, task)
   return task
@@ -142,27 +111,36 @@ export function noteTrackPlayed(track: Pick<TrackRow, 'id' | 'storageBackend'>):
  * The mask goes first: it is found next to the cover once the cover is local.
  */
 export async function downloadSmallAssets(): Promise<void> {
-  const tracks = await queryAll<TrackRow[]>(db.select().from(schema.tracks).where(or(
-    eq(schema.tracks.coverStorageBackend, 'remote'),
-    eq(schema.tracks.coverThumbStorageBackend, 'remote'),
-  )))
+  const t = schema.tracks
+  const tracks = await queryAll<Array<Pick<TrackRow, 'id' | 'coverStorageBackend' | 'coverSha256' | 'coverContentType' | 'coverMaskSha256' | 'coverThumbStorageBackend' | 'coverThumbSha256' | 'coverThumbContentType'>>>(db.select({
+    id: t.id,
+    coverStorageBackend: t.coverStorageBackend,
+    coverSha256: t.coverSha256,
+    coverContentType: t.coverContentType,
+    coverMaskSha256: t.coverMaskSha256,
+    coverThumbStorageBackend: t.coverThumbStorageBackend,
+    coverThumbSha256: t.coverThumbSha256,
+    coverThumbContentType: t.coverThumbContentType,
+  }).from(t).where(or(eq(t.coverStorageBackend, 'remote'), eq(t.coverThumbStorageBackend, 'remote'))))
+  let changed = false
   for (const track of tracks) {
     try {
       const update: Partial<TrackRow> = {}
       if (track.coverStorageBackend === 'remote' && track.coverSha256) {
+        // The mask has no location of its own: it is found next to the
+        // cover's track (see storage.ts), so it goes there before the cover.
         if (track.coverMaskSha256) {
-          await putLocalObject(`covers/${track.id}/mask-v1.png`, Readable.from([await fetchVerified(track.coverMaskSha256)]), 'image/png')
+          await keepServerMask(track.id, track.coverMaskSha256)
         }
-        const key = `covers/${track.id}/cover.webp`
-        await putLocalObject(key, Readable.from([await fetchVerified(track.coverSha256)]), track.coverContentType)
-        Object.assign(update, { coverStorageBackend: 'fs', coverStorageKey: key })
+        const kept = await keepServerFile(track.coverSha256, track.coverContentType)
+        Object.assign(update, { coverStorageBackend: kept.backend, coverStorageKey: kept.key })
       }
       if (track.coverThumbStorageBackend === 'remote' && track.coverThumbSha256) {
-        const key = `covers/${track.id}/thumb.webp`
-        await putLocalObject(key, Readable.from([await fetchVerified(track.coverThumbSha256)]), track.coverThumbContentType)
-        Object.assign(update, { coverThumbStorageBackend: 'fs', coverThumbStorageKey: key })
+        const kept = await keepServerFile(track.coverThumbSha256, track.coverThumbContentType)
+        Object.assign(update, { coverThumbStorageBackend: kept.backend, coverThumbStorageKey: kept.key })
       }
       if (Object.keys(update).length > 0) {
+        changed = true
         await queryRun(db.update(schema.tracks).set(update).where(and(
           eq(schema.tracks.id, track.id),
           eq(sql`coalesce(${schema.tracks.coverSha256}, '')`, track.coverSha256 ?? ''),
@@ -172,6 +150,9 @@ export async function downloadSmallAssets(): Promise<void> {
     catch (error) {
       console.warn(`Could not keep the cover of ${track.id}: ${error instanceof Error ? error.message : String(error)}`)
     }
+  }
+  if (changed) {
+    bumpLibraryRevision()
   }
 }
 
@@ -199,15 +180,13 @@ export async function downloadPinnedAudio(): Promise<void> {
 // ── Cache limit ──
 
 export async function getCacheLimit(): Promise<number> {
-  const row = await queryGet<{ value: string } | undefined>(db.select({ value: schema.syncState.value }).from(schema.syncState).where(eq(schema.syncState.key, 'cacheLimitBytes')))
-  const value = Number(row?.value)
+  const value = Number(await readState('cacheLimitBytes'))
   return Number.isFinite(value) && value > 0 ? value : DEFAULT_CACHE_LIMIT_BYTES
 }
 
 export async function setCacheLimit(bytes: number): Promise<void> {
   const value = String(Math.max(0, Math.round(bytes)))
-  await queryRun(db.insert(schema.syncState).values({ key: 'cacheLimitBytes', value })
-    .onConflictDoUpdate({ target: schema.syncState.key, set: { value } }))
+  await writeState('cacheLimitBytes', value)
 }
 
 /** How much cached audio there is, pinned and not. */
@@ -232,35 +211,43 @@ export async function getCacheUsage(): Promise<{ pinnedBytes: number, cachedByte
  * what is not pinned fits the limit. The tracks stay, playable online.
  */
 export async function enforceCacheLimit(): Promise<void> {
-  const rows = await queryAll<schema.AudioCacheEntry[]>(db.select().from(schema.audioCache).orderBy(asc(schema.audioCache.lastUsedAt)))
+  const c = schema.audioCache
+  const t = schema.tracks
+  const rows = await queryAll<Array<{ trackId: string, size: number, storageBackend: string | null, storageKey: string | null, audioSha256: string | null }>>(db
+    .select({ trackId: c.trackId, size: c.size, storageBackend: t.storageBackend, storageKey: t.storageKey, audioSha256: t.audioSha256 })
+    .from(c)
+    .leftJoin(t, eq(t.id, c.trackId))
+    .orderBy(asc(c.lastUsedAt)))
   const pinned = await pinnedTrackIds()
   const limit = await getCacheLimit()
-  const entries: Array<schema.AudioCacheEntry & { track: TrackRow }> = []
+  const entries: typeof rows = []
   for (const row of rows) {
-    const track = await getTrackRow(row.trackId)
     // Gone, or given another file by a pull: no longer cached here.
-    if (!track || track.storageBackend === 'remote' || !track.audioSha256) {
-      await queryRun(db.delete(schema.audioCache).where(eq(schema.audioCache.trackId, row.trackId)))
+    if (!row.storageBackend || row.storageBackend === 'remote' || !row.audioSha256) {
+      await queryRun(db.delete(c).where(eq(c.trackId, row.trackId)))
       continue
     }
-    entries.push({ ...row, track })
+    entries.push(row)
   }
   let used = entries.filter(entry => !pinned.has(entry.trackId)).reduce((sum, entry) => sum + entry.size, 0)
+  let evicted = false
   for (const entry of entries) {
     if (used <= limit) {
-      return
+      break
     }
     if (pinned.has(entry.trackId)) {
       continue
     }
-    const { track } = entry
-    const local = { backend: track.storageBackend, key: track.storageKey }
-    await queryRun(db.update(schema.tracks)
-      .set({ storageBackend: 'remote', storageKey: track.audioSha256! })
-      .where(eq(schema.tracks.id, track.id)))
-    await deleteUnreferencedObjects([{ ...local, backend: local.backend as 'fs', role: 'audio' }])
-    await queryRun(db.delete(schema.audioCache).where(eq(schema.audioCache.trackId, track.id)))
+    await queryRun(db.update(t)
+      .set({ storageBackend: 'remote', storageKey: entry.audioSha256! })
+      .where(eq(t.id, entry.trackId)))
+    await deleteUnreferencedObjects([{ backend: entry.storageBackend as 'fs', key: entry.storageKey!, role: 'audio' }])
+    await queryRun(db.delete(c).where(eq(c.trackId, entry.trackId)))
     used -= entry.size
+    evicted = true
+  }
+  if (evicted) {
+    bumpLibraryRevision()
   }
 }
 

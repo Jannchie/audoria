@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto'
-import { and, asc, desc, eq, inArray, isNotNull, lt, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm'
 import { config } from '../config.js'
 import { playlistTrackId, recordChange, recordChanges } from '../sync/changeLog.js'
+import { fileFieldOfHashColumn } from '../sync/fields.js'
+import { queryAll, queryGet, queryRun } from './query.js'
 import * as schema from './schema.js'
 
 export type {
@@ -31,18 +33,6 @@ export { db as __db }
 
 // Re-export schema tables for direct use
 export { tracks } from './schema.js'
-
-async function queryAll<T>(query: { all: () => T | Promise<T> }): Promise<T> {
-  return await query.all()
-}
-
-async function queryGet<T>(query: { get: () => T | Promise<T> }): Promise<T> {
-  return await query.get()
-}
-
-async function queryRun<T>(query: { run: () => T | Promise<T> }): Promise<T> {
-  return await query.run()
-}
 
 async function runTransaction<T>(callback: () => T | Promise<T>): Promise<T> {
   // Note: better-sqlite3 transaction() requires a synchronous callback.
@@ -87,8 +77,28 @@ export async function listTracks(order?: 'manual' | 'default'): Promise<schema.T
   return await queryAll<schema.Track[]>(db.select(schema.trackColumns).from(schema.tracks).orderBy(desc(schema.tracks.createdAt)))
 }
 
+/**
+ * Tracks with a stored file not yet hashed. A track without a cover mask
+ * comes back while its mask request is settled, as the mask may still exist.
+ */
+export async function listTracksMissingHashes(): Promise<schema.Track[]> {
+  const t = schema.tracks
+  return await queryAll<schema.Track[]>(db.select(schema.trackColumns).from(t).where(or(
+    isNull(t.audioSha256),
+    and(isNotNull(t.coverStorageKey), isNull(t.coverSha256)),
+    and(isNotNull(t.coverThumbStorageKey), isNull(t.coverThumbSha256)),
+    and(isNotNull(t.vocalsStorageKey), isNull(t.vocalsSha256)),
+    and(isNotNull(t.coverStorageKey), isNull(t.coverMaskSha256), isNull(t.coverMaskRequestedAt)),
+  )))
+}
+
 export async function getTrackById(id: string): Promise<schema.Track | undefined> {
   return await queryGet<schema.Track | undefined>(db.select(schema.trackColumns).from(schema.tracks).where(eq(schema.tracks.id, id)))
+}
+
+/** A track's whole row, waveform included, as sync reads and writes it. */
+export async function getTrackRowById(id: string): Promise<schema.TrackRow | undefined> {
+  return await queryGet<schema.TrackRow | undefined>(db.select().from(schema.tracks).where(eq(schema.tracks.id, id)))
 }
 
 /** The stored waveform of a track, null while it has none; undefined when there is no such track. */
@@ -107,7 +117,8 @@ export async function getTrackWaveform(id: string): Promise<string | null | unde
  * the meantime.
  */
 async function updateTrackFields(id: string, values: Partial<schema.TrackRow>): Promise<void> {
-  const before = await queryGet<schema.TrackRow | undefined>(db.select().from(schema.tracks).where(eq(schema.tracks.id, id)))
+  const columns = Object.fromEntries(Object.keys(values).map(field => [field, schema.tracks[field as keyof schema.TrackRow]]))
+  const before = await queryGet<Partial<schema.TrackRow> | undefined>(db.select(columns).from(schema.tracks).where(eq(schema.tracks.id, id)))
   await queryRun(db.update(schema.tracks).set(values).where(eq(schema.tracks.id, id)))
   const changed = Object.keys(values).filter(field => before?.[field as keyof schema.TrackRow] !== values[field as keyof schema.TrackRow])
   if (changed.length > 0) {
@@ -227,22 +238,13 @@ export async function updateTrackCoverMask(id: string, sha256: string | null): P
 
 type TrackAssetHashes = Pick<schema.TrackRow, 'audioSha256' | 'coverSha256' | 'coverThumbSha256' | 'coverMaskSha256' | 'vocalsSha256'>
 
-/** The synced field (see sync/entities.ts) that each hash column belongs to. */
-const assetFieldOfHashColumn: Record<keyof TrackAssetHashes, string> = {
-  audioSha256: 'audio',
-  coverSha256: 'cover',
-  coverThumbSha256: 'coverThumb',
-  coverMaskSha256: 'coverMask',
-  vocalsSha256: 'vocals',
-}
-
 /** Fills in file hashes found for a track stored before files were hashed. */
 export async function updateTrackAssetHashes(id: string, hashes: Partial<TrackAssetHashes>): Promise<void> {
   await queryRun(db.update(schema.tracks)
     .set(hashes)
     .where(eq(schema.tracks.id, id)),
   )
-  await recordChange('track', id, { fields: Object.keys(hashes).map(column => assetFieldOfHashColumn[column as keyof TrackAssetHashes]) })
+  await recordChange('track', id, { fields: Object.keys(hashes).map(column => fileFieldOfHashColumn[column]) })
 }
 
 export async function updateTrackWaveform(id: string, waveform: string | null): Promise<void> {
@@ -328,11 +330,8 @@ export async function deleteTrackRecord(id: string): Promise<void> {
 export async function reorderTracks(orderedTrackIds: string[]): Promise<void> {
   await runTransaction(async () => {
     for (const [index, trackId] of orderedTrackIds.entries()) {
-      await queryRun(db.update(schema.tracks)
-        .set({ sortOrder: index })
-        .where(eq(schema.tracks.id, trackId)),
-      )
-      await recordChange('track', trackId, { fields: ['sortOrder'] })
+      // Only the tracks that moved are recorded (see updateTrackFields).
+      await updateTrackFields(trackId, { sortOrder: index })
     }
   })
 }

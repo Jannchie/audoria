@@ -53,7 +53,12 @@ export const tracks = sqliteTable('tracks', {
   coverMaskSha256: text('cover_mask_sha256'),
   vocalsSha256: text('vocals_sha256'),
 }, table => [
+  // Files are looked up by hash, in every role (see sync/entities.ts findTrackFile).
   index('tracks_audio_sha256_idx').on(table.audioSha256),
+  index('tracks_cover_sha256_idx').on(table.coverSha256),
+  index('tracks_cover_thumb_sha256_idx').on(table.coverThumbSha256),
+  index('tracks_cover_mask_sha256_idx').on(table.coverMaskSha256),
+  index('tracks_vocals_sha256_idx').on(table.vocalsSha256),
 ])
 
 /**

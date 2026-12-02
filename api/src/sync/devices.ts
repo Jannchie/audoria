@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { and, desc, eq, isNull } from 'drizzle-orm'
 import { __db as db } from '../db/index.js'
+import { getChangedRows, queryAll, queryGet, queryRun } from '../db/query.js'
 import * as schema from '../db/schema.js'
 
 // A device that syncs signs in once with the server's SECRET_KEY and gets a
@@ -10,18 +11,6 @@ import * as schema from '../db/schema.js'
 
 /** How often a device's last-seen time is written, at most. */
 const LAST_SEEN_RESOLUTION_MS = 60_000
-
-async function queryGet<T>(query: { get: () => T | Promise<T> }): Promise<T> {
-  return await query.get()
-}
-
-async function queryAll<T>(query: { all: () => T | Promise<T> }): Promise<T> {
-  return await query.all()
-}
-
-async function queryRun<T>(query: { run: () => T | Promise<T> }): Promise<T> {
-  return await query.run()
-}
 
 function hashToken(token: string): string {
   return createHash('sha256').update(token).digest('hex')
@@ -74,8 +63,8 @@ export async function listDevices(): Promise<DeviceSummary[]> {
 
 /** Revokes a device's token. Returns false when there is no such device. */
 export async function revokeDevice(id: string): Promise<boolean> {
-  const result = await queryRun<{ changes?: number, meta?: { changes?: number } }>(db.update(schema.devices)
+  const result = await queryRun(db.update(schema.devices)
     .set({ revokedAt: Date.now() })
     .where(and(eq(schema.devices.id, id), isNull(schema.devices.revokedAt))))
-  return Number(result.changes ?? result.meta?.changes ?? 0) > 0
+  return getChangedRows(result) > 0
 }

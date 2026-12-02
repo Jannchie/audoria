@@ -12,7 +12,7 @@ import sharp from 'sharp'
 import { rgbaToThumbHash } from 'thumbhash'
 import { AUDIO_SNIFF_BYTES, sniffAudioFormat, withAudioExtension } from './audioFormat.js'
 import { config } from './config.js'
-import { __db as db, listTracks, tracks, updateTrackAssetHashes, updateTrackCoverMask, updateTrackFileFormat, updateTrackStoredFile } from './db/index.js'
+import { __db as db, listTracks, listTracksMissingHashes, tracks, updateTrackAssetHashes, updateTrackCoverMask, updateTrackFileFormat, updateTrackStoredFile } from './db/index.js'
 import { formatDurationText, probeDurationSecondsFromFile, readEmbeddedMetadata, remuxFlacToMp4 } from './probeAudio.js'
 import { recordChange } from './sync/changeLog.js'
 import { serverFetch } from './sync/serverClient.js'
@@ -415,12 +415,8 @@ export function sha256OfBuffer(body: Uint8Array): string {
   return createHash('sha256').update(body).digest('hex')
 }
 
-export async function sha256OfFile(filePath: string): Promise<string> {
-  const hash = createHash('sha256')
-  for await (const chunk of createReadStream(filePath)) {
-    hash.update(chunk as Buffer)
-  }
-  return hash.digest('hex')
+async function sha256OfFile(filePath: string): Promise<string> {
+  return sha256OfReadable(createReadStream(filePath))
 }
 
 async function sha256OfReadable(body: Readable): Promise<string> {
@@ -843,7 +839,7 @@ export async function deleteStoredTrack(record: Track): Promise<void> {
   await deleteUnreferencedObjects(trackObjectRefs(record), { exceptTrackId: record.id })
 }
 
-export type TrackObjectRole = 'audio' | 'cover' | 'coverThumb' | 'coverMask' | 'vocals'
+type TrackObjectRole = 'audio' | 'cover' | 'coverThumb' | 'coverMask' | 'vocals'
 
 /** Every stored object a track points at, with what it is to the track. */
 export function trackObjectRefs(record: Track): Array<ObjectRef & { role: TrackObjectRole }> {
@@ -966,7 +962,8 @@ export async function deleteTrackVocals(record: Track, keep?: { backend: Storage
   if (!ref || (keep && keep.backend === ref.backend && keep.key === ref.key)) {
     return
   }
-  await deleteObjectIfPresent(ref)
+  // Pushed by a device, it may be one file another track shares.
+  await deleteUnreferencedObjects([{ ...ref, role: 'vocals' }])
 }
 
 /**
@@ -1033,12 +1030,11 @@ export async function migrateFlacTracksToMp4(): Promise<number> {
           size: prepared.size,
           audioSha256: await sha256OfFile(prepared.filePath),
         })
-        const oldRef = getTrackObjectRef(record)
-        if (oldRef.backend !== storageBackend || oldRef.key !== storageKey) {
-          await getStorageDriver(oldRef.backend).deleteObject(oldRef.key).catch((error: unknown) => {
-            console.warn(`Converted ${record.id} but could not delete its FLAC original: ${error instanceof Error ? error.message : String(error)}`)
-          })
-        }
+        // The original goes unless another track shares it (as a file pushed
+        // by a device may be).
+        await deleteUnreferencedObjects([{ ...getTrackObjectRef(record), role: 'audio' }]).catch((error: unknown) => {
+          console.warn(`Converted ${record.id} but could not delete its FLAC original: ${error instanceof Error ? error.message : String(error)}`)
+        })
         migrated += 1
       }
       finally {
@@ -1078,7 +1074,7 @@ async function hashObject(ref: ObjectRef | null): Promise<string | null> {
  */
 export async function backfillAssetHashes(): Promise<number> {
   let hashed = 0
-  for (const record of await listTracks()) {
+  for (const record of await listTracksMissingHashes()) {
     const hashes: Parameters<typeof updateTrackAssetHashes>[1] = {}
     try {
       if (!record.audioSha256) {
@@ -1147,6 +1143,9 @@ export function isSha256(value: string): boolean {
   return SHA256_PATTERN.test(value)
 }
 
+/** The largest file a device uploads, or keeps from its server. */
+export const MAX_BLOB_BYTES = 2 * 1024 * 1024 * 1024
+
 /** Where a file a device uploads is stored: once per hash, whatever tracks use it. */
 export function blobKey(sha256: string): string {
   return `blobs/${sha256.slice(0, 2)}/${sha256}`
@@ -1198,11 +1197,25 @@ export async function storeBlob(sha256: string, body: Readable, maxBytes: number
 }
 
 /**
- * Writes a file into this device's own storage (the file system), as a device
- * that syncs does with files it keeps from its server.
+ * Fetches a file only the server has and keeps it here under its hash,
+ * checking the bytes on the way (see storeBlob). Returns where it is now.
  */
-export async function putLocalObject(key: string, body: Readable, contentType: string | null, contentLength?: number): Promise<void> {
-  await fsDriver.putObject({ key, body, contentType, contentLength })
+export async function keepServerFile(sha256: string, contentType: string | null): Promise<ObjectRef & { size: number }> {
+  const object = await remoteDriver.getObject({ key: sha256 })
+  return await storeBlob(sha256, object.body, MAX_BLOB_BYTES, contentType)
+}
+
+/**
+ * Keeps a track's cover mask from the server, where masks are found: next to
+ * the track's cover, under the track's own key (getTrackCoverMaskKey).
+ */
+export async function keepServerMask(trackId: string, sha256: string): Promise<void> {
+  const object = await remoteDriver.getObject({ key: sha256 })
+  const body = await readReadableToBuffer(object.body)
+  if (sha256OfBuffer(body) !== sha256) {
+    throw new BlobHashMismatchError(`The server's mask ${sha256} did not match its hash`)
+  }
+  await getStorageDriver(getActiveStorageBackend()).putObject({ key: getTrackCoverMaskKey(trackId), body, contentType: COVER_MASK_CONTENT_TYPE })
 }
 
 /** The size of a stored object, or null when there is none. */

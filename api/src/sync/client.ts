@@ -1,18 +1,22 @@
-import type { SyncEntity } from './changeLog.js'
 import type { BlobResolver, EntityState } from './entities.js'
+import type { SyncEntity } from './fields.js'
 import type { OpResult, SyncOp } from './routes.js'
 import { createHash, randomUUID } from 'node:crypto'
 import { Readable } from 'node:stream'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { isDeepStrictEqual } from 'node:util'
 import { and, asc, count, eq, gt } from 'drizzle-orm'
 import { config } from '../config.js'
 import { __db as db } from '../db/index.js'
+import { queryAll, queryGet } from '../db/query.js'
 import * as schema from '../db/schema.js'
 import { getStoredObject } from '../storage.js'
 import { applyingRemoteChanges, onChangeRecorded, recordChange } from './changeLog.js'
 import { applyDelete, applyUpsert, findTrackFile, InvalidOpError, listAllEntityIds, readEntityState } from './entities.js'
 import { afterSyncRound } from './files.js'
+import { bumpLibraryRevision, libraryRevision } from './revision.js'
 import { serverFetch, ServerUnauthorizedError } from './serverClient.js'
+import { deleteState, readNumber, readPushedSeq, readState, writeState } from './state.js'
 
 // A device's side of sync (see docs/plans/phase-2-sync.md). Each round pushes
 // the changes made here, uploading any file the server lacks, then pulls what
@@ -34,41 +38,16 @@ export interface SyncStatus {
   /** Changes made here and not yet on the server. */
   pending: number
   lastError: string | null
-  /** When changes from the server were last applied here: the pages reload their data then. */
-  lastPulledAt: number | null
+  /** Goes up when the library changed behind the pages' back (sync/revision.ts). */
+  libraryRevision: number
 }
 
-const status: SyncStatus = { phase: 'idle', lastSyncedAt: null, pending: 0, lastError: null, lastPulledAt: null }
+const status: Omit<SyncStatus, 'pending' | 'libraryRevision'> = { phase: 'idle', lastSyncedAt: null, lastError: null }
 let wake: (() => void) | null = null
 let roundRunning: Promise<void> | null = null
 
-async function queryGet<T>(query: { get: () => T | Promise<T> }): Promise<T> {
-  return await query.get()
-}
-
-async function queryAll<T>(query: { all: () => T | Promise<T> }): Promise<T> {
-  return await query.all()
-}
-
-async function queryRun<T>(query: { run: () => T | Promise<T> }): Promise<T> {
-  return await query.run()
-}
-
-async function readState(key: string): Promise<string | null> {
-  const row = await queryGet<{ value: string } | undefined>(db.select({ value: schema.syncState.value }).from(schema.syncState).where(eq(schema.syncState.key, key)))
-  return row?.value ?? null
-}
-
-async function writeState(key: string, value: string): Promise<void> {
-  await queryRun(db.insert(schema.syncState).values({ key, value }).onConflictDoUpdate({ target: schema.syncState.key, set: { value } }))
-}
-
-async function readNumber(key: string): Promise<number> {
-  return Number(await readState(key) ?? 0) || 0
-}
-
 /** Where this device keeps a file named by its hash: its own copy, or else the server's. */
-export const resolveClientBlob: BlobResolver = async (sha256) => {
+const resolveClientBlob: BlobResolver = async (sha256) => {
   const found = await findTrackFile(sha256)
   if (found && found.backend !== 'remote') {
     return { backend: found.backend, key: found.key }
@@ -77,7 +56,7 @@ export const resolveClientBlob: BlobResolver = async (sha256) => {
 }
 
 export async function getSyncStatus(): Promise<SyncStatus> {
-  return { ...status, pending: await countPending() }
+  return { ...status, pending: await countPending(), libraryRevision: libraryRevision() }
 }
 
 async function countPending(): Promise<number> {
@@ -93,7 +72,7 @@ let settleTimer: NodeJS.Timeout | null = null
  * Starts a round soon, as after a change here: a moment later, so a burst of
  * edits (a reorder writes every row) goes up together.
  */
-export function requestSync(): void {
+function requestSync(): void {
   if (settleTimer) {
     settleTimer.refresh()
     return
@@ -134,8 +113,8 @@ async function resetForNewServer(): Promise<void> {
   if (await readState('identity') === identity) {
     return
   }
-  for (const key of ['clientId', 'pushedSeq', 'pullCursor', 'enqueuedExisting']) {
-    await queryRun(db.delete(schema.syncState).where(eq(schema.syncState.key, key)))
+  for (const key of ['clientId', 'pushedSeq', 'pullCursor', 'enqueuedExisting'] as const) {
+    await deleteState(key)
   }
   await writeState('identity', identity)
 }
@@ -228,8 +207,7 @@ interface PulledChange {
   state: EntityState | null
 }
 
-async function hasUnpushedChange(entity: SyncEntity, id: string): Promise<boolean> {
-  const pushed = await readNumber('pushedSeq')
+async function hasUnpushedChange(entity: SyncEntity, id: string, pushed: number): Promise<boolean> {
   const row = await queryGet<{ seq: number } | undefined>(db.select({ seq: schema.changes.seq }).from(schema.changes)
     .where(and(eq(schema.changes.entity, entity), eq(schema.changes.entityId, id))))
   return row !== undefined && row.seq > pushed
@@ -243,15 +221,23 @@ async function pull(): Promise<void> {
       throw new Error(`Pulling changes failed: ${response.status}`)
     }
     const page = await response.json() as { changes: PulledChange[], cursor: number, hasMore: boolean }
+    const pushed = await readPushedSeq()
+    let applied = 0
     for (const change of page.changes) {
-      if (await hasUnpushedChange(change.entity, change.id)) {
+      if (await hasUnpushedChange(change.entity, change.id, pushed)) {
+        continue
+      }
+      // Most of what comes back is what this device just pushed: already so here.
+      const current = await readEntityState(change.entity, change.id)
+      const incoming = change.deleted ? null : change.state
+      if (isDeepStrictEqual(current, incoming)) {
         continue
       }
       try {
-        status.lastPulledAt = Date.now()
         await applyingRemoteChanges(async () => {
-          await (change.deleted || !change.state ? applyDelete(change.entity, change.id) : applyUpsert(change.entity, change.id, change.state, resolveClientBlob))
+          await (incoming ? applyUpsert(change.entity, change.id, incoming, resolveClientBlob) : applyDelete(change.entity, change.id))
         })
+        applied += 1
       }
       catch (error) {
         // An entity this device cannot take yet (a track whose file the server
@@ -262,19 +248,15 @@ async function pull(): Promise<void> {
         console.warn(`Skipped ${change.entity} ${change.id}: ${error.message}`)
       }
     }
+    if (applied > 0) {
+      bumpLibraryRevision()
+    }
     cursor = page.cursor
     await writeState('pullCursor', String(cursor))
     if (!page.hasMore) {
       return
     }
   }
-}
-
-/** Steps run after each successful round, such as downloading files (see sync/files.ts). */
-const afterRound: Array<() => Promise<void>> = []
-
-export function onAfterSyncRound(step: () => Promise<void>): void {
-  afterRound.push(step)
 }
 
 async function round(): Promise<void> {
@@ -287,9 +269,7 @@ async function round(): Promise<void> {
   await enqueueExistingLibrary()
   await push(clientId)
   await pull()
-  for (const step of afterRound) {
-    await step()
-  }
+  await afterSyncRound()
 }
 
 /** Runs one round now, or waits for the one already running. */
@@ -320,7 +300,7 @@ export function syncOnce(): Promise<void> {
  * Syncs every half minute, and at once when asked (requestSync). Failures back
  * off up to five minutes; a revoked device stops until it is signed in again.
  */
-export async function startSyncLoop({ signal }: { signal?: AbortSignal } = {}): Promise<void> {
+async function startSyncLoop({ signal }: { signal?: AbortSignal } = {}): Promise<void> {
   let failures = 0
   while (!signal?.aborted) {
     try {
@@ -345,6 +325,5 @@ export async function startSyncLoop({ signal }: { signal?: AbortSignal } = {}): 
 /** Starts syncing in this process: the loop, and a round soon after each change here. */
 export function startSyncing({ signal }: { signal?: AbortSignal } = {}): Promise<void> {
   onChangeRecorded(requestSync)
-  onAfterSyncRound(afterSyncRound)
   return startSyncLoop({ signal })
 }

@@ -12,10 +12,6 @@ export class ServerUnauthorizedError extends Error {
 
 const REQUEST_TIMEOUT_MS = 30_000
 
-export function isSyncing(): boolean {
-  return config.sync !== null
-}
-
 /**
  * Fetches a path of the server's API (`/sync/changes` and so on). Times out
  * when no response starts in time, so a dead connection does not hold a sync

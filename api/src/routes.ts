@@ -674,12 +674,14 @@ const apiWriteAuthPaths = ['/auth/check', '/sync/*', '/sync-client/*']
  * sync/devices.ts). One that was revoked is turned away even where a guest
  * may read, so the device learns it has to sign in again.
  */
-async function checkBearer(c: Context): Promise<'none' | 'valid' | 'invalid'> {
+async function answerBearer(c: Context, next: () => Promise<void>): Promise<Response | void | 'none'> {
   const header = c.req.header('authorization')
   if (!header?.startsWith('Bearer ')) {
     return 'none'
   }
-  return await findDeviceByToken(header.slice('Bearer '.length).trim()) ? 'valid' : 'invalid'
+  return await findDeviceByToken(header.slice('Bearer '.length).trim())
+    ? next()
+    : c.json({ message: 'Unauthorized' }, 401)
 }
 
 async function readAuthMiddleware(c: any, next: any) {
@@ -688,9 +690,9 @@ async function readAuthMiddleware(c: any, next: any) {
     return next()
   }
 
-  const bearer = await checkBearer(c)
+  const bearer = await answerBearer(c, next)
   if (bearer !== 'none') {
-    return bearer === 'valid' ? next() : c.json({ message: 'Unauthorized' }, 401)
+    return bearer
   }
 
   // Allow GET (read) requests without authentication (guest mode)
@@ -717,9 +719,9 @@ async function strictAuthMiddleware(c: any, next: any) {
     return next()
   }
 
-  const bearer = await checkBearer(c)
+  const bearer = await answerBearer(c, next)
   if (bearer !== 'none') {
-    return bearer === 'valid' ? next() : c.json({ message: 'Unauthorized' }, 401)
+    return bearer
   }
 
   const token = getCookie(c, 'token')

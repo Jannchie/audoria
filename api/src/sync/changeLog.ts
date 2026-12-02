@@ -1,7 +1,10 @@
+import type { SyncEntity } from './fields.js'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { and, eq } from 'drizzle-orm'
 import { __db as db } from '../db/index.js'
+import { queryGet, queryRun } from '../db/query.js'
 import * as schema from '../db/schema.js'
+import { readPushedSeq } from './state.js'
 
 // Every write to what devices sync goes through recordChange, which keeps the
 // latest change of each entity in `changes`. A server hands these out in
@@ -10,9 +13,6 @@ import * as schema from '../db/schema.js'
 // Writes that apply what a device pulled from its server run inside
 // `applyingRemoteChanges`, which records nothing: the server already has them,
 // and recording them would push them straight back.
-
-/** What devices sync. A playlist entry's id is `<playlistId>/<trackId>`. */
-export type SyncEntity = 'track' | 'playlist' | 'playlistTrack' | 'playEvent'
 
 const remote = new AsyncLocalStorage<true>()
 const changeListeners: Array<() => void> = []
@@ -36,14 +36,6 @@ export function splitPlaylistTrackId(id: string): { playlistId: string, trackId:
   return playlistId && trackId && rest.length === 0 ? { playlistId, trackId } : null
 }
 
-async function queryRun<T>(query: { run: () => T | Promise<T> }): Promise<T> {
-  return await query.run()
-}
-
-async function queryGet<T>(query: { get: () => T | Promise<T> }): Promise<T> {
-  return await query.get()
-}
-
 /**
  * Records that an entity changed: which fields (for an update), all of it (a
  * new entity, `fields` left out), or that it is gone. Fields recorded earlier
@@ -61,8 +53,7 @@ export async function recordChange(
   const previous = await queryGet<schema.Change | undefined>(db.select().from(schema.changes).where(where))
   // On a device that syncs, a change already pushed is on the server: what
   // changes next starts afresh. (A server never pushes, so this stays 0 there.)
-  const pushed = await queryGet<{ value: string } | undefined>(db.select({ value: schema.syncState.value }).from(schema.syncState).where(eq(schema.syncState.key, 'pushedSeq')))
-  const pending = previous && !previous.deleted && previous.seq > Number(pushed?.value ?? 0) ? previous : null
+  const pending = previous && !previous.deleted && previous.seq > await readPushedSeq() ? previous : null
 
   let fields: string[] | null = null
   if (!change.deleted && change.fields) {

@@ -1,25 +1,26 @@
 import type { TrackRow } from '../db/schema.js'
-import type { SyncEntity } from './changeLog.js'
+import type { SyncEntity } from './fields.js'
 import { and, eq, or } from 'drizzle-orm'
 import { config } from '../config.js'
 import {
   __db as db,
   deletePlaylist,
   deleteTrackRecord,
+  getTrackRowById,
   removeTrackFromAllPlaylists,
   removeTrackFromPlaylist,
 } from '../db/index.js'
 import { deletePlayEventsForTrack, refreshTrackPlayStats } from '../db/playStats.js'
+import { queryAll, queryGet, queryRun } from '../db/query.js'
 import * as schema from '../db/schema.js'
 import { deleteUnreferencedObjects, trackObjectRefs } from '../storage.js'
 import { playlistTrackId, recordChange, splitPlaylistTrackId } from './changeLog.js'
+import { trackFileFields, trackPlainFields } from './fields.js'
 
 // What an entity looks like on the wire, and how one is written from it. The
 // same code applies a device's push on the server and a server's changes on
 // the device; they differ only in where a file named by its hash is found
 // (see BlobResolver).
-
-export const syncEntities: readonly SyncEntity[] = ['track', 'playlist', 'playlistTrack', 'playEvent']
 
 /** A file as synced: its hash, and the type to serve it with where that is kept. */
 export interface FileState {
@@ -28,47 +29,6 @@ export interface FileState {
 }
 
 export type EntityState = Record<string, unknown>
-
-/** Track columns synced as they are. */
-const trackPlainFields = [
-  'filename',
-  'title',
-  'artists',
-  'album',
-  'source',
-  'sourceIdentifier',
-  'durationText',
-  'durationSeconds',
-  'size',
-  'contentType',
-  'lyrics',
-  'lyricsDoc',
-  'waveform',
-  'sortOrder',
-  'coverThumbhash',
-  'vocalsUpdatedAt',
-  'createdAt',
-] as const satisfies ReadonlyArray<keyof TrackRow>
-
-interface FileColumns {
-  hash: keyof TrackRow
-  backend?: keyof TrackRow
-  key?: keyof TrackRow
-  contentType?: keyof TrackRow
-}
-
-/**
- * Track files, synced by hash. Where each is stored stays local to the side
- * that stores it. The cover mask has no location columns: it sits next to the
- * cover (see storage.ts).
- */
-export const trackFileFields: Record<string, FileColumns> = {
-  audio: { hash: 'audioSha256', backend: 'storageBackend', key: 'storageKey' },
-  cover: { hash: 'coverSha256', backend: 'coverStorageBackend', key: 'coverStorageKey', contentType: 'coverContentType' },
-  coverThumb: { hash: 'coverThumbSha256', backend: 'coverThumbStorageBackend', key: 'coverThumbStorageKey', contentType: 'coverThumbContentType' },
-  coverMask: { hash: 'coverMaskSha256' },
-  vocals: { hash: 'vocalsSha256', backend: 'vocalsStorageBackend', key: 'vocalsStorageKey' },
-}
 
 const playlistFields = ['name', 'description', 'createdAt', 'updatedAt'] as const
 const playlistTrackFields = ['position', 'createdAt'] as const
@@ -85,22 +45,6 @@ export class MissingBlobsError extends Error {
 }
 
 export class InvalidOpError extends Error {}
-
-async function queryGet<T>(query: { get: () => T | Promise<T> }): Promise<T> {
-  return await query.get()
-}
-
-async function queryAll<T>(query: { all: () => T | Promise<T> }): Promise<T> {
-  return await query.all()
-}
-
-async function queryRun<T>(query: { run: () => T | Promise<T> }): Promise<T> {
-  return await query.run()
-}
-
-function getTrackRow(id: string): Promise<TrackRow | undefined> {
-  return queryGet<TrackRow | undefined>(db.select().from(schema.tracks).where(eq(schema.tracks.id, id)))
-}
 
 function trackState(row: TrackRow): EntityState {
   const state: EntityState = {}
@@ -124,7 +68,7 @@ function pick(row: Record<string, unknown>, fields: readonly string[]): EntitySt
 export async function readEntityState(entity: SyncEntity, id: string): Promise<EntityState | null> {
   switch (entity) {
     case 'track': {
-      const row = await getTrackRow(id)
+      const row = await getTrackRowById(id)
       return row ? trackState(row) : null
     }
     case 'playlist': {
@@ -154,9 +98,9 @@ function only(fields: EntityState, allowed: readonly string[]): Record<string, u
 }
 
 /**
- * The columns a track's synced files come to on this side. A file this side
- * lacks is reported, so that a server can ask for it; `allowMissing` (a
- * device) records it as found elsewhere instead.
+ * The columns a track's synced files come to on this side. A file the
+ * resolver cannot place is reported in `missing`: a server asks the device
+ * for it, a device's resolver always places it (on the server, at worst).
  */
 async function resolveTrackFiles(
   fields: EntityState,
@@ -193,7 +137,7 @@ async function resolveTrackFiles(
 }
 
 async function applyTrack(id: string, fields: EntityState, resolve: BlobResolver): Promise<void> {
-  const existing = await getTrackRow(id)
+  const existing = await getTrackRowById(id)
   const missing: string[] = []
   const files = await resolveTrackFiles(fields, resolve, missing)
   if (missing.length > 0) {
@@ -232,11 +176,13 @@ async function applyTrack(id: string, fields: EntityState, resolve: BlobResolver
   await queryRun(db.update(schema.tracks).set(update).where(eq(schema.tracks.id, id)))
   await recordChange('track', id, { fields: Object.keys(fields) })
   // Files the track no longer points at go, unless another track keeps them.
-  await deleteUnreferencedObjects(trackObjectRefs(existing))
+  const replaced = trackObjectRefs(existing).filter(ref => ref.role in fields
+    && (fields[ref.role] as FileState | null)?.sha256 !== existing[trackFileFields[ref.role].hash])
+  await deleteUnreferencedObjects(replaced)
 }
 
 async function deleteTrack(id: string): Promise<void> {
-  const existing = await getTrackRow(id)
+  const existing = await getTrackRowById(id)
   if (!existing) {
     return
   }
@@ -383,28 +329,13 @@ export async function findTrackFile(sha256: string): Promise<{ backend: string, 
     eq(t.vocalsSha256, sha256),
     eq(t.coverMaskSha256, sha256),
   )).limit(1))
-  if (!row) {
+  const ref = row && trackObjectRefs(row).find(ref => row[trackFileFields[ref.role].hash] === sha256)
+  if (!row || !ref) {
     return null
   }
-  for (const [field, columns] of Object.entries(trackFileFields)) {
-    if (row[columns.hash] !== sha256) {
-      continue
-    }
-    if (field === 'coverMask') {
-      const ref = trackObjectRefs(row).find(ref => ref.role === 'coverMask')
-      if (ref) {
-        return { backend: ref.backend, key: ref.key, contentType: 'image/png' }
-      }
-      continue
-    }
-    const backend = row[columns.backend!] as string | null
-    const key = row[columns.key!] as string | null
-    if (backend && key) {
-      const contentType = field === 'audio' ? row.contentType : columns.contentType ? row[columns.contentType] as string | null : null
-      return { backend, key, contentType: contentType ?? null }
-    }
-  }
-  return null
+  const typeColumn = ref.role === 'audio' ? 'contentType' : trackFileFields[ref.role].contentType
+  const contentType = ref.role === 'coverMask' ? 'image/png' : typeColumn ? row[typeColumn] as string | null : null
+  return { backend: ref.backend, key: ref.key, contentType }
 }
 
 /** Every track's id, for a device that starts syncing a library it already has. */
@@ -420,5 +351,3 @@ export async function listAllEntityIds(): Promise<Array<{ entity: SyncEntity, id
     ...eventRows.map(row => ({ entity: 'playEvent' as const, id: row.id })),
   ]
 }
-
-export { type SyncEntity } from './changeLog.js'

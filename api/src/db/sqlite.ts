@@ -340,6 +340,10 @@ export function initSqlite(dbPath: string): void {
 
   sqlite.exec(`
     CREATE INDEX IF NOT EXISTS tracks_audio_sha256_idx ON tracks (audio_sha256);
+    CREATE INDEX IF NOT EXISTS tracks_cover_sha256_idx ON tracks (cover_sha256);
+    CREATE INDEX IF NOT EXISTS tracks_cover_thumb_sha256_idx ON tracks (cover_thumb_sha256);
+    CREATE INDEX IF NOT EXISTS tracks_cover_mask_sha256_idx ON tracks (cover_mask_sha256);
+    CREATE INDEX IF NOT EXISTS tracks_vocals_sha256_idx ON tracks (vocals_sha256);
 
     CREATE TABLE IF NOT EXISTS changes (
       seq INTEGER PRIMARY KEY AUTOINCREMENT,
