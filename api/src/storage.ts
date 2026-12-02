@@ -13,6 +13,7 @@ import { AUDIO_SNIFF_BYTES, sniffAudioFormat, withAudioExtension } from './audio
 import { config } from './config.js'
 import { __db as db, listTracks, tracks, updateTrackAssetHashes, updateTrackCoverMask, updateTrackFileFormat, updateTrackStoredFile } from './db/index.js'
 import { formatDurationText, probeDurationSecondsFromFile, readEmbeddedMetadata, remuxFlacToMp4 } from './probeAudio.js'
+import { recordChange } from './sync/changeLog.js'
 import { measureWaveform } from './waveform.js'
 
 interface ByteRange { start: number, end: number }
@@ -653,6 +654,7 @@ export async function storeTrackFile({
   }
 
   db.insert(tracks).values(record).run()
+  await recordChange('track', id)
   return record
 }
 

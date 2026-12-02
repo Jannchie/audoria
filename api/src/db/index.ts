@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { and, asc, desc, eq, inArray, isNotNull, lt, sql } from 'drizzle-orm'
 import { config } from '../config.js'
+import { playlistTrackId, recordChange, recordChanges } from '../sync/changeLog.js'
 import * as schema from './schema.js'
 
 export type {
@@ -71,6 +72,7 @@ async function reindexPlaylistTracksWithinTransaction(playlistId: string): Promi
       .set({ position: index })
       .where(and(eq(schema.playlistTracks.playlistId, playlistId), eq(schema.playlistTracks.trackId, item.trackId))),
     )
+    await recordChange('playlistTrack', playlistTrackId(playlistId, item.trackId), { fields: ['position'] })
   }
 }
 
@@ -117,6 +119,7 @@ export async function updateTrackEditableMetadata(id: string, metadata: {
     })
     .where(eq(schema.tracks.id, id)),
   )
+  await recordChange('track', id, { fields: ['title', 'artists', 'album', 'source', 'lyrics', 'lyricsDoc'] })
 }
 
 export async function updateTrackLyrics(id: string, lyrics: {
@@ -127,6 +130,7 @@ export async function updateTrackLyrics(id: string, lyrics: {
     .set(lyrics)
     .where(eq(schema.tracks.id, id)),
   )
+  await recordChange('track', id, { fields: ['lyrics', 'lyricsDoc'] })
 }
 
 export async function updateTrackFileFormat(id: string, format: {
@@ -140,6 +144,7 @@ export async function updateTrackFileFormat(id: string, format: {
     })
     .where(eq(schema.tracks.id, id)),
   )
+  await recordChange('track', id, { fields: ['filename', 'contentType'] })
 }
 
 export async function updateTrackStoredFile(id: string, file: {
@@ -154,6 +159,7 @@ export async function updateTrackStoredFile(id: string, file: {
     .set(file)
     .where(eq(schema.tracks.id, id)),
   )
+  await recordChange('track', id, { fields: ['filename', 'contentType', 'size', 'audio'] })
 }
 
 export async function updateTrackCover(id: string, cover: {
@@ -184,6 +190,7 @@ export async function updateTrackCover(id: string, cover: {
     })
     .where(eq(schema.tracks.id, id)),
   )
+  await recordChange('track', id, { fields: ['cover', 'coverThumb', 'coverThumbhash', 'coverMask'] })
 }
 
 export async function updateTrackVocals(id: string, vocals: {
@@ -200,6 +207,7 @@ export async function updateTrackVocals(id: string, vocals: {
     })
     .where(eq(schema.tracks.id, id)),
   )
+  await recordChange('track', id, { fields: ['vocals', 'vocalsUpdatedAt'] })
 }
 
 export async function updateTrackCoverMask(id: string, sha256: string | null): Promise<void> {
@@ -207,9 +215,19 @@ export async function updateTrackCoverMask(id: string, sha256: string | null): P
     .set({ coverMaskSha256: sha256 })
     .where(eq(schema.tracks.id, id)),
   )
+  await recordChange('track', id, { fields: ['coverMask'] })
 }
 
 type TrackAssetHashes = Pick<schema.TrackRow, 'audioSha256' | 'coverSha256' | 'coverThumbSha256' | 'coverMaskSha256' | 'vocalsSha256'>
+
+/** The synced field (see sync/entities.ts) that each hash column belongs to. */
+const assetFieldOfHashColumn: Record<keyof TrackAssetHashes, string> = {
+  audioSha256: 'audio',
+  coverSha256: 'cover',
+  coverThumbSha256: 'coverThumb',
+  coverMaskSha256: 'coverMask',
+  vocalsSha256: 'vocals',
+}
 
 /** Fills in file hashes found for a track stored before files were hashed. */
 export async function updateTrackAssetHashes(id: string, hashes: Partial<TrackAssetHashes>): Promise<void> {
@@ -217,6 +235,7 @@ export async function updateTrackAssetHashes(id: string, hashes: Partial<TrackAs
     .set(hashes)
     .where(eq(schema.tracks.id, id)),
   )
+  await recordChange('track', id, { fields: Object.keys(hashes).map(column => assetFieldOfHashColumn[column as keyof TrackAssetHashes]) })
 }
 
 export async function updateTrackWaveform(id: string, waveform: string | null): Promise<void> {
@@ -224,6 +243,7 @@ export async function updateTrackWaveform(id: string, waveform: string | null): 
     .set({ waveform })
     .where(eq(schema.tracks.id, id)),
   )
+  await recordChange('track', id, { fields: ['waveform'] })
 }
 
 export async function updateTrackImportedMetadata(id: string, metadata: {
@@ -273,6 +293,7 @@ export async function updateTrackImportedMetadata(id: string, metadata: {
     })
     .where(eq(schema.tracks.id, id)),
   )
+  await recordChange('track', id, { fields: ['cover', 'coverThumb', 'coverThumbhash', 'coverMask', 'lyrics', 'lyricsDoc', 'title', 'artists', 'album', 'source', 'sourceIdentifier', 'durationText', 'durationSeconds'] })
 }
 
 export async function getNextTrackAwaitingCoverMask(): Promise<schema.Track | undefined> {
@@ -294,6 +315,7 @@ export async function clearTrackCoverMaskRequest(id: string, requestedAt: number
 
 export async function deleteTrackRecord(id: string): Promise<void> {
   await queryRun(db.delete(schema.tracks).where(eq(schema.tracks.id, id)))
+  await recordChange('track', id, { deleted: true })
 }
 
 export async function reorderTracks(orderedTrackIds: string[]): Promise<void> {
@@ -303,6 +325,7 @@ export async function reorderTracks(orderedTrackIds: string[]): Promise<void> {
         .set({ sortOrder: index })
         .where(eq(schema.tracks.id, trackId)),
       )
+      await recordChange('track', trackId, { fields: ['sortOrder'] })
     }
   })
 }
@@ -363,7 +386,16 @@ export async function createPlaylist(input: {
     updatedAt: now,
   }
   await queryRun(db.insert(schema.playlists).values(record))
+  await recordChange('playlist', record.id)
   return record
+}
+
+async function touchPlaylist(playlistId: string): Promise<void> {
+  await queryRun(db.update(schema.playlists)
+    .set({ updatedAt: Date.now() })
+    .where(eq(schema.playlists.id, playlistId)),
+  )
+  await recordChange('playlist', playlistId, { fields: ['updatedAt'] })
 }
 
 export async function getPlaylistById(id: string): Promise<schema.Playlist | undefined> {
@@ -382,12 +414,16 @@ export async function updatePlaylist(id: string, input: {
     })
     .where(eq(schema.playlists.id, id)),
   )
+  await recordChange('playlist', id, { fields: ['name', 'description', 'updatedAt'] })
 }
 
 export async function deletePlaylist(id: string): Promise<void> {
   await runTransaction(async () => {
+    const trackIds = await getPlaylistTrackIds(id)
     await queryRun(db.delete(schema.playlistTracks).where(eq(schema.playlistTracks.playlistId, id)))
     await queryRun(db.delete(schema.playlists).where(eq(schema.playlists.id, id)))
+    await recordChanges('playlistTrack', trackIds.map(trackId => playlistTrackId(id, trackId)), { deleted: true })
+    await recordChange('playlist', id, { deleted: true })
   })
 }
 
@@ -439,11 +475,9 @@ export async function addTrackToPlaylist(playlistId: string, trackId: string): P
     position: Number(maxPositionRow?.position ?? -1) + 1,
     createdAt: Date.now(),
   }))
+  await recordChange('playlistTrack', playlistTrackId(playlistId, trackId))
 
-  await queryRun(db.update(schema.playlists)
-    .set({ updatedAt: Date.now() })
-    .where(eq(schema.playlists.id, playlistId)),
-  )
+  await touchPlaylist(playlistId)
 }
 
 export async function removeTrackFromPlaylist(playlistId: string, trackId: string): Promise<boolean> {
@@ -455,12 +489,10 @@ export async function removeTrackFromPlaylist(playlistId: string, trackId: strin
     if (deleted.changes === 0) {
       return false
     }
+    await recordChange('playlistTrack', playlistTrackId(playlistId, trackId), { deleted: true })
 
     await reindexPlaylistTracksWithinTransaction(playlistId)
-    await queryRun(db.update(schema.playlists)
-      .set({ updatedAt: Date.now() })
-      .where(eq(schema.playlists.id, playlistId)),
-    )
+    await touchPlaylist(playlistId)
     return true
   })
 }
@@ -472,12 +504,10 @@ export async function reorderPlaylistTracks(playlistId: string, orderedTrackIds:
         .set({ position: index })
         .where(and(eq(schema.playlistTracks.playlistId, playlistId), eq(schema.playlistTracks.trackId, trackId))),
       )
+      await recordChange('playlistTrack', playlistTrackId(playlistId, trackId), { fields: ['position'] })
     }
 
-    await queryRun(db.update(schema.playlists)
-      .set({ updatedAt: Date.now() })
-      .where(eq(schema.playlists.id, playlistId)),
-    )
+    await touchPlaylist(playlistId)
   })
 }
 
@@ -544,11 +574,9 @@ export async function removeTrackFromAllPlaylists(trackId: string): Promise<void
     await queryRun(db.delete(schema.playlistTracks).where(eq(schema.playlistTracks.trackId, trackId)))
     const uniquePlaylistIds = [...new Set(playlistIds.map(p => p.playlistId))]
     for (const playlistId of uniquePlaylistIds) {
+      await recordChange('playlistTrack', playlistTrackId(playlistId, trackId), { deleted: true })
       await reindexPlaylistTracksWithinTransaction(playlistId)
-      await queryRun(db.update(schema.playlists)
-        .set({ updatedAt: Date.now() })
-        .where(eq(schema.playlists.id, playlistId)),
-      )
+      await touchPlaylist(playlistId)
     }
   })
 }

@@ -1,6 +1,7 @@
 import type { PlayEvent, Track } from './schema.js'
 import { and, desc, eq, gte, inArray, isNull, sql } from 'drizzle-orm'
 import { isCountedPlay } from '../playRules.js'
+import { recordChange, recordChanges } from '../sync/changeLog.js'
 import { __db as db } from './index.js'
 import * as schema from './schema.js'
 
@@ -48,14 +49,14 @@ const MAX_SESSION_AGE_MS = 24 * 60 * 60 * 1000
 const LISTEN_SLACK_SECONDS = 5
 
 /**
- * Upserts one listening session and applies the delta to the track aggregates.
+ * Upserts one listening session and refreshes the track's aggregates.
  *
  * A session may be reported several times (a checkpoint once the play threshold
- * is crossed, then a final report). Only the growth of listened time since the
- * previous report is added to the track, the play is counted at most once, and
- * a finalized session ignores further reports. Concurrent reports for the same
- * session are resolved with an optimistic compare-and-set on the event row, so
- * this works without transactions (D1 over HTTP has none).
+ * is crossed, then a final report). Listened time only grows, the play is
+ * counted at most once, and a finalized session ignores further reports.
+ * Concurrent reports for the same session are resolved with an optimistic
+ * compare-and-set on the event row, so this works without transactions (D1
+ * over HTTP has none).
  */
 export async function recordPlayEvent(input: RecordPlayEventInput): Promise<RecordPlayEventResult> {
   const now = input.now ?? Date.now()
@@ -120,28 +121,37 @@ export async function recordPlayEvent(input: RecordPlayEventInput): Promise<Reco
     return { counted, finalized: final }
   }
 
-  const listenedDelta = Math.max(0, listenedWhole - existing.listenedSeconds)
-  const playDelta = counted && existing.counted !== 1 ? 1 : 0
-  const skipDelta = skipped ? 1 : 0
-
-  if (listenedDelta > 0 || playDelta > 0 || skipDelta > 0) {
-    await queryRun(db.update(schema.tracks)
-      .set({
-        playCount: sql`${schema.tracks.playCount} + ${playDelta}`,
-        skipCount: sql`${schema.tracks.skipCount} + ${skipDelta}`,
-        listenedSeconds: sql`${schema.tracks.listenedSeconds} + ${listenedDelta}`,
-        ...(playDelta > 0
-          ? { lastPlayedAt: sql`max(coalesce(${schema.tracks.lastPlayedAt}, 0), ${existing.startedAt})` }
-          : {}),
-      })
-      .where(eq(schema.tracks.id, existing.trackId)))
-  }
+  await recordChange('playEvent', existing.id)
+  await refreshTrackPlayStats(existing.trackId)
 
   return { counted, finalized: final }
 }
 
+/**
+ * Sets a track's play count, skip count, listened time and last play from its
+ * listening sessions. They are kept on the track for sorting and lists, but
+ * the sessions are what devices sync: counted from them, two devices that each
+ * add a play end up with both, where adding to a synced counter would lose one.
+ */
+export async function refreshTrackPlayStats(trackId: string): Promise<void> {
+  const events = schema.playEvents
+  const ofTrack = sql`${events.trackId} = ${trackId}`
+  await queryRun(db.update(schema.tracks)
+    .set({
+      playCount: sql`(select count(*) from ${events} where ${ofTrack} and ${events.counted} = 1)`,
+      skipCount: sql`(select count(*) from ${events} where ${ofTrack} and ${events.skipped} = 1)`,
+      listenedSeconds: sql`(select coalesce(sum(${events.listenedSeconds}), 0) from ${events} where ${ofTrack})`,
+      lastPlayedAt: sql`(select max(${events.startedAt}) from ${events} where ${ofTrack} and ${events.counted} = 1)`,
+    })
+    .where(eq(schema.tracks.id, trackId)))
+}
+
 export async function deletePlayEventsForTrack(trackId: string): Promise<void> {
+  const ids = await queryAll<Array<{ id: string }>>(
+    db.select({ id: schema.playEvents.id }).from(schema.playEvents).where(eq(schema.playEvents.trackId, trackId)),
+  )
   await queryRun(db.delete(schema.playEvents).where(eq(schema.playEvents.trackId, trackId)))
+  await recordChanges('playEvent', ids.map(row => row.id), { deleted: true })
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000
