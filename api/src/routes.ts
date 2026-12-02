@@ -64,6 +64,7 @@ import {
   storeTrackCover,
   storeTrackVocals,
 } from './storage.js'
+import { createDevice, findDeviceByToken, listDevices, revokeDevice } from './sync/devices.js'
 import { syncApi } from './sync/routes.js'
 import { decodeWaveform, WAVEFORM_BUCKETS, WAVEFORM_VERSION } from './waveform.js'
 
@@ -664,10 +665,28 @@ const apiReadAuthPaths = ['/music/*', '/playlists/*', '/stats/*', '/app/*', '/op
 // Paths that always require full authentication
 const apiWriteAuthPaths = ['/auth/check', '/sync/*']
 
+/**
+ * A device that syncs sends its own token as `Authorization: Bearer` (see
+ * sync/devices.ts). One that was revoked is turned away even where a guest
+ * may read, so the device learns it has to sign in again.
+ */
+async function checkBearer(c: Context): Promise<'none' | 'valid' | 'invalid'> {
+  const header = c.req.header('authorization')
+  if (!header?.startsWith('Bearer ')) {
+    return 'none'
+  }
+  return await findDeviceByToken(header.slice('Bearer '.length).trim()) ? 'valid' : 'invalid'
+}
+
 async function readAuthMiddleware(c: any, next: any) {
   const secretKey = config.secretKey
   if (!secretKey) {
     return next()
+  }
+
+  const bearer = await checkBearer(c)
+  if (bearer !== 'none') {
+    return bearer === 'valid' ? next() : c.json({ message: 'Unauthorized' }, 401)
   }
 
   // Allow GET (read) requests without authentication (guest mode)
@@ -692,6 +711,11 @@ async function strictAuthMiddleware(c: any, next: any) {
   const secretKey = config.secretKey
   if (!secretKey) {
     return next()
+  }
+
+  const bearer = await checkBearer(c)
+  if (bearer !== 'none') {
+    return bearer === 'valid' ? next() : c.json({ message: 'Unauthorized' }, 401)
   }
 
   const token = getCookie(c, 'token')
@@ -723,6 +747,11 @@ for (const p of apiReadAuthPaths) {
 for (const p of apiWriteAuthPaths) {
   api.use(p, strictAuthMiddleware)
 }
+// Signing a device in is how it gets a token; the rest of /auth/devices
+// manages the signed-in devices.
+// (`/auth/devices/*` matches `/auth/devices` itself too.)
+api.use('/auth/devices/*', async (c, next) =>
+  c.req.method === 'POST' && c.req.path.endsWith('/auth/devices') ? next() : strictAuthMiddleware(c, next))
 
 // ── Auth routes ──
 
@@ -757,6 +786,41 @@ api.post('/auth/login', async (c) => {
 
 api.get('/auth/check', (c) => {
   return c.json({ authenticated: true }, 200)
+})
+
+function secretMatches(given: string, secretKey: string): boolean {
+  const a = Buffer.from(given)
+  const b = Buffer.from(secretKey)
+  return a.length === b.length && timingSafeEqual(a, b)
+}
+
+const createDeviceSchema = z.object({
+  token: z.string().optional(),
+  name: z.string().trim().min(1).max(100),
+})
+
+// A device trades the server's SECRET_KEY for a token of its own.
+api.post('/auth/devices', async (c) => {
+  const parsed = createDeviceSchema.safeParse(await c.req.json().catch(() => ({})))
+  if (!parsed.success) {
+    return c.json({ message: 'A device name is required' }, 400)
+  }
+  const secretKey = config.secretKey
+  if (secretKey && !secretMatches(parsed.data.token ?? '', secretKey)) {
+    return c.json({ message: 'Invalid token' }, 401)
+  }
+  const device = await createDevice(parsed.data.name)
+  return c.json({ deviceId: device.id, deviceToken: device.token }, 201)
+})
+
+api.get('/auth/devices', async (c) => {
+  return c.json({ devices: await listDevices() }, 200)
+})
+
+api.delete('/auth/devices/:id', async (c) => {
+  return await revokeDevice(c.req.param('id'))
+    ? c.body(null, 204)
+    : c.json({ message: 'No such device' }, 404)
 })
 
 const uploadMusicRoute = createRoute({
