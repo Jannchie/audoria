@@ -7,7 +7,7 @@ import { useInputPrompt } from './useInputPrompt'
 import { buildDownloadUrl } from './useMusic'
 import { usePlayerState } from './usePlayerState'
 import { useAddTrackToPlaylist, useCreatePlaylist, usePlaylistsQuery, useRemoveTrackFromPlaylist } from './usePlaylists'
-import { useIsSyncing, usePinsQuery, useSetPin } from './useSync'
+import { keepOfflineMenuItem, useIsSyncing, usePinsQuery, useSetPin } from './useSync'
 import { useToast } from './useToast'
 
 export interface TrackContextOptions {
@@ -228,16 +228,11 @@ export function useTrackContextMenu() {
     if (isSyncing.value) {
       const pinned = new Set(pinsQuery.data.value?.tracks)
       const allPinned = tracks.every(track => pinned.has(track.id))
-      items.push({
-        id: 'keep-offline',
-        label: allPinned ? t('desktop.sync.stopKeepingOffline') : t('desktop.sync.keepOffline'),
-        icon: allPinned ? 'i-jannchie-pin-off' : 'i-jannchie-pin',
-        onSelect: async () => {
-          for (const track of tracks) {
-            await setPin.mutateAsync({ entity: 'track', id: track.id, pinned: !allPinned })
-          }
-        },
-      })
+      items.push(keepOfflineMenuItem(allPinned, t, async () => {
+        for (const track of tracks) {
+          await setPin.mutateAsync({ entity: 'track', id: track.id, pinned: !allPinned })
+        }
+      }))
     }
 
     if (canEdit && singleTrack && onEditMetadata) {

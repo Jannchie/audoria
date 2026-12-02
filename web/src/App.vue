@@ -19,7 +19,7 @@ import { useInputPrompt } from './composables/useInputPrompt'
 import { useKeyboardDetect } from './composables/useKeyboardDetect'
 import { useKeyboardShortcuts } from './composables/useKeyboardShortcuts'
 import { useCreatePlaylist, usePlaylistsQuery } from './composables/usePlaylists'
-import { useReloadOnPulledChanges } from './composables/useSync'
+import { useReloadOnLibraryChanges } from './composables/useSync'
 import { useTitleBarOverlay } from './composables/useTitleBarOverlay'
 import { MEDIA } from './utils/breakpoints'
 
@@ -36,7 +36,7 @@ const { status, isGuest, check } = useAuth()
 const features = useFeatures()
 const { visible: hasTitleBarOverlay } = useTitleBarOverlay()
 // On a desktop that syncs, what the server sent shows up without a reload.
-useReloadOnPulledChanges()
+useReloadOnLibraryChanges()
 const { scroller } = useAppScroll()
 
 // The panel the pages scroll in, shared so the router can restore positions.

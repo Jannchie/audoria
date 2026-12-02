@@ -5,8 +5,9 @@ import { computed, onMounted, ref } from 'vue'
 // window. Connecting or going back relaunches the app, so nothing here
 // changes the page in place.
 
-export type ConnectError = 'invalid-url' | 'unreachable' | 'not-audoria' | 'wrong-key'
-export type DesktopLibraryMode = 'local' | 'sync' | 'remote'
+// Named by the preload's interface (vite-env.d.ts), not again here.
+export type ConnectError = Extract<Awaited<ReturnType<AudoriaDesktop['connectServer']>>, { ok: false }>['error']
+export type DesktopLibraryMode = Awaited<ReturnType<AudoriaDesktop['getInfo']>>['mode']
 
 export function useDesktopLibrary() {
   const desktop = (globalThis as { audoriaDesktop?: AudoriaDesktop }).audoriaDesktop

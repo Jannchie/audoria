@@ -1,3 +1,4 @@
+import type { ContextMenuItem } from './useContextMenu'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { computed, watch } from 'vue'
 import { resolveApiUrl } from './useMusic'
@@ -19,7 +20,8 @@ export interface SyncStatus {
   lastSyncedAt: number | null
   pending: number
   lastError: string | null
-  lastPulledAt: number | null
+  /** Goes up when the library changed behind the pages' back. */
+  libraryRevision: number
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -35,7 +37,8 @@ export function useSyncStatusQuery() {
     queryKey: ['sync', 'status'],
     queryFn: () => request<SyncStatus>('/sync-client/status'),
     enabled: isLocalDesktop,
-    refetchInterval: 5000,
+    // Asked once; kept up to date only where the library syncs.
+    refetchInterval: query => query.state.data?.syncing ? 5000 : false,
   })
 }
 
@@ -75,11 +78,9 @@ export function useSetPin() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(pin),
     }),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ['sync', 'pins'] })
-      // Pinned audio is fetched in the background; lists show it as it lands.
-      setTimeout(() => void queryClient.invalidateQueries({ queryKey: ['music'] }), 3000)
-    },
+    // Pinned audio is fetched in the background; the library revision
+    // (useReloadOnLibraryChanges) brings it to the lists as it lands.
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['sync', 'pins'] }),
   })
 }
 
@@ -139,15 +140,27 @@ export function useRevokeDevice() {
 }
 
 /**
- * Reloads what the pages show whenever the library service applied changes
- * from the server, which it does in the background. Used once, by the shell.
+ * Reloads what the pages show whenever the library changed behind their back
+ * (changes from the server, audio kept or given back). Used once, by the shell.
  */
-export function useReloadOnPulledChanges() {
+export function useReloadOnLibraryChanges() {
   const queryClient = useQueryClient()
   const status = useSyncStatusQuery()
-  watch(() => status.data.value?.lastPulledAt, (now, before) => {
-    if (now && before !== undefined && now !== before) {
+  watch(() => status.data.value?.libraryRevision, (now, before) => {
+    if (now !== undefined && before !== undefined && now !== before) {
       void queryClient.invalidateQueries({ predicate: query => query.queryKey[0] !== 'sync' })
     }
   })
+}
+
+/** The menu item that keeps a track or playlist here for offline use, or stops. */
+export function keepOfflineMenuItem(pinned: boolean, t: (key: string) => string, onSelect: () => Promise<unknown>): ContextMenuItem {
+  return {
+    id: 'keep-offline',
+    label: pinned ? t('desktop.sync.stopKeepingOffline') : t('desktop.sync.keepOffline'),
+    icon: pinned ? 'i-jannchie-pin-off' : 'i-jannchie-pin',
+    onSelect: async () => {
+      await onSelect()
+    },
+  }
 }

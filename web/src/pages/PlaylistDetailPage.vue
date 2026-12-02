@@ -22,7 +22,7 @@ import {
   useReorderPlaylistTracks,
   useUpdatePlaylist,
 } from '../composables/usePlaylists'
-import { useIsSyncing, usePinsQuery, useSetPin } from '../composables/useSync'
+import { keepOfflineMenuItem, useIsSyncing, usePinsQuery, useSetPin } from '../composables/useSync'
 import { useToast } from '../composables/useToast'
 import { useTrackContextMenu } from '../composables/useTrackContextMenu'
 import { sortTracks, TRACK_SORT_KEYS } from '../composables/useTrackSort'
@@ -202,12 +202,7 @@ function cancelEdit(): void {
 // On a desktop that syncs: keep every track of the playlist here for offline use.
 function keepOfflineItem(id: string): ContextMenuItem {
   const pinned = pinsQuery.data.value?.playlists.includes(id) ?? false
-  return {
-    id: 'keep-offline',
-    label: pinned ? t('desktop.sync.stopKeepingOffline') : t('desktop.sync.keepOffline'),
-    icon: pinned ? 'i-jannchie-pin-off' : 'i-jannchie-pin',
-    onSelect: () => setPin.mutateAsync({ entity: 'playlist', id, pinned: !pinned }),
-  }
+  return keepOfflineMenuItem(pinned, t, () => setPin.mutateAsync({ entity: 'playlist', id, pinned: !pinned }))
 }
 
 function openHeaderMenu(event: MouseEvent): void {
