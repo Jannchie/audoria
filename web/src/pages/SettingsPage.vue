@@ -4,12 +4,14 @@ import type { AppConfigUpdate, MusicDlUrlSource } from '../composables/useAppCon
 import type { LocalePreference } from '../i18n/locales'
 import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { aiToolLinks, useAiToolsAvailableQuery } from '../composables/useAiTools'
 import { useAppConfigQuery, useUpdateAppConfig } from '../composables/useAppConfig'
 import { useAppScroll } from '../composables/useAppScroll'
 import { useAuth } from '../composables/useAuth'
 import { useDesktopLibrary } from '../composables/useDesktopLibrary'
 import { useSettings } from '../composables/useSettings'
 import { isLocalDesktop, useCacheQuery, useRevokeDevice, useRunSync, useServerDevicesQuery, useSetCacheLimit, useSyncStatusQuery } from '../composables/useSync'
+import { useToast } from '../composables/useToast'
 import { coverEffectDefinitions } from '../constants/coverEffects'
 import { localeLabels } from '../i18n/locales'
 import { formatBytes } from '../utils/audio'
@@ -180,6 +182,21 @@ const cacheUsageText = computed(() => {
 const devicesQuery = useServerDevicesQuery(() => !isLocalDesktop && !isGuest.value)
 const devices = computed(() => devicesQuery.data.value ?? [])
 const revokeDevice = useRevokeDevice()
+
+// ── AI tools: a server's MCP endpoint, offered to the signed-in owner ──
+const aiToolsQuery = useAiToolsAvailableQuery(() => !isLocalDesktop && !isGuest.value)
+const aiTools = computed(() => aiToolsQuery.data.value ? aiToolLinks(globalThis.location.origin) : null)
+const toast = useToast()
+
+async function copyText(text: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(text)
+    toast.show({ message: t('common.actions.copied'), icon: 'i-jannchie-copy-check', tone: 'success' })
+  }
+  catch {
+    toast.show({ message: t('common.actions.failed'), icon: 'i-jannchie-alert-circle', tone: 'danger' })
+  }
+}
 
 function deviceLastSeen(lastSeenAt: number | null): string {
   return lastSeenAt
@@ -1190,6 +1207,122 @@ const activeLanguageHint = computed(() => {
           </div>
         </section>
 
+        <!-- A server's own pages: connecting AI tools to its MCP endpoint. -->
+        <section
+          v-if="aiTools"
+          class="settings-group"
+        >
+          <h2 class="group-label settings-group__label">
+            {{ t('aiTools.title') }}
+          </h2>
+          <div class="panel settings-card">
+            <div class="settings-item">
+              <div class="form-row">
+                <div class="form-row__text">
+                  <p class="form-row__label">
+                    {{ t('aiTools.address') }}
+                  </p>
+                  <p class="form-row__hint ai-tools__code">
+                    {{ aiTools.address }}
+                  </p>
+                </div>
+                <div class="form-row__control">
+                  <button
+                    type="button"
+                    class="btn"
+                    @click="copyText(aiTools.address)"
+                  >
+                    <span
+                      class="i-jannchie-copy"
+                      aria-hidden="true"
+                    />
+                    {{ t('common.actions.copy') }}
+                  </button>
+                </div>
+              </div>
+            </div>
+            <div class="settings-item">
+              <div class="form-row">
+                <div class="form-row__text">
+                  <p class="form-row__label">
+                    Claude Code
+                  </p>
+                  <p class="form-row__hint ai-tools__code">
+                    {{ aiTools.claudeCodeCommand }}
+                  </p>
+                </div>
+                <div class="form-row__control">
+                  <button
+                    type="button"
+                    class="btn"
+                    @click="copyText(aiTools.claudeCodeCommand)"
+                  >
+                    <span
+                      class="i-jannchie-copy"
+                      aria-hidden="true"
+                    />
+                    {{ t('common.actions.copy') }}
+                  </button>
+                </div>
+              </div>
+            </div>
+            <div class="settings-item">
+              <div class="form-row">
+                <div class="form-row__text">
+                  <p class="form-row__label">
+                    Cursor
+                  </p>
+                </div>
+                <div class="form-row__control">
+                  <a
+                    class="btn"
+                    :href="aiTools.cursorLink"
+                  >
+                    <span
+                      class="i-jannchie-external-link"
+                      aria-hidden="true"
+                    />
+                    {{ t('aiTools.add') }}
+                  </a>
+                </div>
+              </div>
+            </div>
+            <div class="settings-item">
+              <div class="form-row">
+                <div class="form-row__text">
+                  <p class="form-row__label">
+                    VS Code
+                  </p>
+                </div>
+                <div class="form-row__control">
+                  <a
+                    class="btn"
+                    :href="aiTools.vscodeLink"
+                  >
+                    <span
+                      class="i-jannchie-external-link"
+                      aria-hidden="true"
+                    />
+                    {{ t('aiTools.add') }}
+                  </a>
+                </div>
+              </div>
+            </div>
+            <div class="settings-item">
+              <div class="form-row">
+                <div class="form-row__text">
+                  <p class="form-row__label">
+                    Claude
+                  </p>
+                  <p class="form-row__hint">
+                    {{ t('aiTools.claudeHint') }}
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
         <section class="settings-group">
           <!-- Where the header has the section switch, it already says this. -->
           <h2
@@ -1307,6 +1440,12 @@ const activeLanguageHint = computed(() => {
 </template>
 
 <style scoped>
+/* An address or a command, read and copied character for character. */
+.ai-tools__code {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
 /* Cards one under another, a step apart. */
 .settings-stack {
   display: grid;

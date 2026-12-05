@@ -143,6 +143,12 @@ export interface AppConfig {
   features: AppFeatures
   /** The server this library syncs with, on a device that syncs; null elsewhere. */
   sync: SyncConfig | null
+  /**
+   * The address people reach the server at (PUBLIC_URL), such as
+   * https://music.example.com. OAuth names it to AI tools that connect (see
+   * mcp/oauth.ts); unset, it is read from the request's forwarded headers.
+   */
+  publicUrl: string | null
 }
 
 export interface SyncConfig {
@@ -452,6 +458,7 @@ export function loadConfig(source: ConfigSource = readEffectiveConfigSource()): 
       coverMask: readFlagEnv(source, 'FEATURE_COVER_MASK', true),
     },
     sync: loadSyncConfig(source),
+    publicUrl: source.PUBLIC_URL?.trim() ? new URL(source.PUBLIC_URL.trim()).origin : null,
   }
 }
 

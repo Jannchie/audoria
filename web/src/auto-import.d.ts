@@ -9,6 +9,7 @@ declare global {
   const EffectScope: typeof import('vue').EffectScope
   const GUEST_RESTRICTED_PATHS: typeof import('./composables/useAuth').GUEST_RESTRICTED_PATHS
   const TRACK_SORT_KEYS: typeof import('./composables/useTrackSort').TRACK_SORT_KEYS
+  const aiToolLinks: typeof import('./composables/useAiTools').aiToolLinks
   const applyReadingCorrection: typeof import('./composables/useFurigana').applyReadingCorrection
   const asyncComputed: typeof import('@vueuse/core').asyncComputed
   const attachPlaybackOutput: typeof import('./composables/usePlaybackControls').attachPlaybackOutput
@@ -152,6 +153,7 @@ declare global {
   const uploadVocals: typeof import('./composables/useMusic').uploadVocals
   const useActiveElement: typeof import('@vueuse/core').useActiveElement
   const useAddTrackToPlaylist: typeof import('./composables/usePlaylists').useAddTrackToPlaylist
+  const useAiToolsAvailableQuery: typeof import('./composables/useAiTools').useAiToolsAvailableQuery
   const useAnimate: typeof import('@vueuse/core').useAnimate
   const useAppConfigQuery: typeof import('./composables/useAppConfig').useAppConfigQuery
   const useAppScroll: typeof import('./composables/useAppScroll').useAppScroll
@@ -409,6 +411,9 @@ declare global {
   // @ts-ignore
   export type { Component, Slot, Slots, ComponentPublicInstance, ComputedRef, DirectiveBinding, ExtractDefaultPropTypes, ExtractPropTypes, ExtractPublicPropTypes, InjectionKey, PropType, Ref, ShallowRef, MaybeRef, MaybeRefOrGetter, VNode, WritableComputedRef } from 'vue'
   import('vue')
+  // @ts-ignore
+  export type { AiToolLinks } from './composables/useAiTools'
+  import('./composables/useAiTools')
   // @ts-ignore
   export type { MusicDlUrlSource, AppConfig, AppConfigUpdate, AppConfigUpdateResult, AppFeature } from './composables/useAppConfig'
   import('./composables/useAppConfig')

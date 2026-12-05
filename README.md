@@ -84,6 +84,16 @@ The default deployment mode is:
 
 Persist `./api/data` with a Docker volume or bind mount so the database survives container restarts.
 
+## AI Tools (MCP)
+
+A server with a `SECRET_KEY` serves an MCP endpoint at `/mcp`, so AI tools can search the library, fix track details and lyrics, and keep playlists. Add it by address; the first call opens the browser to sign in with the server key:
+
+```bash
+claude mcp add --transport http audoria https://music.example.com/mcp
+```
+
+Settings → AI tools has the address and one-click links for Cursor and VS Code. Each connected tool is listed with the devices and can be signed out there. Behind a proxy that does not pass `X-Forwarded-Proto`/`X-Forwarded-Host`, set `PUBLIC_URL`.
+
 ## Optional D1 Setup
 
 If you want to use Cloudflare D1 instead of local SQLite, change your `.env`:

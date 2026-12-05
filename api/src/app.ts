@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { OpenAPIHono } from '@hono/zod-openapi'
+import { createMcpRoutes, mcpAvailable } from './mcp/index.js'
 import { api } from './routes.js'
 
 export interface CreateAppOptions {
@@ -30,6 +31,10 @@ const mimeTypes: Record<string, string> = {
 export function createApp({ frontendDir }: CreateAppOptions): OpenAPIHono {
   const app = new OpenAPIHono()
   app.route('/api/v1', api)
+  // At the root: OAuth discovery lives under /.well-known on the origin.
+  if (mcpAvailable()) {
+    app.route('/', createMcpRoutes())
+  }
 
   if (!frontendDir || !existsSync(frontendDir)) {
     app.get('/', c => c.json({ status: 'ok' }))

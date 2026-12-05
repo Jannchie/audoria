@@ -3,13 +3,12 @@ import type { ReadableStream } from 'node:stream/web'
 import type { ConfigOverrides } from './configOverrides.js'
 import type { MusicImportJob, MusicImportJobStatus, Playlist, PlaylistSummary, Track } from './db/schema.js'
 import type { LyricsColumns } from './lyrics/store.js'
-import { createHmac, timingSafeEqual } from 'node:crypto'
 import { env } from 'node:process'
 import { Readable } from 'node:stream'
 import { lyricsDocToTtml, TtmlParseError, validateLyricsDoc } from '@audoria/lyrics-core'
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi'
 import { Scalar } from '@scalar/hono-api-reference'
-import { getCookie, setCookie } from 'hono/cookie'
+import { getCookie } from 'hono/cookie'
 import { cors } from 'hono/cors'
 import { abortUploadSession, completeUploadSession, createUploadSession, UploadSessionError, writeUploadChunk } from './chunkedUpload.js'
 import { aiProviderApiKeyEnvNames, config, loadConfig, mergeConfigSources, pickSecretConfigSource, readPersistedConfigSource } from './config.js'
@@ -50,6 +49,7 @@ import { LyricsDocSchema } from './lyrics/schema.js'
 import { lyricsColumnsFromDoc, lyricsColumnsFromEdit, readLyricsDoc } from './lyrics/store.js'
 import { MusicDlBridgeError, MusicDlUnavailableError, resolveMusicDlSongInfo, resolveMusicUrl, searchMusicDl } from './musicdl.js'
 import { musicDlSources, musicDlUrlSources } from './musicSources.js'
+import { createSessionToken, secretMatches, SESSION_DURATION_MS, setSessionCookie, verifySessionToken } from './session.js'
 import {
   deleteStoredTrack,
   deleteTrackCover,
@@ -579,12 +579,6 @@ const api = new OpenAPIHono()
 
 const loopbackHostnames = new Set(['127.0.0.1', 'localhost', '[::1]'])
 
-function tokensMatch(presented: string, expected: string): boolean {
-  const presentedBuf = Buffer.from(presented)
-  const expectedBuf = Buffer.from(expected)
-  return presentedBuf.length === expectedBuf.length && timingSafeEqual(presentedBuf, expectedBuf)
-}
-
 api.use('*', async (c, next) => {
   const { mode, launchToken } = config.auth
   if (mode !== 'desktop') {
@@ -596,7 +590,7 @@ api.use('*', async (c, next) => {
     return c.json({ message: 'Forbidden' }, 403)
   }
   const presented = c.req.header('X-Audoria-Launch')
-  if (!presented || !launchToken || !tokensMatch(presented, launchToken)) {
+  if (!presented || !launchToken || !secretMatches(presented, launchToken)) {
     return c.json({ message: 'Unauthorized' }, 401)
   }
   return next()
@@ -611,56 +605,6 @@ const corsMiddleware = cors({
   credentials: true,
 })
 api.use('*', async (c, next) => config.auth.mode === 'desktop' ? next() : corsMiddleware(c, next))
-
-// ── Session token helpers ──
-
-const SESSION_DURATION_MS = 30 * 24 * 60 * 60 * 1000 // 30 days
-
-function createSessionToken(secretKey: string): string {
-  const iat = Date.now()
-  const exp = iat + SESSION_DURATION_MS
-  const payload = JSON.stringify({ sub: 'user', iat, exp })
-  const encoded = Buffer.from(payload).toString('base64url')
-  const sig = createHmac('sha256', secretKey).update(encoded).digest('base64url')
-  return `${encoded}.${sig}`
-}
-
-function verifySessionToken(token: string, secretKey: string): boolean {
-  const parts = token.split('.')
-  if (parts.length !== 2) {
-    return false
-  }
-  const [encoded, sig] = parts
-  const expectedSig = createHmac('sha256', secretKey).update(encoded).digest('base64url')
-  const sigBuf = Buffer.from(sig)
-  const expectedBuf = Buffer.from(expectedSig)
-  if (sigBuf.length !== expectedBuf.length) {
-    return false
-  }
-  try {
-    if (!timingSafeEqual(sigBuf, expectedBuf)) {
-      return false
-    }
-    const payload = JSON.parse(Buffer.from(encoded, 'base64url').toString()) as { exp: number }
-    if (payload.exp < Date.now()) {
-      return false
-    }
-    return true
-  }
-  catch {
-    return false
-  }
-}
-
-function setSessionCookie(c: Context, token: string): void {
-  setCookie(c, 'token', token, {
-    httpOnly: true,
-    sameSite: 'Lax',
-    secure: env.NODE_ENV === 'production',
-    path: '/',
-    maxAge: SESSION_DURATION_MS / 1000,
-  })
-}
 
 // ── Auth middleware (protects API routes only) ──
 
@@ -793,12 +737,6 @@ api.post('/auth/login', async (c) => {
 api.get('/auth/check', (c) => {
   return c.json({ authenticated: true }, 200)
 })
-
-function secretMatches(given: string, secretKey: string): boolean {
-  const a = Buffer.from(given)
-  const b = Buffer.from(secretKey)
-  return a.length === b.length && timingSafeEqual(a, b)
-}
 
 const createDeviceSchema = z.object({
   token: z.string().optional(),

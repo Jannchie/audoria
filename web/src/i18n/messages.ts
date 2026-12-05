@@ -58,6 +58,12 @@ export const messages = {
         revoke: 'Sign out',
       },
     },
+    aiTools: {
+      title: 'AI tools',
+      address: 'MCP address',
+      add: 'Add',
+      claudeHint: 'Settings → Connectors → Add custom connector, with the MCP address',
+    },
     nav: {
       library: 'Library',
       playlists: 'Playlists',
@@ -605,6 +611,12 @@ export const messages = {
         revoke: 'サインアウト',
       },
     },
+    aiTools: {
+      title: 'AI ツール',
+      address: 'MCP アドレス',
+      add: '追加',
+      claudeHint: '設定 → コネクタ → カスタムコネクタを追加 に MCP アドレスを入力',
+    },
     nav: {
       library: 'ライブラリ',
       playlists: 'プレイリスト',
@@ -1151,6 +1163,12 @@ export const messages = {
         neverSeen: '尚未连接',
         revoke: '登出',
       },
+    },
+    aiTools: {
+      title: 'AI 工具',
+      address: 'MCP 地址',
+      add: '添加',
+      claudeHint: '设置 → 连接器 → 添加自定义连接器，填入 MCP 地址',
     },
     nav: {
       library: '音乐库',
