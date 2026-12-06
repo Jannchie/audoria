@@ -107,8 +107,9 @@ export default defineConfig({
         skipWaiting: true,
         clientsClaim: true,
         globPatterns: ['**/*.{js,css,html,svg,png,woff2,json}'],
-        // The API (its reference page included) is served by the server, not the SPA shell.
-        navigateFallbackDenylist: [/^\/api\//],
+        // Served by the server, not the SPA shell: the API (its reference page
+        // included), and the MCP endpoint with the OAuth pages AI tools open.
+        navigateFallbackDenylist: [/^\/api\//, /^\/oauth\//, /^\/\.well-known\//, /^\/mcp$/],
         runtimeCaching: [
           {
             urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
