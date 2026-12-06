@@ -1,41 +1,6 @@
-import type { Music } from '../api/types.gen'
 import { describe, expect, it } from 'vitest'
 import { foldSearchText, searchTracks } from '../utils/trackSearch'
-
-let nextId = 0
-
-function track(fields: Partial<Music>): Music {
-  nextId += 1
-  return {
-    id: `t${nextId}`,
-    filename: `${fields.title ?? 'track'}.mp3`,
-    size: 0,
-    contentType: null,
-    coverUrl: null,
-    coverThumbUrl: null,
-    coverThumbhash: null,
-    lyrics: null,
-    hasLyricsDoc: false,
-    hasVocals: true,
-    availableOffline: true,
-    title: null,
-    artists: null,
-    album: null,
-    source: null,
-    sourceIdentifier: null,
-    durationText: null,
-    durationSeconds: null,
-    playlistIds: [],
-    playCount: 0,
-    skipCount: 0,
-    listenedSeconds: 0,
-    lastPlayedAt: null,
-    createdAt: '2026-01-01T00:00:00Z',
-    ...fields,
-  }
-}
-
-const titles = (hits: { track: Music }[]): (string | null)[] => hits.map(hit => hit.track.title)
+import { hitTitles as titles, musicFixture as track } from './musicFixture'
 
 describe('folding text for search', () => {
   it('ignores width, case, katakana and punctuation', () => {
