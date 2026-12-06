@@ -1,9 +1,9 @@
 import type { TrackScore, TrackScoreInfo } from './store.js'
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi'
 import { getTrackById } from '../db/index.js'
-import { inspectScore, ScoreParseError } from './inspect.js'
+import { ScoreParseError } from './inspect.js'
 import { ScoreCreateSchema, ScoreInfoSchema, ScoreSchema, ScoreUpdateSchema } from './schema.js'
-import { createTrackScore, deleteTrackScore, getTrackScore, listTrackScores, updateTrackScore } from './store.js'
+import { createTrackScore, deleteTrackScore, getTrackScore, listTrackScores, scoreTrackId, updateTrackScore } from './store.js'
 
 // A track's scores: listed without their sources, fetched one at a time, and written whole or
 // field by field. A source is read with alphaTab before it is kept, so one that won't draw is
@@ -34,10 +34,17 @@ function scoreResponse(score: TrackScore) {
   return { ...infoResponse(score), source: score.source }
 }
 
-/** The score, when it is one of the track's. */
-async function findScore(trackId: string, scoreId: string): Promise<TrackScore | undefined> {
-  const score = await getTrackScore(scoreId)
-  return score?.trackId === trackId ? score : undefined
+/** Runs a write, answering a source alphaTab can't read with its reasons. */
+async function unlessUnreadable<T>(write: () => Promise<T>): Promise<T | { problem: string }> {
+  try {
+    return await write()
+  }
+  catch (error) {
+    if (error instanceof ScoreParseError) {
+      return { problem: error.message }
+    }
+    throw error
+  }
 }
 
 const listRoute = createRoute({
@@ -73,8 +80,8 @@ const getRoute = createRoute({
 
 scoresApi.openapi(getRoute, async (c) => {
   const { id, scoreId } = c.req.valid('param')
-  const score = await findScore(id, scoreId)
-  if (!score) {
+  const score = await getTrackScore(scoreId)
+  if (score?.trackId !== id) {
     return c.json({ message: 'Score not found' }, 404)
   }
   return c.json(scoreResponse(score), 200)
@@ -98,16 +105,11 @@ scoresApi.openapi(createScoreRoute, async (c) => {
   if (!await getTrackById(id)) {
     return c.json({ message: 'Music not found' }, 404)
   }
-  try {
-    inspectScore(input.format, input.source)
+  const score = await unlessUnreadable(() => createTrackScore(id, input))
+  if ('problem' in score) {
+    return c.json({ message: score.problem }, 400)
   }
-  catch (error) {
-    if (error instanceof ScoreParseError) {
-      return c.json({ message: error.message }, 400)
-    }
-    throw error
-  }
-  return c.json(scoreResponse(await createTrackScore(id, input)), 201)
+  return c.json(scoreResponse(score), 201)
 })
 
 const updateScoreRoute = createRoute({
@@ -126,24 +128,15 @@ const updateScoreRoute = createRoute({
 scoresApi.openapi(updateScoreRoute, async (c) => {
   const { id, scoreId } = c.req.valid('param')
   const patch = c.req.valid('json')
-  const score = await findScore(id, scoreId)
-  if (!score) {
+  if (await scoreTrackId(scoreId) !== id) {
     return c.json({ message: 'Score not found' }, 404)
   }
-  if (patch.source !== undefined || patch.format !== undefined) {
-    try {
-      inspectScore(patch.format ?? score.format, patch.source ?? score.source)
-    }
-    catch (error) {
-      if (error instanceof ScoreParseError) {
-        return c.json({ message: error.message }, 400)
-      }
-      throw error
-    }
-  }
-  const updated = await updateTrackScore(scoreId, patch)
+  const updated = await unlessUnreadable(() => updateTrackScore(scoreId, patch))
   if (!updated) {
     return c.json({ message: 'Score not found' }, 404)
+  }
+  if ('problem' in updated) {
+    return c.json({ message: updated.problem }, 400)
   }
   return c.json(scoreResponse(updated), 200)
 })
@@ -161,7 +154,7 @@ const deleteScoreRoute = createRoute({
 
 scoresApi.openapi(deleteScoreRoute, async (c) => {
   const { id, scoreId } = c.req.valid('param')
-  if (!await findScore(id, scoreId)) {
+  if (await scoreTrackId(scoreId) !== id) {
     return c.json({ message: 'Score not found' }, 404)
   }
   await deleteTrackScore(scoreId)

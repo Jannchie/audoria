@@ -2,18 +2,17 @@ import type { TrackRow } from '../db/schema.js'
 import type { SyncEntity } from './fields.js'
 import { and, eq, or } from 'drizzle-orm'
 import { config } from '../config.js'
+import { deleteTrackWithDependents } from '../db/deleteTrack.js'
 import {
   __db as db,
   deletePlaylist,
-  deleteTrackRecord,
   getTrackRowById,
-  removeTrackFromAllPlaylists,
   removeTrackFromPlaylist,
 } from '../db/index.js'
-import { deletePlayEventsForTrack, refreshTrackPlayStats } from '../db/playStats.js'
+import { refreshTrackPlayStats } from '../db/playStats.js'
 import { queryAll, queryGet, queryRun } from '../db/query.js'
 import * as schema from '../db/schema.js'
-import { deleteTrackScores } from '../scores/store.js'
+import { deleteTrackScore } from '../scores/store.js'
 import { deleteUnreferencedObjects, trackObjectRefs } from '../storage.js'
 import { playlistTrackId, recordChange, splitPlaylistTrackId } from './changeLog.js'
 import { trackFileFields, trackPlainFields } from './fields.js'
@@ -192,10 +191,7 @@ async function deleteTrack(id: string): Promise<void> {
   if (!existing) {
     return
   }
-  await removeTrackFromAllPlaylists(id)
-  await deletePlayEventsForTrack(id)
-  await deleteTrackScores(id)
-  await deleteTrackRecord(id)
+  await deleteTrackWithDependents(id)
   await deleteUnreferencedObjects(trackObjectRefs(existing))
 }
 
@@ -304,11 +300,6 @@ async function applyScore(id: string, fields: EntityState): Promise<void> {
   }
 }
 
-async function deleteScore(id: string): Promise<void> {
-  await queryRun(db.delete(schema.trackScores).where(eq(schema.trackScores.id, id)))
-  await recordChange('score', id, { deleted: true })
-}
-
 async function deletePlayEvent(id: string): Promise<void> {
   const existing = await queryGet<schema.PlayEvent | undefined>(db.select().from(schema.playEvents).where(eq(schema.playEvents.id, id)))
   if (!existing) {
@@ -360,7 +351,7 @@ export async function applyDelete(entity: SyncEntity, id: string): Promise<void>
       return deletePlayEvent(id)
     }
     case 'score': {
-      return deleteScore(id)
+      return deleteTrackScore(id)
     }
   }
 }

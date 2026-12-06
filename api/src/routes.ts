@@ -13,12 +13,12 @@ import { cors } from 'hono/cors'
 import { abortUploadSession, completeUploadSession, createUploadSession, UploadSessionError, writeUploadChunk } from './chunkedUpload.js'
 import { aiProviderApiKeyEnvNames, config, loadConfig, mergeConfigSources, pickSecretConfigSource, readPersistedConfigSource } from './config.js'
 import { applyConfigOverrides, writePersistedConfigOverrides } from './configOverrides.js'
+import { deleteTrackWithDependents } from './db/deleteTrack.js'
 import {
   addTrackToPlaylist,
   createMusicImportJobFromCandidate,
   createPlaylist,
   deletePlaylist,
-  deleteTrackRecord,
   getMusicImportCandidateById,
   getMusicImportJobById,
   getPlaylistById,
@@ -32,7 +32,6 @@ import {
   listPlaylists,
   listTracks,
   pruneExpiredMusicImportCandidates,
-  removeTrackFromAllPlaylists,
   removeTrackFromPlaylist,
   reorderPlaylistTracks,
   reorderTracks,
@@ -42,7 +41,7 @@ import {
   updateTrackLyrics,
   updateTrackVocals,
 } from './db/index.js'
-import { deletePlayEventsForTrack, getListeningStats, PlaySessionConflictError, recordPlayEvent } from './db/playStats.js'
+import { getListeningStats, PlaySessionConflictError, recordPlayEvent } from './db/playStats.js'
 import { annotateLyricsFurigana } from './furigana.js'
 import { parseRangeHeader } from './httpRange.js'
 import { LyricsDocSchema } from './lyrics/schema.js'
@@ -50,7 +49,6 @@ import { lyricsColumnsFromDoc, lyricsColumnsFromEdit, readLyricsDoc } from './ly
 import { MusicDlBridgeError, MusicDlUnavailableError, resolveMusicDlSongInfo, resolveMusicUrl, searchMusicDl } from './musicdl.js'
 import { musicDlSources, musicDlUrlSources } from './musicSources.js'
 import { scoresApi } from './scores/routes.js'
-import { deleteTrackScores } from './scores/store.js'
 import { createSessionToken, secretMatches, SESSION_DURATION_MS, setSessionCookie, verifySessionToken } from './session.js'
 import {
   deleteStoredTrack,
@@ -2472,10 +2470,7 @@ api.openapi(deleteRoute, async (c) => {
   }
 
   await deleteStoredTrack(record)
-  await removeTrackFromAllPlaylists(id)
-  await deletePlayEventsForTrack(id)
-  await deleteTrackScores(id)
-  await deleteTrackRecord(id)
+  await deleteTrackWithDependents(id)
 
   return c.newResponse(null, 204)
 })

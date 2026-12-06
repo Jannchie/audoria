@@ -117,8 +117,6 @@ declare global {
   const resolveApiUrl: typeof import('./composables/useMusic').resolveApiUrl
   const resolveComponent: typeof import('vue').resolveComponent
   const resolveRef: typeof import('@vueuse/core').resolveRef
-  const scoreQueryKey: typeof import('./composables/useScores').scoreQueryKey
-  const scoresQueryKey: typeof import('./composables/useScores').scoresQueryKey
   const setCoverEffect: typeof import('./composables/useSettings').setCoverEffect
   const setCoverEffectEnabled: typeof import('./composables/useSettings').setCoverEffectEnabled
   const setLocalePreference: typeof import('./composables/useSettings').setLocalePreference

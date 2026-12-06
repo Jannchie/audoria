@@ -5,7 +5,7 @@ import { useEventListener, watchDebounced } from '@vueuse/core'
 import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
-import { readScoreFile, SCORE_FILE_ACCEPT, starterAlphaTex } from '../components/score/scoreFiles'
+import { readScoreFile, SCORE_FILE_ACCEPT, starterAlphaTex, toggledViews, viewsFor } from '../components/score/scoreFiles'
 import { useConfirm } from '../composables/useConfirm'
 import { useMusicQuery } from '../composables/useMusic'
 import { useScore, useScoreMutations } from '../composables/useScores'
@@ -32,12 +32,20 @@ const name = ref('')
 const format = ref<ScoreFormat>('alphatex')
 const source = ref('')
 const parts = ref<ScorePart[]>([])
-const baseline = ref('')
 const message = ref('')
 const justSaved = ref(false)
 
-const snapshot = computed(() => JSON.stringify([name.value, format.value, source.value, parts.value]))
-const isDirty = computed(() => snapshot.value !== baseline.value)
+// What was last loaded or saved, field by field, so a keystroke compares one string rather than
+// serializing the whole source. A new score has none and is always unsaved.
+interface Saved { name: string, format: ScoreFormat, source: string, parts: string }
+const baseline = ref<Saved | null>(null)
+function current(): Saved {
+  return { name: name.value, format: format.value, source: source.value, parts: JSON.stringify(parts.value) }
+}
+const isDirty = computed(() => {
+  const saved = baseline.value
+  return !saved || saved.name !== name.value || saved.format !== format.value || saved.source !== source.value || saved.parts !== JSON.stringify(parts.value)
+})
 const isSaving = computed(() => create.isPending.value || update.isPending.value)
 
 // The preview follows the text after a pause in typing.
@@ -58,7 +66,7 @@ function reset(): void {
   format.value = score?.format ?? 'alphatex'
   source.value = score?.source ?? starterAlphaTex(track.value?.title || track.value?.filename || '')
   parts.value = score?.parts.map(part => ({ ...part })) ?? []
-  baseline.value = scoreId.value ? snapshot.value : ''
+  baseline.value = scoreId.value ? current() : null
   previewSource.value = source.value
   previewFormat.value = format.value
 }
@@ -87,14 +95,21 @@ function setPart(index: number, change: Partial<ScorePart>): void {
   parts.value = [...parts.value.filter(part => part.index !== index), next].sort((a, b) => a.index - b.index)
 }
 
-const viewOrder: ScoreView[] = ['numbered', 'score', 'tabs']
+// Each part with its settings and the views it opens in, as the list shows them.
+const partRows = computed(() => partInfos.value.map((info) => {
+  const setting = partSetting(info.index)
+  return { info, setting, views: setting.views ?? info.sourceViews }
+}))
 
-function toggleView(part: ScorePartInfo, view: ScoreView): void {
-  const current = partSetting(part.index).views ?? part.sourceViews
-  const next = viewOrder.filter(item => item === view ? !current.includes(item) : current.includes(item))
-  if (next.length > 0) {
-    setPart(part.index, { views: next })
+function toggleView(row: { info: ScorePartInfo, views: ScoreView[] }, view: ScoreView): void {
+  const next = toggledViews(row.views, view)
+  if (next) {
+    setPart(row.info.index, { views: next })
   }
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
 }
 
 const previewViews = computed(() => partSetting(previewPart.value).views ?? null)
@@ -123,7 +138,7 @@ async function convertToAlphaTex(): Promise<void> {
     format.value = 'alphatex'
   }
   catch (error) {
-    message.value = error instanceof Error ? error.message : String(error)
+    message.value = errorMessage(error)
   }
 }
 
@@ -134,19 +149,17 @@ async function save(): Promise<void> {
   message.value = ''
   const body = { name: name.value.trim(), format: format.value, source: source.value, parts: parts.value }
   try {
-    if (scoreId.value) {
-      await update.mutateAsync({ trackId: trackId.value, scoreId: scoreId.value, body })
-    }
-    else {
-      const created = await create.mutateAsync({ trackId: trackId.value, body })
-      baseline.value = snapshot.value
-      await router.replace(`/score-editor/${trackId.value}/${created.id}`)
-    }
-    baseline.value = snapshot.value
+    const saved = scoreId.value
+      ? await update.mutateAsync({ trackId: trackId.value, scoreId: scoreId.value, body })
+      : await create.mutateAsync({ trackId: trackId.value, body })
+    baseline.value = current()
     justSaved.value = true
+    if (!scoreId.value) {
+      await router.replace(`/score-editor/${trackId.value}/${saved.id}`)
+    }
   }
   catch (error) {
-    message.value = error instanceof Error ? error.message : String(error)
+    message.value = errorMessage(error)
   }
 }
 
@@ -160,15 +173,14 @@ async function deleteScore(): Promise<void> {
   }
   try {
     await remove.mutateAsync({ trackId: trackId.value, scoreId: scoreId.value })
-    baseline.value = snapshot.value
     await router.push('/player')
   }
   catch (error) {
-    message.value = error instanceof Error ? error.message : String(error)
+    message.value = errorMessage(error)
   }
 }
 
-watch(snapshot, () => {
+watch([name, format, source, parts], () => {
   justSaved.value = false
 })
 
@@ -324,27 +336,27 @@ useEventListener(globalThis, 'beforeunload', (event: BeforeUnloadEvent) => {
           :aria-label="t('scoreEditor.parts')"
         >
           <li
-            v-for="part in partInfos"
-            :key="part.index"
+            v-for="row in partRows"
+            :key="row.info.index"
             class="score-part"
-            :class="{ 'score-part--current': part.index === previewPart }"
+            :class="{ 'score-part--current': row.info.index === previewPart }"
           >
             <button
               type="button"
               class="score-part__pick"
-              :aria-pressed="part.index === previewPart"
+              :aria-pressed="row.info.index === previewPart"
               :title="t('scoreEditor.previewPart')"
-              @click="previewPart = part.index"
+              @click="previewPart = row.info.index"
             >
-              {{ part.name }}
+              {{ row.info.name }}
             </button>
             <input
               class="input score-part__label"
-              :value="partSetting(part.index).label ?? ''"
-              :placeholder="part.name"
+              :value="row.setting.label ?? ''"
+              :placeholder="row.info.name"
               :aria-label="t('scoreEditor.partLabel')"
               maxlength="100"
-              @input="setPart(part.index, { label: ($event.target as HTMLInputElement).value })"
+              @input="setPart(row.info.index, { label: ($event.target as HTMLInputElement).value })"
             >
             <div
               class="segmented segmented--sm"
@@ -352,12 +364,12 @@ useEventListener(globalThis, 'beforeunload', (event: BeforeUnloadEvent) => {
               :aria-label="t('scoreEditor.views')"
             >
               <button
-                v-for="view in viewOrder.filter(item => item !== 'tabs' || part.stringed)"
+                v-for="view in viewsFor(row.info.stringed)"
                 :key="view"
                 type="button"
                 class="segmented__option"
-                :aria-pressed="(partSetting(part.index).views ?? part.sourceViews).includes(view)"
-                @click="toggleView(part, view)"
+                :aria-pressed="row.views.includes(view)"
+                @click="toggleView(row, view)"
               >
                 {{ t(`player.score.view.${view}`) }}
               </button>
@@ -365,8 +377,8 @@ useEventListener(globalThis, 'beforeunload', (event: BeforeUnloadEvent) => {
             <label class="score-part__hidden">
               <input
                 type="checkbox"
-                :checked="Boolean(partSetting(part.index).hidden)"
-                @change="setPart(part.index, { hidden: ($event.target as HTMLInputElement).checked })"
+                :checked="Boolean(row.setting.hidden)"
+                @change="setPart(row.info.index, { hidden: ($event.target as HTMLInputElement).checked })"
               >
               {{ t('scoreEditor.hidden') }}
             </label>
@@ -384,7 +396,6 @@ useEventListener(globalThis, 'beforeunload', (event: BeforeUnloadEvent) => {
           :source="previewSource"
           :part-index="previewPart"
           :views="previewViews"
-          :sync="[]"
           @parts="partInfos = $event; previewError = ''"
           @error="previewError = $event"
         />

@@ -3,14 +3,15 @@ import type { ScoreFormat, ScoreSyncPoint, ScoreView as ScoreViewKind } from '..
 import type { ScorePartInfo } from './scoreParts'
 import * as alphaTab from '@coderline/alphatab'
 import bravuraUrl from '@coderline/alphatab/font/Bravura.woff2?url'
-import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { useRafFn } from '@vueuse/core'
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { usePlaybackClock } from '../../composables/usePlaybackClock'
 import { usePlaybackControls } from '../../composables/usePlaybackControls'
 import { usePlayerState } from '../../composables/usePlayerState'
 import { describeParts, loadScore, staffViews } from './scoreParts'
 
-// Draws one part of a score with alphaTab, which this component is the only importer of, so
-// the library and its font load only when a score is first shown. With `follow`, the cursor
+// Draws one part of a score with alphaTab, which is split into its own chunk (vite.config.ts),
+// so the library and its font load only when a score is first shown. With `follow`, the cursor
 // runs with the track's audio: alphaTab is told the time and asks the player to seek, play
 // and pause, which keeps one clock for lyrics and score alike.
 
@@ -20,7 +21,7 @@ const props = defineProps<{
   partIndex: number
   /** Views to draw the part in; null leaves the source's own. */
   views: ScoreViewKind[] | null
-  sync: ScoreSyncPoint[]
+  sync?: ScoreSyncPoint[]
   /** Run the cursor with the track's audio. */
   follow?: boolean
   /** Clicking a bar marks where it starts (`mark`) instead of seeking there. */
@@ -37,8 +38,8 @@ alphaTab.Logger.logLevel = alphaTab.LogLevel.None
 
 const scrollElement = ref<HTMLDivElement | null>(null)
 const surface = ref<HTMLDivElement | null>(null)
-const api = shallowRef<alphaTab.AlphaTabApi | null>(null)
-const score = shallowRef<alphaTab.model.Score | null>(null)
+let api: alphaTab.AlphaTabApi | null = null
+let score: alphaTab.model.Score | null = null
 const isRendering = ref(false)
 
 const { isPlaying, currentTime, duration } = usePlayerState()
@@ -50,12 +51,12 @@ const ink = '#f4f4f5'
 const faint = 'rgba(244, 244, 245, 0.45)'
 
 function externalOutput(): alphaTab.synth.IExternalMediaSynthOutput | null {
-  const output = api.value?.player?.output as alphaTab.synth.IExternalMediaSynthOutput | undefined
+  const output = api?.player?.output as alphaTab.synth.IExternalMediaSynthOutput | undefined
   return output && 'updatePosition' in output ? output : null
 }
 
 function applySync(target: alphaTab.model.Score): void {
-  target.applyFlatSyncPoints(props.sync.map(point => ({
+  target.applyFlatSyncPoints((props.sync ?? []).map(point => ({
     barIndex: point.bar,
     barPosition: point.position,
     barOccurence: point.occurrence,
@@ -63,13 +64,21 @@ function applySync(target: alphaTab.model.Score): void {
   })))
 }
 
+// What was last drawn, so the same part in the same views isn't drawn twice.
+let drawn: { score: alphaTab.model.Score, track: number, views: string } | null = null
+
 function render(): void {
-  const instance = api.value
-  const current = score.value
+  const instance = api
+  const current = score
   const track = current?.tracks[props.partIndex] ?? current?.tracks[0]
   if (!instance || !current || !track) {
     return
   }
+  const views = props.views?.join(',') ?? ''
+  if (drawn?.score === current && drawn.track === track.index && drawn.views === views) {
+    return
+  }
+  drawn = { score: current, track: track.index, views }
   if (props.views) {
     for (const staff of track.staves) {
       const views = staffViews(staff, props.views)
@@ -83,20 +92,22 @@ function render(): void {
   instance.renderScore(current, [track.index])
 }
 
-function load(): void {
+async function load(): Promise<void> {
   let loaded: alphaTab.model.Score
   try {
-    loaded = loadScore(props.format, props.source, api.value!.settings)
+    loaded = loadScore(props.format, props.source, api!.settings)
   }
   catch (error) {
-    score.value = null
+    score = null
     emit('error', error instanceof Error ? error.message : String(error))
     return
   }
   // The source's own display, kept before any view chosen here overwrites it.
   emit('parts', describeParts(loaded))
   applySync(loaded)
-  score.value = loaded
+  score = loaded
+  // Drawn once the parts are known, so the part the panel picks from them is the first drawn.
+  await nextTick()
   render()
 }
 
@@ -106,17 +117,7 @@ function pushPosition(): void {
   externalOutput()?.updatePosition(readTime() * 1000)
 }
 
-let frame = 0
-function tick(): void {
-  pushPosition()
-  frame = isPlaying.value ? requestAnimationFrame(tick) : 0
-}
-
-function startTicking(): void {
-  if (!frame) {
-    tick()
-  }
-}
+const ticker = useRafFn(pushPosition, { immediate: false })
 
 onMounted(() => {
   const instance = new alphaTab.AlphaTabApi(surface.value!, {
@@ -150,7 +151,7 @@ onMounted(() => {
       scrollOffsetY: -40,
     },
   })
-  api.value = instance
+  api = instance
 
   instance.renderFinished.on(() => {
     isRendering.value = false
@@ -182,7 +183,6 @@ onMounted(() => {
       pause: () => {},
     }
     pushPosition()
-    startTicking()
   })
   instance.beatMouseDown.on((beat) => {
     if (props.marking) {
@@ -199,27 +199,28 @@ onMounted(() => {
       }
     }
   })
-  load()
+  void load()
 })
 
 watch([() => props.format, () => props.source], load)
 watch([() => props.partIndex, () => props.views?.join(',')], render)
 watch(() => JSON.stringify(props.sync), () => {
-  if (score.value) {
-    applySync(score.value)
-    api.value?.updateSyncPoints()
+  if (score) {
+    applySync(score)
+    api?.updateSyncPoints()
     pushPosition()
   }
 })
 watch(isPlaying, (playing) => {
   if (playing) {
-    startTicking()
+    ticker.resume()
   }
   else {
+    ticker.pause()
     // A paused cursor still moves with seeks.
     pushPosition()
   }
-})
+}, { immediate: true })
 watch(currentTime, () => {
   if (!isPlaying.value) {
     pushPosition()
@@ -227,10 +228,8 @@ watch(currentTime, () => {
 })
 
 onBeforeUnmount(() => {
-  cancelAnimationFrame(frame)
-  frame = 0
-  api.value?.destroy()
-  api.value = null
+  api?.destroy()
+  api = null
 })
 </script>
 

@@ -1,14 +1,16 @@
 import type { TrackScoreRow } from '../db/schema.js'
 import type { ScoreFormat, ScorePart, ScoreSyncPoint } from './schema.js'
 import { randomUUID } from 'node:crypto'
-import { asc, eq } from 'drizzle-orm'
+import { asc, eq, getTableColumns, max } from 'drizzle-orm'
 import { __db as db } from '../db/index.js'
 import { queryAll, queryGet, queryRun } from '../db/query.js'
 import * as schema from '../db/schema.js'
 import { recordChange } from '../sync/changeLog.js'
+import { inspectScore } from './inspect.js'
 import { normalizeParts, normalizeSync } from './schema.js'
 
-// A track's scores, read and written. Every write is recorded for sync, as tracks are.
+// A track's scores, read and written. A source is read with alphaTab before it is kept, so one
+// that won't draw is turned away (ScoreParseError). Every write is recorded for sync, as tracks are.
 
 export interface TrackScore {
   id: string
@@ -25,7 +27,7 @@ export interface TrackScore {
 
 export type TrackScoreInfo = Omit<TrackScore, 'source'>
 
-export function scoreFromRow(row: TrackScoreRow): TrackScore {
+function scoreFromRow<Row extends Omit<TrackScoreRow, 'source'>>(row: Row): Omit<Row, 'format' | 'parts' | 'sync'> & TrackScoreInfo {
   return {
     ...row,
     format: row.format as ScoreFormat,
@@ -35,28 +37,25 @@ export function scoreFromRow(row: TrackScoreRow): TrackScore {
 }
 
 const t = schema.trackScores
-const { source: _source, ...infoColumns } = {
-  id: t.id,
-  trackId: t.trackId,
-  name: t.name,
-  format: t.format,
-  source: t.source,
-  parts: t.parts,
-  sync: t.sync,
-  sortOrder: t.sortOrder,
-  createdAt: t.createdAt,
-  updatedAt: t.updatedAt,
-}
+const { source: _source, ...infoColumns } = getTableColumns(t)
+const byOrder = [asc(t.sortOrder), asc(t.createdAt)]
 
 /** A track's scores without their sources, in the order they are listed. */
 export async function listTrackScores(trackId: string): Promise<TrackScoreInfo[]> {
-  const rows = await queryAll<Array<Omit<TrackScoreRow, 'source'>>>(db.select(infoColumns).from(t).where(eq(t.trackId, trackId)).orderBy(asc(t.sortOrder), asc(t.createdAt)))
-  return rows.map(row => ({
-    ...row,
-    format: row.format as ScoreFormat,
-    parts: JSON.parse(row.parts) as ScorePart[],
-    sync: JSON.parse(row.sync) as ScoreSyncPoint[],
-  }))
+  const rows = await queryAll<Array<Omit<TrackScoreRow, 'source'>>>(db.select(infoColumns).from(t).where(eq(t.trackId, trackId)).orderBy(...byOrder))
+  return rows.map(scoreFromRow)
+}
+
+/** A track's scores with their sources, in the order they are listed. */
+export async function listTrackScoresWithSources(trackId: string): Promise<TrackScore[]> {
+  const rows = await queryAll<TrackScoreRow[]>(db.select().from(t).where(eq(t.trackId, trackId)).orderBy(...byOrder))
+  return rows.map(scoreFromRow)
+}
+
+/** The track a score belongs to, without reading its source. */
+export async function scoreTrackId(id: string): Promise<string | undefined> {
+  const row = await queryGet<{ trackId: string } | undefined>(db.select({ trackId: t.trackId }).from(t).where(eq(t.id, id)))
+  return row?.trackId
 }
 
 export async function getTrackScore(id: string): Promise<TrackScore | undefined> {
@@ -71,7 +70,8 @@ export async function createTrackScore(trackId: string, input: {
   parts?: ScorePart[]
   sync?: ScoreSyncPoint[]
 }): Promise<TrackScore> {
-  const existing = await listTrackScores(trackId)
+  inspectScore(input.format, input.source)
+  const last = await queryGet<{ value: number | null } | undefined>(db.select({ value: max(t.sortOrder) }).from(t).where(eq(t.trackId, trackId)))
   const now = Date.now()
   const row: TrackScoreRow = {
     id: randomUUID(),
@@ -81,7 +81,7 @@ export async function createTrackScore(trackId: string, input: {
     source: input.source,
     parts: JSON.stringify(normalizeParts(input.parts ?? [])),
     sync: JSON.stringify(normalizeSync(input.sync ?? [])),
-    sortOrder: Math.max(-1, ...existing.map(score => score.sortOrder)) + 1,
+    sortOrder: (last?.value ?? -1) + 1,
     createdAt: now,
     updatedAt: now,
   }
@@ -98,6 +98,10 @@ export async function updateTrackScore(id: string, patch: {
   sync?: ScoreSyncPoint[]
   sortOrder?: number
 }): Promise<TrackScore | undefined> {
+  const current = await queryGet<TrackScoreRow | undefined>(db.select().from(t).where(eq(t.id, id)))
+  if (!current) {
+    return undefined
+  }
   const values: Partial<TrackScoreRow> = {}
   if (patch.name !== undefined) {
     values.name = patch.name
@@ -117,12 +121,16 @@ export async function updateTrackScore(id: string, patch: {
   if (patch.sortOrder !== undefined) {
     values.sortOrder = patch.sortOrder
   }
-  if (Object.keys(values).length > 0) {
-    values.updatedAt = Date.now()
-    await queryRun(db.update(t).set(values).where(eq(t.id, id)))
-    await recordChange('score', id, { fields: Object.keys(values) })
+  if (Object.keys(values).length === 0) {
+    return scoreFromRow(current)
   }
-  return getTrackScore(id)
+  if (values.source !== undefined || values.format !== undefined) {
+    inspectScore((values.format ?? current.format) as ScoreFormat, values.source ?? current.source)
+  }
+  values.updatedAt = Date.now()
+  await queryRun(db.update(t).set(values).where(eq(t.id, id)))
+  await recordChange('score', id, { fields: Object.keys(values) })
+  return scoreFromRow({ ...current, ...values })
 }
 
 export async function deleteTrackScore(id: string): Promise<void> {

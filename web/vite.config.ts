@@ -108,10 +108,10 @@ export default defineConfig({
         clientsClaim: true,
         globPatterns: ['**/*.{js,css,html,svg,png,woff2,json}'],
         // Sheet music is drawn by alphaTab, some 1.3 MB with its font, and loaded only when a
-        // score is first opened (its chunk is named after scoreParts.ts, its first importer).
+        // score is first opened (its own `alphatab` chunk, named in build below).
         // Precaching it would download it for everyone; it is cached when used instead.
         // alphaTab also emits a worker the player never starts (useWorkers is off).
-        globIgnores: ['**/scoreParts-*.js', '**/alphaTab.worker-*.js', '**/Bravura-*.woff2'],
+        globIgnores: ['**/alphatab-*.js', '**/alphaTab.worker-*.js', '**/Bravura-*.woff2'],
         // Served by the server, not the SPA shell: the API (its reference page
         // included), and the MCP endpoint with the OAuth pages AI tools open.
         navigateFallbackDenylist: [/^\/api\//, /^\/oauth\//, /^\/\.well-known\//, /^\/mcp$/],
@@ -133,7 +133,7 @@ export default defineConfig({
             },
           },
           {
-            urlPattern: /\/assets\/(?:scoreParts-.*\.js|Bravura-.*\.woff2)$/,
+            urlPattern: /\/assets\/(?:alphatab-.*\.js|Bravura-.*\.woff2)$/,
             handler: 'CacheFirst',
             options: {
               cacheName: 'sheet-music',
@@ -187,6 +187,12 @@ export default defineConfig({
     rolldownOptions: {
       checks: {
         pluginTimings: false,
+      },
+      output: {
+        // A fixed name, so the PWA rules above find alphaTab whichever files import it.
+        codeSplitting: {
+          groups: [{ name: 'alphatab', test: /[\\/]node_modules[\\/]@coderline[\\/]alphatab[\\/]/ }],
+        },
       },
     },
   },

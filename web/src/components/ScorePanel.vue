@@ -6,6 +6,7 @@ import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { usePlaybackClock } from '../composables/usePlaybackClock'
 import { useScore, useScoreMutations } from '../composables/useScores'
+import { toggledViews, viewsFor } from './score/scoreFiles'
 
 // One score in the player: which part, drawn how, following the track. alphaTab comes in with
 // the score view the first time a score is opened. Clicking bars while "align" is on pins
@@ -24,8 +25,6 @@ const readTime = usePlaybackClock()
 const { update } = useScoreMutations()
 const score = useScore(() => props.trackId, () => props.info.id)
 
-const viewOrder: ScoreView[] = ['numbered', 'score', 'tabs']
-
 // What was last picked on this device for each score; the score's own settings otherwise.
 const choices = useStorage<Record<string, { part?: number, views?: ScoreView[] }>>('audoria:score-choices', {})
 const choice = computed(() => choices.value[props.info.id] ?? {})
@@ -43,9 +42,11 @@ watch(() => props.info.id, () => {
   isMarking.value = false
 })
 
+const settings = computed(() => new Map(props.info.parts.map(setting => [setting.index, setting])))
+
 const visibleParts = computed(() => partInfos.value
-  .filter(part => !props.info.parts.find(setting => setting.index === part.index)?.hidden)
-  .map(part => ({ ...part, label: props.info.parts.find(setting => setting.index === part.index)?.label || part.name })))
+  .filter(part => !settings.value.get(part.index)?.hidden)
+  .map(part => ({ ...part, label: settings.value.get(part.index)?.label || part.name })))
 
 const partIndex = computed(() => {
   const picked = choice.value.part
@@ -55,10 +56,10 @@ const partIndex = computed(() => {
 const currentPart = computed(() => partInfos.value.find(part => part.index === partIndex.value))
 
 const views = computed<ScoreView[] | null>(() => choice.value.views
-  ?? props.info.parts.find(setting => setting.index === partIndex.value)?.views
+  ?? settings.value.get(partIndex.value)?.views
   ?? null)
 
-const shownViews = computed(() => views.value ?? currentPart.value?.sourceViews ?? ['score'])
+const shownViews = computed<ScoreView[]>(() => views.value ?? currentPart.value?.sourceViews ?? ['score'])
 
 function pick(next: { part?: number, views?: ScoreView[] }): void {
   choices.value = { ...choices.value, [props.info.id]: { ...choice.value, ...next } }
@@ -70,10 +71,9 @@ function pickPart(index: number): void {
 }
 
 function toggleView(view: ScoreView): void {
-  const current = shownViews.value
-  const next = current.includes(view) ? current.filter(item => item !== view) : [...current, view]
-  if (next.length > 0) {
-    pick({ views: viewOrder.filter(item => next.includes(item)) })
+  const next = toggledViews(shownViews.value, view)
+  if (next) {
+    pick({ views: next })
   }
 }
 
@@ -121,7 +121,7 @@ function mark(point: Omit<ScoreSyncPoint, 'ms'>): void {
         :aria-label="t('player.score.views')"
       >
         <button
-          v-for="view in viewOrder.filter(item => item !== 'tabs' || currentPart?.stringed)"
+          v-for="view in viewsFor(currentPart.stringed)"
           :key="view"
           type="button"
           class="segmented__option"

@@ -159,6 +159,8 @@ const shownScore = computed(() => {
   }
   return scores.value.find(score => score.id === picked) ?? (hasLyrics.value ? null : scores.value[0] ?? null)
 })
+// Lyrics and their tools stand aside while a score is shown.
+const showsLyricTools = computed(() => hasLyrics.value && !shownScore.value)
 
 function showPanel(panel: string): void {
   const trackId = currentTrack.value?.id
@@ -396,7 +398,7 @@ watch([resolvedCurrentTrackId, isTimeSynced], () => {
       />
       <!-- Lyric tools open beside their toggle; on their own row where the strip is too narrow -->
       <div
-        v-if="currentTrack && hasLyrics && !shownScore && isLyricsToolbarOpen && !isGuest"
+        v-if="currentTrack && showsLyricTools && isLyricsToolbarOpen && !isGuest"
         class="lyrics-toolbar"
       >
         <!-- One control in three cells: step back, the amount, step forward. -->
@@ -494,7 +496,7 @@ watch([resolvedCurrentTrackId, isTimeSynced], () => {
           @click="toggleFurigana"
         />
         <IconButton
-          v-if="currentTrack && hasLyrics && !shownScore && !isGuest"
+          v-if="currentTrack && showsLyricTools && !isGuest"
           icon="i-jannchie-sliders"
           :active="isLyricsToolbarOpen"
           :aria-label="isLyricsToolbarOpen ? t('player.lyrics.hideTools') : t('player.lyrics.showTools')"
@@ -601,145 +603,144 @@ watch([resolvedCurrentTrackId, isTimeSynced], () => {
           :can-edit="!isGuest"
         />
 
-        <p
-          v-if="lyricError && !shownScore"
-          class="lyrics-error"
-          role="alert"
-        >
-          {{ lyricError }}
-        </p>
-
-        <div
-          v-if="!shownScore"
-          class="lyrics-wrapper"
-        >
-          <div
-            v-if="isTimeSynced && parsed"
-            ref="lyricsContainer"
-            class="lyrics-scroll"
-            :class="{ 'lyrics-scroll--dragging': isLyricsDragging }"
+        <template v-else>
+          <p
+            v-if="lyricError"
+            class="lyrics-error"
+            role="alert"
           >
-            <div class="lyrics-pad">
-              <div
-                v-for="(line, i) in parsed"
-                :key="i"
-                :role="line.text ? 'button' : undefined"
-                :tabindex="line.text ? 0 : -1"
-                :aria-hidden="line.text ? undefined : 'true'"
-                :data-lyric-index="i"
-                class="lyric-line"
-                :class="{
-                  'lyric-line--word-timed': line.wordTimed,
-                  'lyric-line--active': i === currentLineIndex,
-                  'lyric-line--blank': !line.text,
-                }"
-                :aria-label="t('player.playFromTime', { time: formatPlaybackTime(line.time) })"
-                :aria-current="i === currentLineIndex ? 'true' : undefined"
-                @click="handleLyricClick(line)"
-                @keydown.enter.self.prevent="handleLyricClick(line)"
-                @keydown.space.self.prevent="handleLyricClick(line)"
-              >
-                <span
-                  class="lyric-text"
-                  :lang="lyricLang(line.text)"
+            {{ lyricError }}
+          </p>
+
+          <div class="lyrics-wrapper">
+            <div
+              v-if="isTimeSynced && parsed"
+              ref="lyricsContainer"
+              class="lyrics-scroll"
+              :class="{ 'lyrics-scroll--dragging': isLyricsDragging }"
+            >
+              <div class="lyrics-pad">
+                <div
+                  v-for="(line, i) in parsed"
+                  :key="i"
+                  :role="line.text ? 'button' : undefined"
+                  :tabindex="line.text ? 0 : -1"
+                  :aria-hidden="line.text ? undefined : 'true'"
+                  :data-lyric-index="i"
+                  class="lyric-line"
+                  :class="{
+                    'lyric-line--word-timed': line.wordTimed,
+                    'lyric-line--active': i === currentLineIndex,
+                    'lyric-line--blank': !line.text,
+                  }"
+                  :aria-label="t('player.playFromTime', { time: formatPlaybackTime(line.time) })"
+                  :aria-current="i === currentLineIndex ? 'true' : undefined"
+                  @click="handleLyricClick(line)"
+                  @keydown.enter.self.prevent="handleLyricClick(line)"
+                  @keydown.space.self.prevent="handleLyricClick(line)"
                 >
-                  <template
-                    v-for="chunk in lineLayouts[i]"
-                    :key="chunk.index"
+                  <span
+                    class="lyric-text"
+                    :lang="lyricLang(line.text)"
                   >
-                    <ruby
-                      v-if="chunk.segment.ruby || isRubyEditable(chunk.segment)"
-                      class="lyric-ruby"
-                      :class="{
-                        'lyric-ruby--editable': isRubyEditable(chunk.segment),
-                        'lyric-ruby--explicit': isFuriganaEditing && chunk.segment.explicit,
-                      }"
-                      @click="handleRubyClick($event, line.id, chunk.index, chunk.segment)"
-                    ><span
-                      v-for="(piece, k) in chunk.pieces"
-                      :key="k"
-                      class="lyric-word"
-                      :data-begin="piece.begin"
-                      :data-end="piece.end"
-                    >{{ piece.text }}</span><rt
-                      v-if="chunk.rubyPieces && !isEditingReading(line.id, chunk.index)"
-                    ><span
-                      v-for="(beat, k) in chunk.rubyPieces"
-                      :key="k"
-                      class="lyric-word"
-                      :data-begin="beat.begin"
-                      :data-end="beat.end"
-                    >{{ beat.text }}</span></rt><rt
-                      v-else
-                      class="lyric-word"
-                      :data-begin="chunk.begin"
-                      :data-end="chunk.end"
-                    ><input
-                      v-if="isEditingReading(line.id, chunk.index)"
-                      v-model="editingReadingValue"
-                      class="lyric-ruby-input"
-                      :aria-label="t('player.lyrics.readingFor', { text: chunk.segment.text })"
-                      @click.stop
-                      @keydown.stop
-                      @keydown.enter="handleReadingEnter"
-                      @keydown.esc.prevent="cancelReadingEdit"
-                      @blur="cancelReadingEdit"
-                    ><template v-else>{{ chunk.segment.ruby }}</template></rt></ruby>
-                    <template v-else><span
-                      v-for="(piece, k) in chunk.pieces"
-                      :key="k"
-                      class="lyric-word"
-                      :data-begin="piece.begin"
-                      :data-end="piece.end"
-                    >{{ piece.text }}</span></template>
-                  </template>
-                </span>
-                <span
-                  v-if="line.background.length > 0"
-                  class="lyric-background"
-                  :lang="lyricLang(line.text)"
-                ><span
-                  v-for="(word, k) in line.background"
-                  :key="k"
-                  class="lyric-word"
-                  :data-begin="word.begin"
-                  :data-end="word.end"
-                >{{ word.text }}</span></span>
-                <span
-                  v-for="(translation, j) in line.translations"
-                  :key="j"
-                  class="lyric-translation"
-                >{{ translation }}</span>
+                    <template
+                      v-for="chunk in lineLayouts[i]"
+                      :key="chunk.index"
+                    >
+                      <ruby
+                        v-if="chunk.segment.ruby || isRubyEditable(chunk.segment)"
+                        class="lyric-ruby"
+                        :class="{
+                          'lyric-ruby--editable': isRubyEditable(chunk.segment),
+                          'lyric-ruby--explicit': isFuriganaEditing && chunk.segment.explicit,
+                        }"
+                        @click="handleRubyClick($event, line.id, chunk.index, chunk.segment)"
+                      ><span
+                        v-for="(piece, k) in chunk.pieces"
+                        :key="k"
+                        class="lyric-word"
+                        :data-begin="piece.begin"
+                        :data-end="piece.end"
+                      >{{ piece.text }}</span><rt
+                        v-if="chunk.rubyPieces && !isEditingReading(line.id, chunk.index)"
+                      ><span
+                        v-for="(beat, k) in chunk.rubyPieces"
+                        :key="k"
+                        class="lyric-word"
+                        :data-begin="beat.begin"
+                        :data-end="beat.end"
+                      >{{ beat.text }}</span></rt><rt
+                        v-else
+                        class="lyric-word"
+                        :data-begin="chunk.begin"
+                        :data-end="chunk.end"
+                      ><input
+                        v-if="isEditingReading(line.id, chunk.index)"
+                        v-model="editingReadingValue"
+                        class="lyric-ruby-input"
+                        :aria-label="t('player.lyrics.readingFor', { text: chunk.segment.text })"
+                        @click.stop
+                        @keydown.stop
+                        @keydown.enter="handleReadingEnter"
+                        @keydown.esc.prevent="cancelReadingEdit"
+                        @blur="cancelReadingEdit"
+                      ><template v-else>{{ chunk.segment.ruby }}</template></rt></ruby>
+                      <template v-else><span
+                        v-for="(piece, k) in chunk.pieces"
+                        :key="k"
+                        class="lyric-word"
+                        :data-begin="piece.begin"
+                        :data-end="piece.end"
+                      >{{ piece.text }}</span></template>
+                    </template>
+                  </span>
+                  <span
+                    v-if="line.background.length > 0"
+                    class="lyric-background"
+                    :lang="lyricLang(line.text)"
+                  ><span
+                    v-for="(word, k) in line.background"
+                    :key="k"
+                    class="lyric-word"
+                    :data-begin="word.begin"
+                    :data-end="word.end"
+                  >{{ word.text }}</span></span>
+                  <span
+                    v-for="(translation, j) in line.translations"
+                    :key="j"
+                    class="lyric-translation"
+                  >{{ translation }}</span>
+                </div>
               </div>
             </div>
-          </div>
 
-          <div
-            v-else-if="hasLyrics"
-            ref="lyricsContainer"
-            class="lyrics-scroll"
-            :class="{ 'lyrics-scroll--dragging': isLyricsDragging }"
-          >
-            <p class="lyrics-plain">
-              {{ plainText }}
-            </p>
-          </div>
+            <div
+              v-else-if="hasLyrics"
+              ref="lyricsContainer"
+              class="lyrics-scroll"
+              :class="{ 'lyrics-scroll--dragging': isLyricsDragging }"
+            >
+              <p class="lyrics-plain">
+                {{ plainText }}
+              </p>
+            </div>
 
-          <div
-            v-else
-            class="lyrics-empty"
-          >
-            <span class="empty-icon">
-              <span
-                class="i-jannchie-text"
-                aria-hidden="true"
-              />
-            </span>
-            <p class="lyrics-empty__text">
-              {{ t('player.noLyricsAvailable') }}
-            </p>
+            <div
+              v-else
+              class="lyrics-empty"
+            >
+              <span class="empty-icon">
+                <span
+                  class="i-jannchie-text"
+                  aria-hidden="true"
+                />
+              </span>
+              <p class="lyrics-empty__text">
+                {{ t('player.noLyricsAvailable') }}
+              </p>
+            </div>
           </div>
-        </div>
+        </template>
       </div>
     </div>
 

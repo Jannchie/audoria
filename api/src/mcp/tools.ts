@@ -23,8 +23,8 @@ import {
 } from '../db/index.js'
 import { lyricsColumnsFromEdit } from '../lyrics/store.js'
 import { inspectScore, ScoreParseError } from '../scores/inspect.js'
-import { SCORE_SOURCE_MAX, scoreFormats } from '../scores/schema.js'
-import { createTrackScore, deleteTrackScore, getTrackScore, listTrackScores, updateTrackScore } from '../scores/store.js'
+import { SCORE_SOURCE_MAX } from '../scores/schema.js'
+import { createTrackScore, deleteTrackScore, getTrackScore, listTrackScores, listTrackScoresWithSources, updateTrackScore } from '../scores/store.js'
 
 // The library as MCP tools: finding tracks, fixing their details and lyrics,
 // and keeping playlists. Every write goes through the same functions as the
@@ -252,8 +252,7 @@ export function createLibraryServer(): McpServer {
       return failure(`No track ${trackId}`)
     }
     const scores = []
-    for (const info of await listTrackScores(trackId)) {
-      const score = (await getTrackScore(info.id))!
+    for (const score of await listTrackScoresWithSources(trackId)) {
       let parts: Array<{ index: number, name: string, tab: boolean }> = []
       try {
         parts = inspectScore(score.format, score.source).parts.map(part => ({ index: part.index, name: part.name, tab: part.stringed }))
@@ -274,10 +273,15 @@ export function createLibraryServer(): McpServer {
     if (!score) {
       return failure(`No score ${scoreId}`)
     }
-    if (score.format === 'file') {
-      return result({ id: score.id, trackId: score.trackId, name: score.name, format: score.format, source: null, note: 'A binary file (Guitar Pro or .mxl); its source is not shown' })
-    }
-    return result({ id: score.id, trackId: score.trackId, name: score.name, format: score.format, source: score.source })
+    const file = score.format === 'file'
+    return result({
+      id: score.id,
+      trackId: score.trackId,
+      name: score.name,
+      format: score.format,
+      source: file ? null : score.source,
+      ...(file && { note: 'A binary file (Guitar Pro or .mxl); its source is not shown' }),
+    })
   })
 
   server.registerTool('set_score', {
@@ -287,7 +291,7 @@ export function createLibraryServer(): McpServer {
       trackId: z.string().min(1),
       scoreId: z.string().min(1).optional(),
       name: z.string().trim().min(1).max(200).optional(),
-      format: z.enum(scoreFormats.filter(format => format !== 'file') as ['alphatex', 'musicxml']).optional(),
+      format: z.enum(['alphatex', 'musicxml']).optional(),
       source: z.string().min(1).max(SCORE_SOURCE_MAX).nullable().optional(),
     },
   }, async ({ trackId, scoreId, name, format, source }) => {
@@ -305,21 +309,18 @@ export function createLibraryServer(): McpServer {
     if (!existing && (!name || !format || !source)) {
       return failure('A new score needs a name, a format and a source')
     }
-    if (source || format) {
-      try {
-        inspectScore(format ?? existing!.format, source ?? existing!.source)
-      }
-      catch (error) {
-        if (error instanceof ScoreParseError) {
-          return failure(`The score can't be read:\n${error.message}`)
-        }
-        throw error
-      }
+    try {
+      const score = existing
+        ? await updateTrackScore(existing.id, { name, format, source: source ?? undefined })
+        : await createTrackScore(trackId, { name: name!, format: format!, source: source! })
+      return result({ id: score!.id, name: score!.name })
     }
-    const score = existing
-      ? await updateTrackScore(existing.id, { name, format, source: source ?? undefined })
-      : await createTrackScore(trackId, { name: name!, format: format!, source: source! })
-    return result({ id: score!.id, name: score!.name })
+    catch (error) {
+      if (error instanceof ScoreParseError) {
+        return failure(`The score can't be read:\n${error.message}`)
+      }
+      throw error
+    }
   })
 
   server.registerTool('list_playlists', {

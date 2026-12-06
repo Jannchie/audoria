@@ -15,13 +15,9 @@ export interface ScorePartInfo {
   name: string
   /** Fretted with a tuning, so it can be shown as tab. */
   stringed: boolean
-  /** General MIDI program, which says what instrument the part is for. */
-  program: number
-  percussion: boolean
 }
 
 export interface ScoreInfo {
-  title: string
   parts: ScorePartInfo[]
   bars: number
 }
@@ -80,14 +76,11 @@ export function inspectScore(format: ScoreFormat, source: string): ScoreInfo {
     throw new ScoreParseError('The score has no notes')
   }
   return {
-    title: score.title,
     bars: score.masterBars.length,
     parts: score.tracks.map(track => ({
       index: track.index,
       name: track.name,
       stringed: track.staves.some(staff => staff.isStringed),
-      program: track.playbackInfo.program,
-      percussion: track.staves.some(staff => staff.isPercussion),
     })),
   }
 }
