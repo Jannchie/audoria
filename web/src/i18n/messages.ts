@@ -293,6 +293,7 @@ export const messages = {
       inPlaylists: 'In: {names}',
       sort: {
         label: 'Sort',
+        relevance: 'Best match',
         manual: 'Custom order',
         addedDesc: 'Recently added',
         nameAsc: 'Name (A–Z)',
@@ -847,6 +848,7 @@ export const messages = {
       sort: {
         label: '並び替え',
         manual: 'カスタム順',
+        relevance: '関連度順',
         addedDesc: '最近追加',
         nameAsc: '名前（A-Z）',
         nameDesc: '名前（Z-A）',
@@ -1401,6 +1403,7 @@ export const messages = {
         label: '排序',
         manual: '自定义顺序',
         addedDesc: '最近添加',
+        relevance: '最相关',
         nameAsc: '名称（A-Z）',
         nameDesc: '名称（Z-A）',
         artistAsc: '艺术家（A-Z）',

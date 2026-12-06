@@ -41,6 +41,8 @@ const props = defineProps<{
   showSource?: boolean
   /** Names of the playlists the track is in, for the list that shows them. */
   playlistNames?: string[]
+  /** The lyric line a search found the track by: it shows why the track is listed. */
+  lyricLine?: string | null
 }>()
 
 const emit = defineEmits<{
@@ -139,7 +141,21 @@ function openMore(event: MouseEvent): void {
           :title="source.label"
           aria-hidden="true"
         />
-        <span class="track-row__artist-name">{{ track.artists || track.filename }}</span>
+        <span
+          class="track-row__artist-name"
+          :class="{ 'has-lyric': lyricLine }"
+        >{{ track.artists || track.filename }}</span>
+        <!-- Where there is no album column, the found line takes the artist's place. -->
+        <span
+          v-if="lyricLine"
+          class="track-row__artist-lyric"
+        >
+          <span
+            class="i-jannchie-quote"
+            aria-hidden="true"
+          />
+          {{ lyricLine }}
+        </span>
         <!-- On a desktop that syncs: the audio is on the server only, so it plays online. -->
         <span
           v-if="track.availableOffline === false"
@@ -150,7 +166,21 @@ function openMore(event: MouseEvent): void {
       </p>
     </div>
 
-    <span class="track-row__album">{{ track.album }}</span>
+    <span
+      v-if="lyricLine"
+      class="track-row__album track-row__album--lyric"
+      :title="lyricLine"
+    >
+      <span
+        class="i-jannchie-quote"
+        aria-hidden="true"
+      />
+      {{ lyricLine }}
+    </span>
+    <span
+      v-else
+      class="track-row__album"
+    >{{ track.album }}</span>
 
     <div class="track-row__info">
       <span
@@ -291,6 +321,23 @@ function openMore(event: MouseEvent): void {
   text-overflow: ellipsis;
 }
 
+.track-row__artist-name.has-lyric {
+  display: none;
+}
+
+.track-row__artist-lyric {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.track-row__artist-lyric > [class*='i-'],
+.track-row__album--lyric > [class*='i-'] {
+  margin-right: 0.25em;
+  font-size: 0.875em;
+  color: var(--text-3);
+}
+
 .track-row__album,
 .track-row__info {
   display: none;
@@ -335,6 +382,14 @@ function openMore(event: MouseEvent): void {
     color: var(--text-2);
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .track-row__artist-name.has-lyric {
+    display: inline;
+  }
+
+  .track-row__artist-lyric {
+    display: none;
   }
 }
 

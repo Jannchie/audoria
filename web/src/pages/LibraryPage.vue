@@ -19,6 +19,7 @@ import { usePlayerState } from '../composables/usePlayerState'
 import { usePlaylistsQuery } from '../composables/usePlaylists'
 import { useTrackContextMenu } from '../composables/useTrackContextMenu'
 import { sortTracks, TRACK_SORT_KEYS } from '../composables/useTrackSort'
+import { searchTracks } from '../utils/trackSearch'
 
 const librarySearchStateKey = 'audoria.library-search'
 const librarySortStateKey = 'audoria.library-sort'
@@ -27,8 +28,34 @@ const { t } = useI18n()
 const { isGuest } = useAuth()
 const features = useFeatures()
 const sortKey = ref<TrackSortKey>((globalThis.sessionStorage.getItem(librarySortStateKey) ?? 'addedDesc') as TrackSortKey)
+
+const search = ref(globalThis.sessionStorage.getItem(librarySearchStateKey) ?? '')
+const isSearching = computed(() => search.value.trim().length > 0)
+
+// Search results come best match first. Another order can be picked for them
+// without touching the order the whole library is kept in, and each new
+// search starts again from the best match.
+type LibrarySortKey = TrackSortKey | 'relevance'
+const searchSortKey = ref<LibrarySortKey>('relevance')
+watch(isSearching, (now) => {
+  if (now) {
+    searchSortKey.value = 'relevance'
+  }
+})
+const activeSort = computed<LibrarySortKey>({
+  get: () => isSearching.value ? searchSortKey.value : sortKey.value,
+  set: (value) => {
+    if (isSearching.value) {
+      searchSortKey.value = value
+    }
+    else if (value !== 'relevance') {
+      sortKey.value = value
+    }
+  },
+})
+
 const { data: tracks, isPending, isError, error } = useMusicQuery(
-  computed(() => sortKey.value === 'manual' ? 'manual' : undefined),
+  computed(() => activeSort.value === 'manual' ? 'manual' : undefined),
 )
 const { data: playlists } = usePlaylistsQuery()
 const deleteMutation = useDeleteMusic()
@@ -37,9 +64,10 @@ const { currentTrackId, isPlaying, selectTrack, setPlaying } = usePlayerState()
 const { buildItems } = useTrackContextMenu()
 const { openFromEvent, openFromAnchor } = useContextMenu()
 
-const sortOptions = computed(() => TRACK_SORT_KEYS.map(key => ({ value: key, label: t(`library.sort.${key}`) })))
-
-const search = ref(globalThis.sessionStorage.getItem(librarySearchStateKey) ?? '')
+const sortOptions = computed(() => {
+  const keys: LibrarySortKey[] = isSearching.value ? ['relevance', ...TRACK_SORT_KEYS] : [...TRACK_SORT_KEYS]
+  return keys.map(key => ({ value: key, label: t(`library.sort.${key}`) }))
+})
 
 watch(search, (value) => {
   globalThis.sessionStorage.setItem(librarySearchStateKey, value)
@@ -69,7 +97,7 @@ function playlistNamesFor(track: Music): string[] {
   return names
 }
 
-const isManualOrder = computed(() => sortKey.value === 'manual')
+const isManualOrder = computed(() => activeSort.value === 'manual')
 // Reordering is a write, so guests only get the manual order to read.
 const canReorder = computed(() => isManualOrder.value && !isGuest.value)
 
@@ -80,23 +108,26 @@ const { draggingId, dropPosition, withPendingOrder, onDragStart, onDragOver, onD
   { enabled: canReorder },
 )
 
+// Title, artists, album, file name, source, lyrics and the playlists a track
+// is in are all searched; see utils/trackSearch for how matches are ranked.
+const searchHits = computed(() => isSearching.value
+  ? searchTracks(withPendingOrder(tracks.value ?? []), search.value, { playlistNames: playlistNamesFor })
+  : null)
+
 const filteredTracks = computed(() => {
-  const keyword = search.value.trim().toLowerCase()
-  const base = withPendingOrder(tracks.value ?? [])
-  const searched = keyword
-    ? base.filter((item: Music) => {
-        const searchable = [item.filename, item.title, item.artists, item.album]
-          .filter(Boolean)
-          .join(' ')
-          .toLowerCase()
-        return searchable.includes(keyword)
-      })
-    : base
-  return sortTracks(searched, sortKey.value)
+  const hits = searchHits.value
+  if (!hits) {
+    return sortTracks(withPendingOrder(tracks.value ?? []), sortKey.value)
+  }
+  const found = hits.map(hit => hit.track)
+  return activeSort.value === 'relevance' ? found : sortTracks(found, activeSort.value)
 })
 
+const lyricLines = computed(() => new Map((searchHits.value ?? [])
+  .filter(hit => hit.lyricLine)
+  .map(hit => [hit.track.id, hit.lyricLine])))
+
 const totalCount = computed(() => tracks.value?.length ?? 0)
-const isSearching = computed(() => search.value.trim().length > 0)
 
 const selection = useListSelection(() => filteredTracks.value.map(item => item.id))
 
@@ -247,7 +278,7 @@ function openBatchMenu(anchor: HTMLElement): void {
 
       <ListToolbar
         v-model="search"
-        v-model:sort="sortKey"
+        v-model:sort="activeSort"
         :placeholder="t('library.searchPlaceholder')"
         :sort-label="t('library.sort.label')"
         :sort-options="sortOptions"
@@ -346,6 +377,7 @@ function openBatchMenu(anchor: HTMLElement): void {
           :drop-position="dropPosition(track.id)"
           :busy="isDeleting(track.id)"
           :playlist-names="playlistNamesFor(track)"
+          :lyric-line="lyricLines.get(track.id)"
           :draggable="canReorder"
           show-source
           @click="handleTrackClick(track.id, $event)"
