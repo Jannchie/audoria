@@ -10,6 +10,7 @@ import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi'
 import { Scalar } from '@scalar/hono-api-reference'
 import { getCookie } from 'hono/cookie'
 import { cors } from 'hono/cors'
+import { ErrorSchema } from './apiErrors.js'
 import { abortUploadSession, completeUploadSession, createUploadSession, UploadSessionError, writeUploadChunk } from './chunkedUpload.js'
 import { aiProviderApiKeyEnvNames, config, loadConfig, mergeConfigSources, pickSecretConfigSource, readPersistedConfigSource } from './config.js'
 import { applyConfigOverrides, writePersistedConfigOverrides } from './configOverrides.js'
@@ -200,10 +201,6 @@ const MusicSchema = z.object({
   lastPlayedAt: z.string().datetime().nullable().openapi({ example: '2024-01-03T21:15:00.000Z' }),
   createdAt: z.string().datetime().openapi({ example: '2024-01-01T12:00:00.000Z' }),
 }).openapi('Music')
-
-const ErrorSchema = z.object({
-  message: z.string(),
-})
 
 const PlaylistSchema = z.object({
   id: z.string().openapi({ example: '3d4fe5c7-280f-4b32-bf8d-7571466ae1a3' }),

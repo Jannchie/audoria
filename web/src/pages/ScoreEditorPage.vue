@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import type { ScoreFormat, ScorePart, ScoreView } from '../api/types.gen'
-import type { ScorePartInfo } from '../components/score/scoreParts'
-import { useEventListener, watchDebounced } from '@vueuse/core'
+import type { ScoreFormat, ScorePart, ScorePartInfo, ScoreView } from '@audoria/score-core'
+import { partSetting, partViews, toggledViews, viewsFor, withPartSetting } from '@audoria/score-core'
+import { watchDebounced } from '@vueuse/core'
 import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
-import { readScoreFile, SCORE_FILE_ACCEPT, starterAlphaTex, toggledViews, viewsFor } from '../components/score/scoreFiles'
+import { readScoreFile, SCORE_FILE_ACCEPT, starterAlphaTex } from '../components/score/scoreFiles'
 import { useConfirm } from '../composables/useConfirm'
 import { useMusicQuery } from '../composables/useMusic'
 import { useScore, useScoreMutations } from '../composables/useScores'
@@ -81,24 +81,14 @@ watch([() => stored.data.value, track, scoreId], () => {
   isReady.value = true
 }, { immediate: true })
 
-function partSetting(index: number): ScorePart {
-  return parts.value.find(part => part.index === index) ?? { index }
-}
-
-function setPart(index: number, change: Partial<ScorePart>): void {
-  const next = { ...partSetting(index), ...change }
-  for (const key of Object.keys(next) as Array<keyof ScorePart>) {
-    if (next[key] === undefined || next[key] === '' || next[key] === false) {
-      delete next[key]
-    }
-  }
-  parts.value = [...parts.value.filter(part => part.index !== index), next].sort((a, b) => a.index - b.index)
+function setPart(index: number, change: Partial<Omit<ScorePart, 'index'>>): void {
+  parts.value = withPartSetting(parts.value, index, change)
 }
 
 // Each part with its settings and the views it opens in, as the list shows them.
 const partRows = computed(() => partInfos.value.map((info) => {
-  const setting = partSetting(info.index)
-  return { info, setting, views: setting.views ?? info.sourceViews }
+  const setting = partSetting(parts.value, info.index)
+  return { info, setting, views: partViews(setting, info) }
 }))
 
 function toggleView(row: { info: ScorePartInfo, views: ScoreView[] }, view: ScoreView): void {
@@ -112,7 +102,7 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-const previewViews = computed(() => partSetting(previewPart.value).views ?? null)
+const previewViews = computed(() => partSetting(parts.value, previewPart.value).views ?? null)
 
 const fileInput = ref<HTMLInputElement | null>(null)
 async function importFile(event: Event): Promise<void> {
@@ -132,7 +122,7 @@ async function importFile(event: Event): Promise<void> {
 }
 
 async function convertToAlphaTex(): Promise<void> {
-  const { toAlphaTex } = await import('../components/score/scoreParts')
+  const { toAlphaTex } = await import('@audoria/score-core/alphatab')
   try {
     source.value = toAlphaTex(format.value, source.value)
     format.value = 'alphatex'
@@ -173,6 +163,8 @@ async function deleteScore(): Promise<void> {
   }
   try {
     await remove.mutateAsync({ trackId: trackId.value, scoreId: scoreId.value })
+    // Gone, so nothing is left unsaved to ask about on the way out.
+    baseline.value = current()
     await router.push('/player')
   }
   catch (error) {
@@ -183,69 +175,32 @@ async function deleteScore(): Promise<void> {
 watch([name, format, source, parts], () => {
   justSaved.value = false
 })
-
-useEventListener(globalThis, 'keydown', (event: KeyboardEvent) => {
-  if ((event.ctrlKey || event.metaKey) && event.key === 's') {
-    event.preventDefault()
-    void save()
-  }
-})
-useEventListener(globalThis, 'beforeunload', (event: BeforeUnloadEvent) => {
-  if (isDirty.value) {
-    event.preventDefault()
-  }
-})
 </script>
 
 <template>
   <div class="score-editor-page">
-    <header class="editor-bar">
-      <RouterLink
-        to="/player"
-        class="icon-btn"
-        :aria-label="t('scoreEditor.back')"
-        :title="t('scoreEditor.back')"
-      >
-        <span
-          class="i-jannchie-arrow-left"
-          aria-hidden="true"
-        />
-      </RouterLink>
-      <div class="editor-title">
-        <span class="editor-crumb">{{ t('scoreEditor.title') }}</span>
-        <span
-          class="editor-crumb"
-          aria-hidden="true"
-        >/</span>
-        <h1 class="page-title">
-          {{ track?.title || track?.filename || '' }}
-        </h1>
-      </div>
-      <p
-        class="editor-message"
-        :class="{ 'editor-message--error': message }"
-        :role="message ? 'alert' : undefined"
-      >
-        {{ message || (isDirty ? t('scoreEditor.unsaved') : justSaved ? t('scoreEditor.saved') : '') }}
-      </p>
-      <button
-        v-if="scoreId"
-        type="button"
-        class="btn btn--sm"
-        @click="deleteScore"
-      >
-        {{ t('scoreEditor.delete') }}
-      </button>
-      <button
-        type="button"
-        class="btn btn--primary btn--sm"
-        :disabled="!isDirty || isSaving || !name.trim()"
-        title="Ctrl+S"
-        @click="save"
-      >
-        {{ isSaving ? t('scoreEditor.saving') : t('scoreEditor.save') }}
-      </button>
-    </header>
+    <EditorBar
+      :tool="t('scoreEditor.title')"
+      :title="track?.title || track?.filename || ''"
+      :subtitle="track?.artists ?? ''"
+      :error="message"
+      :dirty="isDirty"
+      :just-saved="justSaved"
+      :saving="isSaving"
+      :can-save="Boolean(name.trim())"
+      @save="save"
+    >
+      <template #actions>
+        <button
+          v-if="scoreId"
+          type="button"
+          class="btn btn--sm"
+          @click="deleteScore"
+        >
+          {{ t('scoreEditor.delete') }}
+        </button>
+      </template>
+    </EditorBar>
 
     <div
       v-if="isReady"
@@ -406,7 +361,7 @@ useEventListener(globalThis, 'beforeunload', (event: BeforeUnloadEvent) => {
       class="empty-state"
     >
       <p class="empty-title">
-        {{ t('scoreEditor.notFound') }}
+        {{ t('editor.notFound') }}
       </p>
     </div>
   </div>
@@ -425,52 +380,6 @@ useEventListener(globalThis, 'beforeunload', (event: BeforeUnloadEvent) => {
   .score-editor-page {
     padding-top: 0;
   }
-}
-
-.editor-bar {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  min-height: 3.25rem;
-  padding: 0.375rem 1rem 0.375rem 0.5rem;
-  border-bottom: 1px solid var(--line);
-  box-sizing: border-box;
-}
-
-.editor-title {
-  display: flex;
-  flex: 0 1 auto;
-  align-items: baseline;
-  gap: 0.5rem;
-  min-width: 4rem;
-  overflow: hidden;
-  white-space: nowrap;
-}
-
-.editor-crumb {
-  font-size: 0.8125rem;
-  color: var(--text-3);
-}
-
-.editor-title .page-title {
-  overflow: hidden;
-  font-size: 0.9375rem;
-  text-overflow: ellipsis;
-}
-
-.editor-message {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  font-size: 0.8125rem;
-  color: var(--text-3);
-  text-align: right;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.editor-message--error {
-  color: var(--danger);
 }
 
 .score-editor {

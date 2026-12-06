@@ -12,6 +12,7 @@ COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
 COPY api/package.json api/package.json
 COPY web/package.json web/package.json
 COPY packages/lyrics-core/package.json packages/lyrics-core/package.json
+COPY packages/score-core/package.json packages/score-core/package.json
 COPY packages/lyrics-editor/package.json packages/lyrics-editor/package.json
 COPY apps/lyrics-editor/package.json apps/lyrics-editor/package.json
 COPY apps/vocal-probe/package.json apps/vocal-probe/package.json
@@ -22,6 +23,7 @@ RUN pnpm install --frozen-lockfile
 COPY . .
 
 RUN pnpm -C packages/lyrics-core build
+RUN pnpm -C packages/score-core build
 RUN pnpm -C web build
 RUN pnpm -C api build
 
@@ -54,6 +56,9 @@ COPY --from=builder /app/api/package.json ./api/package.json
 COPY --from=builder /app/packages/lyrics-core/dist ./packages/lyrics-core/dist
 COPY --from=builder /app/packages/lyrics-core/node_modules ./packages/lyrics-core/node_modules
 COPY --from=builder /app/packages/lyrics-core/package.json ./packages/lyrics-core/package.json
+COPY --from=builder /app/packages/score-core/dist ./packages/score-core/dist
+COPY --from=builder /app/packages/score-core/node_modules ./packages/score-core/node_modules
+COPY --from=builder /app/packages/score-core/package.json ./packages/score-core/package.json
 COPY --from=builder /app/web/package.json ./web/package.json
 COPY docker-entrypoint.sh ./docker-entrypoint.sh
 

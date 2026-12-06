@@ -422,7 +422,6 @@ export type ScorePart = {
      * Shown instead of the name the source gives the part
      */
     label?: string;
-    role?: 'vocal' | 'piano' | 'guitar' | 'bass' | 'drums' | 'strings' | 'winds' | 'other';
     /**
      * Views shown by default; left out, they follow from the instrument
      */

@@ -12,7 +12,7 @@ import {
 import { refreshTrackPlayStats } from '../db/playStats.js'
 import { queryAll, queryGet, queryRun } from '../db/query.js'
 import * as schema from '../db/schema.js'
-import { deleteTrackScore } from '../scores/store.js'
+import { deleteTrackScore, writeSyncedScore } from '../scores/store.js'
 import { deleteUnreferencedObjects, trackObjectRefs } from '../storage.js'
 import { playlistTrackId, recordChange, splitPlaylistTrackId } from './changeLog.js'
 import { trackFileFields, trackPlainFields } from './fields.js'
@@ -269,34 +269,9 @@ async function applyPlayEvent(id: string, fields: EntityState): Promise<void> {
   await refreshTrackPlayStats(trackId)
 }
 
-/** A score is written whole or field by field, the last write of each field winning. */
 async function applyScore(id: string, fields: EntityState): Promise<void> {
-  const values = only(fields, scoreFields) as Partial<schema.TrackScoreRow>
-  const existing = await queryGet(db.select({ id: schema.trackScores.id }).from(schema.trackScores).where(eq(schema.trackScores.id, id)))
-  if (!existing) {
-    if (typeof values.trackId !== 'string' || typeof values.name !== 'string' || typeof values.format !== 'string' || typeof values.source !== 'string') {
-      throw new InvalidOpError(`Score ${id} is new but its push lacks its track, name or source`)
-    }
-    const now = Date.now()
-    await queryRun(db.insert(schema.trackScores).values({
-      parts: '[]',
-      sync: '[]',
-      sortOrder: 0,
-      createdAt: now,
-      updatedAt: now,
-      ...values,
-      id,
-      trackId: values.trackId,
-      name: values.name,
-      format: values.format,
-      source: values.source,
-    }))
-    await recordChange('score', id)
-    return
-  }
-  if (Object.keys(values).length > 0) {
-    await queryRun(db.update(schema.trackScores).set(values).where(eq(schema.trackScores.id, id)))
-    await recordChange('score', id, { fields: Object.keys(values) })
+  if (!await writeSyncedScore(id, only(fields, scoreFields) as Partial<schema.TrackScoreRow>)) {
+    throw new InvalidOpError(`Score ${id} is new but its push lacks its track, name or source`)
   }
 }
 

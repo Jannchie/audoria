@@ -4,7 +4,7 @@ import type { AudioSource, EditorLocale, Stage, VocalsStore } from '@audoria/lyr
 
 import { LyricsTimingEditor, mediaElementSource, prepareSave, toEditorLocale } from '@audoria/lyrics-editor'
 import { useQuery } from '@tanstack/vue-query'
-import { useEventListener, watchDebounced } from '@vueuse/core'
+import { watchDebounced } from '@vueuse/core'
 import { computed, onMounted, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -115,13 +115,6 @@ async function save(): Promise<void> {
   }
 }
 
-useEventListener(globalThis, 'keydown', (event: KeyboardEvent) => {
-  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
-    event.preventDefault()
-    void save()
-  }
-})
-
 // The editor plays the song through its own element, so the main player steps aside.
 const audioEl = ref<HTMLAudioElement | null>(null)
 const audio = shallowRef<AudioSource | null>(null)
@@ -173,72 +166,19 @@ const vocalsStore: VocalsStore = {
       :src="buildDownloadUrl(trackId)"
       preload="auto"
     />
-    <header class="editor-bar">
-      <RouterLink
-        to="/player"
-        class="icon-btn"
-        :aria-label="t('lyricsEditor.back')"
-        :title="t('lyricsEditor.back')"
-      >
-        <span
-          class="i-jannchie-arrow-left"
-          aria-hidden="true"
-        />
-      </RouterLink>
-      <!-- Where you are: the tool, then the song it is open on -->
-      <div class="editor-title">
-        <span class="editor-crumb">{{ t('lyricsEditor.title') }}</span>
-        <span
-          class="editor-crumb editor-crumb--sep"
-          aria-hidden="true"
-        >/</span>
-        <h1 class="page-title">
-          {{ track?.title || track?.filename || '' }}
-        </h1>
-        <span
-          v-if="track?.artists"
-          class="editor-artist"
-        >{{ track.artists }}</span>
-      </div>
-      <p
-        v-if="message"
-        class="editor-message editor-message--error"
-        role="alert"
-      >
-        {{ message }}
-      </p>
-      <p
-        v-else-if="restoredDraft"
-        class="editor-message"
-      >
-        {{ t('lyricsEditor.draftRestored') }}
-      </p>
-      <p
-        v-else-if="isDirty"
-        class="editor-message editor-message--unsaved"
-      >
-        <span
-          class="editor-dot"
-          aria-hidden="true"
-        />
-        {{ t('lyricsEditor.unsaved') }}
-      </p>
-      <p
-        v-else
-        class="editor-message"
-      >
-        {{ justSaved ? t('lyricsEditor.saved') : '' }}
-      </p>
-      <button
-        type="button"
-        class="btn btn--primary btn--sm editor-save"
-        :disabled="!isDirty || updateLyrics.isPending.value"
-        title="Ctrl+S"
-        @click="save"
-      >
-        {{ updateLyrics.isPending.value ? t('lyricsEditor.saving') : t('lyricsEditor.save') }}
-      </button>
-    </header>
+    <EditorBar
+      :tool="t('lyricsEditor.title')"
+      :title="track?.title || track?.filename || ''"
+      :subtitle="track?.artists ?? ''"
+      :error="message"
+      :notice="restoredDraft ? t('lyricsEditor.draftRestored') : ''"
+      :dirty="isDirty"
+      :just-saved="justSaved"
+      :saving="updateLyrics.isPending.value"
+      :can-save="Boolean(doc)"
+      :guard-leave="false"
+      @save="save"
+    />
 
     <LyricsTimingEditor
       v-if="doc && audio && readingsSettled"
@@ -262,7 +202,7 @@ const vocalsStore: VocalsStore = {
         />
       </span>
       <p class="empty-title">
-        {{ t('lyricsEditor.notFound') }}
+        {{ t('editor.notFound') }}
       </p>
     </div>
   </div>
@@ -295,96 +235,7 @@ const vocalsStore: VocalsStore = {
   }
 }
 
-/* One line of chrome: where you are, what state the draft is in, and Save.
-   The editor below is a full-width tool with 1rem margins; the bar keeps to
-   them. */
-.editor-bar {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  min-height: 3.25rem;
-  padding: 0.375rem 1rem 0.375rem calc(1rem - var(--bar-inset));
-  border-bottom: 1px solid var(--line);
-  box-sizing: border-box;
-}
-
-.editor-title {
-  display: flex;
-  flex: 0 1 auto;
-  align-items: baseline;
-  gap: 0.5rem;
-  min-width: 4rem;
-}
-
-.editor-crumb {
-  flex-shrink: 0;
-  font-size: 0.8125rem;
-  color: var(--text-3);
-  white-space: nowrap;
-}
-
-.editor-crumb--sep {
-  color: var(--text-disabled);
-}
-
-.editor-artist {
-  flex: 0 100 auto;
-  overflow: hidden;
-  min-width: 0;
-  font-size: 0.8125rem;
-  color: var(--text-3);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.editor-message {
-  display: flex;
-  flex-shrink: 0;
-  align-items: center;
-  gap: 0.5rem;
-  margin: 0 0 0 auto;
-  font-size: 0.8125rem;
-  color: var(--text-3);
-  text-align: right;
-}
-
-.editor-message--unsaved {
-  color: var(--text-2);
-}
-
-.editor-dot {
-  flex-shrink: 0;
-  width: 0.375rem;
-  height: 0.375rem;
-  border-radius: 50%;
-  background: var(--warning);
-}
-
-.editor-message--error {
-  flex-shrink: 1;
-  color: var(--danger);
-}
-
-/* A phone has room for the song and the draft's state, not the rest. */
-@media (--compact) {
-  .editor-crumb,
-  .editor-artist {
-    display: none;
-  }
-
-  .editor-message {
-    flex-shrink: 1;
-    max-width: 45%;
-    font-size: 0.75rem;
-    line-height: 1.3;
-  }
-}
-
 .editor {
   min-height: 0;
-}
-
-.editor-save {
-  flex-shrink: 0;
 }
 </style>

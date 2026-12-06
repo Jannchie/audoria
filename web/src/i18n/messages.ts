@@ -1,23 +1,22 @@
 export const messages = {
   'en-US': {
-    lyricsEditor: {
-      title: 'Word timing',
+    editor: {
       back: 'Back to player',
       save: 'Save',
       saving: 'Saving…',
       saved: 'Saved',
       unsaved: 'Unsaved changes',
+      leaveTitle: 'Leave without saving?',
+      leave: 'Leave',
+      notFound: 'This track isn’t in the library.',
+    },
+    lyricsEditor: {
+      title: 'Word timing',
       draftRestored: 'Your unsaved draft for this song is back.',
       incomplete: 'Line {line} isn’t fully timed ({count} lines left). Finish its words, or time it as a whole line.',
-      notFound: 'This track isn’t in the library.',
     },
     scoreEditor: {
       title: 'Sheet music',
-      back: 'Back to player',
-      save: 'Save',
-      saving: 'Saving…',
-      saved: 'Saved',
-      unsaved: 'Unsaved changes',
       delete: 'Delete',
       deleteTitle: 'Delete “{name}”?',
       name: 'Name',
@@ -37,7 +36,6 @@ export const messages = {
       views: 'Opens as',
       hidden: 'Hide',
       preview: 'Preview',
-      notFound: 'This track isn’t in the library.',
     },
     auth: {
       loginPrompt: 'Enter your access token to continue',
@@ -599,24 +597,23 @@ export const messages = {
     },
   },
   'ja': {
-    lyricsEditor: {
-      title: '単語タイミング',
+    editor: {
       back: 'プレーヤーに戻る',
       save: '保存',
       saving: '保存中…',
       saved: '保存しました',
       unsaved: '未保存の変更があります',
+      leaveTitle: '保存せずに移動しますか？',
+      leave: '移動',
+      notFound: 'この曲はライブラリにありません。',
+    },
+    lyricsEditor: {
+      title: '単語タイミング',
       draftRestored: 'この曲の未保存の下書きを復元しました。',
       incomplete: '{line} 行目がまだ途中です（残り {count} 行）。語をすべて設定するか、行単位に切り替えてください。',
-      notFound: 'この曲はライブラリにありません。',
     },
     scoreEditor: {
       title: '楽譜',
-      back: 'プレーヤーに戻る',
-      save: '保存',
-      saving: '保存中…',
-      saved: '保存しました',
-      unsaved: '未保存の変更があります',
       delete: '削除',
       deleteTitle: '「{name}」を削除しますか？',
       name: '名前',
@@ -636,7 +633,6 @@ export const messages = {
       views: '初期表記',
       hidden: '隠す',
       preview: 'プレビュー',
-      notFound: 'この曲はライブラリにありません。',
     },
     auth: {
       loginPrompt: 'アクセストークンを入力してください',
@@ -1198,24 +1194,23 @@ export const messages = {
     },
   },
   'zh-CN': {
-    lyricsEditor: {
-      title: '逐字打轴',
+    editor: {
       back: '返回播放器',
       save: '保存',
       saving: '保存中…',
       saved: '已保存',
       unsaved: '有未保存的修改',
+      leaveTitle: '不保存就离开吗？',
+      leave: '离开',
+      notFound: '曲库里没有这首歌。',
+    },
+    lyricsEditor: {
+      title: '逐字打轴',
       draftRestored: '已恢复这首歌上次没保存的草稿。',
       incomplete: '第 {line} 行还没打完（一共还有 {count} 行）。把字打完，或把这一行改成按句。',
-      notFound: '曲库里没有这首歌。',
     },
     scoreEditor: {
       title: '曲谱',
-      back: '返回播放器',
-      save: '保存',
-      saving: '保存中…',
-      saved: '已保存',
-      unsaved: '有未保存的修改',
       delete: '删除',
       deleteTitle: '删除「{name}」？',
       name: '名称',
@@ -1235,7 +1230,6 @@ export const messages = {
       views: '默认记谱',
       hidden: '隐藏',
       preview: '预览',
-      notFound: '曲库里没有这首歌。',
     },
     auth: {
       loginPrompt: '请输入访问令牌以继续',

@@ -15,6 +15,7 @@ declare module 'vue' {
     AudoriaLogo: typeof import('./components/AudoriaLogo.vue')['default']
     ConfirmDialog: typeof import('./components/ConfirmDialog.vue')['default']
     ContextMenu: typeof import('./components/ContextMenu.vue')['default']
+    EditorBar: typeof import('./components/EditorBar.vue')['default']
     HoloCoverArt: typeof import('./components/HoloCoverArt.vue')['default']
     IconButton: typeof import('./components/IconButton.vue')['default']
     InputPromptDialog: typeof import('./components/InputPromptDialog.vue')['default']

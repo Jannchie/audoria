@@ -10,7 +10,6 @@ import { __db as db } from '../src/db/index.js'
 import * as schema from '../src/db/schema.js'
 import { initSqlite } from '../src/db/sqlite.js'
 import { api, config } from '../src/routes.js'
-import { inspectScore, ScoreParseError } from '../src/scores/inspect.js'
 import { applyingRemoteChanges } from '../src/sync/changeLog.js'
 import { applyDelete, applyUpsert, readEntityState } from '../src/sync/entities.js'
 import { insertTrackRow } from './fixtures.js'
@@ -53,23 +52,6 @@ function changeOf(entityId: string): Pick<Change, 'deleted' | 'fields'> | undefi
   return db.select().from(schema.changes).all().find((row: Change) => row.entity === 'score' && row.entityId === entityId)
 }
 
-describe('inspectScore', () => {
-  it('lists the parts of AlphaTex and MusicXML', () => {
-    const info = inspectScore('alphatex', tex)
-    assert.equal(info.bars, 2)
-    assert.deepEqual(info.parts.map(part => [part.name, part.stringed]), [['Guitar', true], ['Vocal', false]])
-    assert.deepEqual(inspectScore('musicxml', musicXml).parts.map(part => part.name), ['Piano'])
-  })
-
-  it('says where AlphaTex goes wrong', () => {
-    assert.throws(() => inspectScore('alphatex', String.raw`\track "x"
-\staff {bogus}
-:4 C4`), (error: unknown) => error instanceof ScoreParseError && /^2:\d+ /.test(error.message))
-    assert.throws(() => inspectScore('file', ''), ScoreParseError)
-    assert.throws(() => inspectScore('musicxml', '<score-partwise><oops'), ScoreParseError)
-  })
-})
-
 describe('score routes', () => {
   before(() => {
     initSqlite(path.join(mkdtempSync(path.join(tmpdir(), 'audoria-scores-test-')), 'test.sqlite'))
@@ -78,7 +60,7 @@ describe('score routes', () => {
 
   it('adds, lists, changes and removes a track\'s scores, logging each for sync', async () => {
     const { id } = insertTrackRow()
-    const created = await send(`/music/${id}/scores`, 'POST', { name: 'Band', format: 'alphatex', source: tex, parts: [{ index: 1, role: 'vocal', views: ['numbered'] }] })
+    const created = await send(`/music/${id}/scores`, 'POST', { name: 'Band', format: 'alphatex', source: tex, parts: [{ index: 1, label: 'Voice', views: ['numbered'] }] })
     assert.equal(created.status, 201)
     const score = await json<ScoreBody>(created)
     assert.equal(changeOf(score.id)?.fields, null)

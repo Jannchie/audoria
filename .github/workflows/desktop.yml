@@ -59,6 +59,7 @@ jobs:
       - name: Build the web app
         run: |
           pnpm -C packages/lyrics-core build
+          pnpm -C packages/score-core build
           pnpm -C web build
 
       # electron-builder uploads its files side by side, and left to create the

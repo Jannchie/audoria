@@ -1,7 +1,8 @@
 import type { TrackScore, TrackScoreInfo } from './store.js'
+import { ScoreParseError } from '@audoria/score-core/alphatab'
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi'
+import { errorResponse } from '../apiErrors.js'
 import { getTrackById } from '../db/index.js'
-import { ScoreParseError } from './inspect.js'
 import { ScoreCreateSchema, ScoreInfoSchema, ScoreSchema, ScoreUpdateSchema } from './schema.js'
 import { createTrackScore, deleteTrackScore, getTrackScore, listTrackScores, scoreTrackId, updateTrackScore } from './store.js'
 
@@ -11,8 +12,6 @@ import { createTrackScore, deleteTrackScore, getTrackScore, listTrackScores, sco
 
 export const scoresApi = new OpenAPIHono()
 
-const ErrorSchema = z.object({ message: z.string() })
-const errorResponse = (description: string) => ({ description, content: { 'application/json': { schema: ErrorSchema } } })
 const trackParams = z.object({ id: z.string().min(1) })
 const scoreParams = z.object({ id: z.string().min(1), scoreId: z.string().min(1) })
 

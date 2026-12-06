@@ -1,6 +1,8 @@
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import type { Track } from '../db/schema.js'
 import { TtmlParseError } from '@audoria/lyrics-core'
+import { SCORE_SOURCE_MAX } from '@audoria/score-core'
+import { inspectScore, ScoreParseError } from '@audoria/score-core/alphatab'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import {
@@ -22,8 +24,6 @@ import {
   updateTrackLyrics,
 } from '../db/index.js'
 import { lyricsColumnsFromEdit } from '../lyrics/store.js'
-import { inspectScore, ScoreParseError } from '../scores/inspect.js'
-import { SCORE_SOURCE_MAX } from '../scores/schema.js'
 import { createTrackScore, deleteTrackScore, getTrackScore, listTrackScores, listTrackScoresWithSources, updateTrackScore } from '../scores/store.js'
 
 // The library as MCP tools: finding tracks, fixing their details and lyrics,
@@ -255,7 +255,7 @@ export function createLibraryServer(): McpServer {
     for (const score of await listTrackScoresWithSources(trackId)) {
       let parts: Array<{ index: number, name: string, tab: boolean }> = []
       try {
-        parts = inspectScore(score.format, score.source).parts.map(part => ({ index: part.index, name: part.name, tab: part.stringed }))
+        parts = inspectScore(score.format, score.source).map(part => ({ index: part.index, name: part.name, tab: part.stringed }))
       }
       catch {}
       scores.push({ id: score.id, name: score.name, format: score.format, parts, synced: score.sync.length > 0 })

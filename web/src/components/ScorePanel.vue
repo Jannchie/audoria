@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import type { ScoreInfo, ScoreSyncPoint, ScoreView } from '../api/types.gen'
-import type { ScorePartInfo } from './score/scoreParts'
+import type { ScorePartInfo, ScoreSyncPoint, ScoreView } from '@audoria/score-core'
+import type { ScoreInfo } from '../api/types.gen'
+import { partViews, toggledViews, viewsFor, withSyncPoint } from '@audoria/score-core'
 import { useStorage } from '@vueuse/core'
 import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { usePlaybackClock } from '../composables/usePlaybackClock'
 import { useScore, useScoreMutations } from '../composables/useScores'
-import { toggledViews, viewsFor } from './score/scoreFiles'
 
 // One score in the player: which part, drawn how, following the track. alphaTab comes in with
 // the score view the first time a score is opened. Clicking bars while "align" is on pins
@@ -59,7 +59,7 @@ const views = computed<ScoreView[] | null>(() => choice.value.views
   ?? settings.value.get(partIndex.value)?.views
   ?? null)
 
-const shownViews = computed<ScoreView[]>(() => views.value ?? currentPart.value?.sourceViews ?? ['score'])
+const shownViews = computed(() => views.value ?? partViews(undefined, currentPart.value))
 
 function pick(next: { part?: number, views?: ScoreView[] }): void {
   choices.value = { ...choices.value, [props.info.id]: { ...choice.value, ...next } }
@@ -88,9 +88,7 @@ async function saveSync(sync: ScoreSyncPoint[]): Promise<void> {
 }
 
 function mark(point: Omit<ScoreSyncPoint, 'ms'>): void {
-  const ms = Math.max(0, Math.round(readTime() * 1000))
-  const others = sync.value.filter(item => !(item.bar === point.bar && item.occurrence === point.occurrence && item.position === point.position))
-  void saveSync([...others, { ...point, ms }])
+  void saveSync(withSyncPoint(sync.value, { ...point, ms: Math.max(0, Math.round(readTime() * 1000)) }))
 }
 </script>
 

@@ -1,4 +1,4 @@
-import type { ScoreFormat, ScoreView } from '../../api/types.gen'
+import type { ScoreFormat } from '@audoria/score-core'
 
 // Reading a score file the user picks into the form it is stored in. Plain text that alphaTab
 // reads as written is kept as text; anything else is kept whole as base64. No alphaTab here,
@@ -43,16 +43,4 @@ export function starterAlphaTex(title: string): string {
     String.raw`\staff {numbered}`,
     ':4 C4 D4 E4 F4 | G4.2 G4.2 | :4 A4 A4 A4 A4 | G4.1',
   ].join('\n')
-}
-
-/** The ways a part can be drawn, in the order they are offered; tab only for a fretted part. */
-export function viewsFor(stringed: boolean | undefined): ScoreView[] {
-  return stringed ? ['numbered', 'score', 'tabs'] : ['numbered', 'score']
-}
-
-/** The views with one turned on or off, in the order they are offered; null if none would be left. */
-export function toggledViews(current: readonly ScoreView[], view: ScoreView): ScoreView[] | null {
-  const next = current.includes(view) ? current.filter(item => item !== view) : [...current, view]
-  const ordered = viewsFor(true).filter(item => next.includes(item))
-  return ordered.length > 0 ? ordered : null
 }

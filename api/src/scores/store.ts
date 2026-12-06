@@ -1,13 +1,13 @@
+import type { ScoreFormat, ScorePart, ScoreSyncPoint } from '@audoria/score-core'
 import type { TrackScoreRow } from '../db/schema.js'
-import type { ScoreFormat, ScorePart, ScoreSyncPoint } from './schema.js'
 import { randomUUID } from 'node:crypto'
+import { normalizeParts, normalizeSync } from '@audoria/score-core'
+import { inspectScore } from '@audoria/score-core/alphatab'
 import { asc, eq, getTableColumns, max } from 'drizzle-orm'
 import { __db as db } from '../db/index.js'
 import { queryAll, queryGet, queryRun } from '../db/query.js'
 import * as schema from '../db/schema.js'
 import { recordChange } from '../sync/changeLog.js'
-import { inspectScore } from './inspect.js'
-import { normalizeParts, normalizeSync } from './schema.js'
 
 // A track's scores, read and written. A source is read with alphaTab before it is kept, so one
 // that won't draw is turned away (ScoreParseError). Every write is recorded for sync, as tracks are.
@@ -131,6 +131,36 @@ export async function updateTrackScore(id: string, patch: {
   await queryRun(db.update(t).set(values).where(eq(t.id, id)))
   await recordChange('score', id, { fields: Object.keys(values) })
   return scoreFromRow({ ...current, ...values })
+}
+
+/**
+ * Writes a score as another device sent it: whole when it is new, field by field otherwise, the
+ * last write of each field winning. Its parts and sync points are kept in order as any write's
+ * are; its source was checked where it was written. False when a new score lacks what it needs.
+ */
+export async function writeSyncedScore(id: string, fields: Partial<TrackScoreRow>): Promise<boolean> {
+  const values = { ...fields }
+  if (typeof values.parts === 'string') {
+    values.parts = JSON.stringify(normalizeParts(JSON.parse(values.parts) as ScorePart[]))
+  }
+  if (typeof values.sync === 'string') {
+    values.sync = JSON.stringify(normalizeSync(JSON.parse(values.sync) as ScoreSyncPoint[]))
+  }
+  if (await scoreTrackId(id) === undefined) {
+    const { trackId, name, format, source } = values
+    if (typeof trackId !== 'string' || typeof name !== 'string' || typeof format !== 'string' || typeof source !== 'string') {
+      return false
+    }
+    const now = Date.now()
+    await queryRun(db.insert(t).values({ parts: '[]', sync: '[]', sortOrder: 0, createdAt: now, updatedAt: now, ...values, id, trackId, name, format, source }))
+    await recordChange('score', id)
+    return true
+  }
+  if (Object.keys(values).length > 0) {
+    await queryRun(db.update(t).set(values).where(eq(t.id, id)))
+    await recordChange('score', id, { fields: Object.keys(values) })
+  }
+  return true
 }
 
 export async function deleteTrackScore(id: string): Promise<void> {

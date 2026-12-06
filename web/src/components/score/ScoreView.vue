@@ -1,14 +1,12 @@
 <script setup lang="ts">
-import type { ScoreFormat, ScoreSyncPoint, ScoreView as ScoreViewKind } from '../../api/types.gen'
-import type { ScorePartInfo } from './scoreParts'
-import * as alphaTab from '@coderline/alphatab'
+import type { ScoreFormat, ScorePartInfo, ScoreSyncPoint, ScoreView as ScoreViewKind } from '@audoria/score-core'
+import { alphaTab, applySync, loadScore, scoreParts, showViews } from '@audoria/score-core/alphatab'
 import bravuraUrl from '@coderline/alphatab/font/Bravura.woff2?url'
 import { useRafFn } from '@vueuse/core'
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { usePlaybackClock } from '../../composables/usePlaybackClock'
 import { usePlaybackControls } from '../../composables/usePlaybackControls'
 import { usePlayerState } from '../../composables/usePlayerState'
-import { describeParts, loadScore, staffViews } from './scoreParts'
 
 // Draws one part of a score with alphaTab, which is split into its own chunk (vite.config.ts),
 // so the library and its font load only when a score is first shown. With `follow`, the cursor
@@ -34,8 +32,6 @@ const emit = defineEmits<{
   mark: [point: Omit<ScoreSyncPoint, 'ms'>]
 }>()
 
-alphaTab.Logger.logLevel = alphaTab.LogLevel.None
-
 const scrollElement = ref<HTMLDivElement | null>(null)
 const surface = ref<HTMLDivElement | null>(null)
 let api: alphaTab.AlphaTabApi | null = null
@@ -55,15 +51,6 @@ function externalOutput(): alphaTab.synth.IExternalMediaSynthOutput | null {
   return output && 'updatePosition' in output ? output : null
 }
 
-function applySync(target: alphaTab.model.Score): void {
-  target.applyFlatSyncPoints((props.sync ?? []).map(point => ({
-    barIndex: point.bar,
-    barPosition: point.position,
-    barOccurence: point.occurrence,
-    millisecondOffset: point.ms,
-  })))
-}
-
 // What was last drawn, so the same part in the same views isn't drawn twice.
 let drawn: { score: alphaTab.model.Score, track: number, views: string } | null = null
 
@@ -80,13 +67,7 @@ function render(): void {
   }
   drawn = { score: current, track: track.index, views }
   if (props.views) {
-    for (const staff of track.staves) {
-      const views = staffViews(staff, props.views)
-      staff.showStandardNotation = views.includes('score')
-      staff.showTablature = views.includes('tabs')
-      staff.showNumbered = views.includes('numbered')
-      staff.showSlash = views.includes('slash')
-    }
+    showViews(track, props.views)
   }
   isRendering.value = true
   instance.renderScore(current, [track.index])
@@ -103,8 +84,8 @@ async function load(): Promise<void> {
     return
   }
   // The source's own display, kept before any view chosen here overwrites it.
-  emit('parts', describeParts(loaded))
-  applySync(loaded)
+  emit('parts', scoreParts(loaded))
+  applySync(loaded, props.sync ?? [])
   score = loaded
   // Drawn once the parts are known, so the part the panel picks from them is the first drawn.
   await nextTick()
@@ -206,7 +187,7 @@ watch([() => props.format, () => props.source], load)
 watch([() => props.partIndex, () => props.views?.join(',')], render)
 watch(() => JSON.stringify(props.sync), () => {
   if (score) {
-    applySync(score)
+    applySync(score, props.sync ?? [])
     api?.updateSyncPoints()
     pushPosition()
   }
