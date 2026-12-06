@@ -2,7 +2,7 @@
 
 import { type Client, formDataBodySerializer, type Options as Options2, type TDataShape } from './client';
 import { client } from './client.gen';
-import type { DeleteMusicByIdCoverData, DeleteMusicByIdCoverErrors, DeleteMusicByIdCoverResponses, DeleteMusicByIdData, DeleteMusicByIdErrors, DeleteMusicByIdResponses, DeleteMusicByIdVocalsData, DeleteMusicByIdVocalsErrors, DeleteMusicByIdVocalsResponses, DeleteMusicUploadsByIdData, DeleteMusicUploadsByIdResponses, DeletePlaylistsByIdData, DeletePlaylistsByIdErrors, DeletePlaylistsByIdResponses, DeletePlaylistsByIdTracksByTrackIdData, DeletePlaylistsByIdTracksByTrackIdErrors, DeletePlaylistsByIdTracksByTrackIdResponses, GetAppConfigData, GetAppConfigResponses, GetMusicByIdCoverData, GetMusicByIdCoverErrors, GetMusicByIdCoverMaskData, GetMusicByIdCoverMaskErrors, GetMusicByIdCoverMaskResponses, GetMusicByIdCoverResponses, GetMusicByIdCoverThumbData, GetMusicByIdCoverThumbErrors, GetMusicByIdCoverThumbResponses, GetMusicByIdDownloadData, GetMusicByIdDownloadErrors, GetMusicByIdDownloadResponses, GetMusicByIdLyricsData, GetMusicByIdLyricsErrors, GetMusicByIdLyricsFuriganaData, GetMusicByIdLyricsFuriganaErrors, GetMusicByIdLyricsFuriganaResponses, GetMusicByIdLyricsResponses, GetMusicByIdLyricsTtmlData, GetMusicByIdLyricsTtmlErrors, GetMusicByIdLyricsTtmlResponses, GetMusicByIdVocalsData, GetMusicByIdVocalsErrors, GetMusicByIdVocalsResponses, GetMusicByIdWaveformData, GetMusicByIdWaveformErrors, GetMusicByIdWaveformResponses, GetMusicData, GetMusicImportsByIdData, GetMusicImportsByIdErrors, GetMusicImportsByIdResponses, GetMusicResponses, GetPlaylistsByIdData, GetPlaylistsByIdErrors, GetPlaylistsByIdResponses, GetPlaylistsData, GetPlaylistsResponses, GetStatsData, GetStatsResponses, PatchAppConfigData, PatchAppConfigErrors, PatchAppConfigResponses, PatchMusicByIdData, PatchMusicByIdErrors, PatchMusicByIdResponses, PatchMusicReorderData, PatchMusicReorderErrors, PatchMusicReorderResponses, PatchPlaylistsByIdData, PatchPlaylistsByIdErrors, PatchPlaylistsByIdResponses, PatchPlaylistsByIdTracksReorderData, PatchPlaylistsByIdTracksReorderErrors, PatchPlaylistsByIdTracksReorderResponses, PostMusicByIdCoverData, PostMusicByIdCoverErrors, PostMusicByIdCoverResponses, PostMusicByIdPlaysData, PostMusicByIdPlaysErrors, PostMusicByIdPlaysResponses, PostMusicData, PostMusicErrors, PostMusicImportsData, PostMusicImportsErrors, PostMusicImportsParseUrlData, PostMusicImportsParseUrlErrors, PostMusicImportsParseUrlResponses, PostMusicImportsResponses, PostMusicImportsSearchData, PostMusicImportsSearchErrors, PostMusicImportsSearchResponses, PostMusicResponses, PostMusicUploadsByIdCompleteData, PostMusicUploadsByIdCompleteErrors, PostMusicUploadsByIdCompleteResponses, PostMusicUploadsData, PostMusicUploadsErrors, PostMusicUploadsResponses, PostPlaylistsByIdTracksData, PostPlaylistsByIdTracksErrors, PostPlaylistsByIdTracksResponses, PostPlaylistsData, PostPlaylistsResponses, PutMusicByIdLyricsData, PutMusicByIdLyricsErrors, PutMusicByIdLyricsResponses, PutMusicByIdVocalsData, PutMusicByIdVocalsErrors, PutMusicByIdVocalsResponses, PutMusicUploadsByIdChunksByIndexData, PutMusicUploadsByIdChunksByIndexErrors, PutMusicUploadsByIdChunksByIndexResponses } from './types.gen';
+import type { DeleteMusicByIdCoverData, DeleteMusicByIdCoverErrors, DeleteMusicByIdCoverResponses, DeleteMusicByIdData, DeleteMusicByIdErrors, DeleteMusicByIdResponses, DeleteMusicByIdScoresByScoreIdData, DeleteMusicByIdScoresByScoreIdErrors, DeleteMusicByIdScoresByScoreIdResponses, DeleteMusicByIdVocalsData, DeleteMusicByIdVocalsErrors, DeleteMusicByIdVocalsResponses, DeleteMusicUploadsByIdData, DeleteMusicUploadsByIdResponses, DeletePlaylistsByIdData, DeletePlaylistsByIdErrors, DeletePlaylistsByIdResponses, DeletePlaylistsByIdTracksByTrackIdData, DeletePlaylistsByIdTracksByTrackIdErrors, DeletePlaylistsByIdTracksByTrackIdResponses, GetAppConfigData, GetAppConfigResponses, GetMusicByIdCoverData, GetMusicByIdCoverErrors, GetMusicByIdCoverMaskData, GetMusicByIdCoverMaskErrors, GetMusicByIdCoverMaskResponses, GetMusicByIdCoverResponses, GetMusicByIdCoverThumbData, GetMusicByIdCoverThumbErrors, GetMusicByIdCoverThumbResponses, GetMusicByIdDownloadData, GetMusicByIdDownloadErrors, GetMusicByIdDownloadResponses, GetMusicByIdLyricsData, GetMusicByIdLyricsErrors, GetMusicByIdLyricsFuriganaData, GetMusicByIdLyricsFuriganaErrors, GetMusicByIdLyricsFuriganaResponses, GetMusicByIdLyricsResponses, GetMusicByIdLyricsTtmlData, GetMusicByIdLyricsTtmlErrors, GetMusicByIdLyricsTtmlResponses, GetMusicByIdScoresByScoreIdData, GetMusicByIdScoresByScoreIdErrors, GetMusicByIdScoresByScoreIdResponses, GetMusicByIdScoresData, GetMusicByIdScoresErrors, GetMusicByIdScoresResponses, GetMusicByIdVocalsData, GetMusicByIdVocalsErrors, GetMusicByIdVocalsResponses, GetMusicByIdWaveformData, GetMusicByIdWaveformErrors, GetMusicByIdWaveformResponses, GetMusicData, GetMusicImportsByIdData, GetMusicImportsByIdErrors, GetMusicImportsByIdResponses, GetMusicResponses, GetPlaylistsByIdData, GetPlaylistsByIdErrors, GetPlaylistsByIdResponses, GetPlaylistsData, GetPlaylistsResponses, GetStatsData, GetStatsResponses, PatchAppConfigData, PatchAppConfigErrors, PatchAppConfigResponses, PatchMusicByIdData, PatchMusicByIdErrors, PatchMusicByIdResponses, PatchMusicByIdScoresByScoreIdData, PatchMusicByIdScoresByScoreIdErrors, PatchMusicByIdScoresByScoreIdResponses, PatchMusicReorderData, PatchMusicReorderErrors, PatchMusicReorderResponses, PatchPlaylistsByIdData, PatchPlaylistsByIdErrors, PatchPlaylistsByIdResponses, PatchPlaylistsByIdTracksReorderData, PatchPlaylistsByIdTracksReorderErrors, PatchPlaylistsByIdTracksReorderResponses, PostMusicByIdCoverData, PostMusicByIdCoverErrors, PostMusicByIdCoverResponses, PostMusicByIdPlaysData, PostMusicByIdPlaysErrors, PostMusicByIdPlaysResponses, PostMusicByIdScoresData, PostMusicByIdScoresErrors, PostMusicByIdScoresResponses, PostMusicData, PostMusicErrors, PostMusicImportsData, PostMusicImportsErrors, PostMusicImportsParseUrlData, PostMusicImportsParseUrlErrors, PostMusicImportsParseUrlResponses, PostMusicImportsResponses, PostMusicImportsSearchData, PostMusicImportsSearchErrors, PostMusicImportsSearchResponses, PostMusicResponses, PostMusicUploadsByIdCompleteData, PostMusicUploadsByIdCompleteErrors, PostMusicUploadsByIdCompleteResponses, PostMusicUploadsData, PostMusicUploadsErrors, PostMusicUploadsResponses, PostPlaylistsByIdTracksData, PostPlaylistsByIdTracksErrors, PostPlaylistsByIdTracksResponses, PostPlaylistsData, PostPlaylistsResponses, PutMusicByIdLyricsData, PutMusicByIdLyricsErrors, PutMusicByIdLyricsResponses, PutMusicByIdVocalsData, PutMusicByIdVocalsErrors, PutMusicByIdVocalsResponses, PutMusicUploadsByIdChunksByIndexData, PutMusicUploadsByIdChunksByIndexErrors, PutMusicUploadsByIdChunksByIndexResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -343,3 +343,44 @@ export const postMusicByIdPlays = <ThrowOnError extends boolean = false>(options
  * Listening statistics: totals, per-day history, top and recent tracks
  */
 export const getStats = <ThrowOnError extends boolean = false>(options?: Options<GetStatsData, ThrowOnError>) => (options?.client ?? client).get<GetStatsResponses, unknown, ThrowOnError>({ url: '/stats', ...options });
+
+/**
+ * List a track's scores, without their sources
+ */
+export const getMusicByIdScores = <ThrowOnError extends boolean = false>(options: Options<GetMusicByIdScoresData, ThrowOnError>) => (options.client ?? client).get<GetMusicByIdScoresResponses, GetMusicByIdScoresErrors, ThrowOnError>({ url: '/music/{id}/scores', ...options });
+
+/**
+ * Add a score to a track
+ */
+export const postMusicByIdScores = <ThrowOnError extends boolean = false>(options: Options<PostMusicByIdScoresData, ThrowOnError>) => (options.client ?? client).post<PostMusicByIdScoresResponses, PostMusicByIdScoresErrors, ThrowOnError>({
+    url: '/music/{id}/scores',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Remove a score
+ */
+export const deleteMusicByIdScoresByScoreId = <ThrowOnError extends boolean = false>(options: Options<DeleteMusicByIdScoresByScoreIdData, ThrowOnError>) => (options.client ?? client).delete<DeleteMusicByIdScoresByScoreIdResponses, DeleteMusicByIdScoresByScoreIdErrors, ThrowOnError>({ url: '/music/{id}/scores/{scoreId}', ...options });
+
+/**
+ * Get a score with its source
+ */
+export const getMusicByIdScoresByScoreId = <ThrowOnError extends boolean = false>(options: Options<GetMusicByIdScoresByScoreIdData, ThrowOnError>) => (options.client ?? client).get<GetMusicByIdScoresByScoreIdResponses, GetMusicByIdScoresByScoreIdErrors, ThrowOnError>({ url: '/music/{id}/scores/{scoreId}', ...options });
+
+/**
+ * Change a score
+ *
+ * Fields left out stay as they are. A new source is read with alphaTab first, in the format given or the score's own.
+ */
+export const patchMusicByIdScoresByScoreId = <ThrowOnError extends boolean = false>(options: Options<PatchMusicByIdScoresByScoreIdData, ThrowOnError>) => (options.client ?? client).patch<PatchMusicByIdScoresByScoreIdResponses, PatchMusicByIdScoresByScoreIdErrors, ThrowOnError>({
+    url: '/music/{id}/scores/{scoreId}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});

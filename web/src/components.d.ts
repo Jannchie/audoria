@@ -31,6 +31,8 @@ declare module 'vue' {
     QueueDrawer: typeof import('./components/QueueDrawer.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']
+    ScorePanel: typeof import('./components/ScorePanel.vue')['default']
+    ScoreView: typeof import('./components/score/ScoreView.vue')['default']
     SeekRow: typeof import('./components/SeekRow.vue')['default']
     SelectionBar: typeof import('./components/SelectionBar.vue')['default']
     ShortcutHelpDialog: typeof import('./components/ShortcutHelpDialog.vue')['default']

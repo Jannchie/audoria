@@ -117,6 +117,8 @@ declare global {
   const resolveApiUrl: typeof import('./composables/useMusic').resolveApiUrl
   const resolveComponent: typeof import('vue').resolveComponent
   const resolveRef: typeof import('@vueuse/core').resolveRef
+  const scoreQueryKey: typeof import('./composables/useScores').scoreQueryKey
+  const scoresQueryKey: typeof import('./composables/useScores').scoresQueryKey
   const setCoverEffect: typeof import('./composables/useSettings').setCoverEffect
   const setCoverEffectEnabled: typeof import('./composables/useSettings').setCoverEffectEnabled
   const setLocalePreference: typeof import('./composables/useSettings').setLocalePreference
@@ -318,6 +320,8 @@ declare global {
   const useRevokeDevice: typeof import('./composables/useSync').useRevokeDevice
   const useRunSync: typeof import('./composables/useSync').useRunSync
   const useSSRWidth: typeof import('@vueuse/core').useSSRWidth
+  const useScore: typeof import('./composables/useScores').useScore
+  const useScoreMutations: typeof import('./composables/useScores').useScoreMutations
   const useScreenOrientation: typeof import('@vueuse/core').useScreenOrientation
   const useScreenSafeArea: typeof import('@vueuse/core').useScreenSafeArea
   const useScriptTag: typeof import('@vueuse/core').useScriptTag
@@ -365,6 +369,7 @@ declare global {
   const useToggle: typeof import('@vueuse/core').useToggle
   const useTrackContextMenu: typeof import('./composables/useTrackContextMenu').useTrackContextMenu
   const useTrackLight: typeof import('./composables/useTrackLight').useTrackLight
+  const useTrackScores: typeof import('./composables/useScores').useTrackScores
   const useTransition: typeof import('@vueuse/core').useTransition
   const useUpdateAppConfig: typeof import('./composables/useAppConfig').useUpdateAppConfig
   const useUpdateCover: typeof import('./composables/useMusic').useUpdateCover

@@ -107,6 +107,12 @@ const router = createRouter({
       component: () => import('./pages/LyricsEditorPage.vue'),
       meta: { shell: 'bleed', bottomBar: 'never', requiresAccount: true },
     },
+    {
+      path: '/score-editor/:id/:scoreId',
+      name: 'score-editor',
+      component: () => import('./pages/ScoreEditorPage.vue'),
+      meta: { shell: 'bleed', bottomBar: 'never', requiresAccount: true },
+    },
     // The statistics page is hidden for now; StatsPage.vue is kept to bring it back.
     {
       path: '/stats',

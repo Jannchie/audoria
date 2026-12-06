@@ -107,6 +107,11 @@ export default defineConfig({
         skipWaiting: true,
         clientsClaim: true,
         globPatterns: ['**/*.{js,css,html,svg,png,woff2,json}'],
+        // Sheet music is drawn by alphaTab, some 1.3 MB with its font, and loaded only when a
+        // score is first opened (its chunk is named after scoreParts.ts, its first importer).
+        // Precaching it would download it for everyone; it is cached when used instead.
+        // alphaTab also emits a worker the player never starts (useWorkers is off).
+        globIgnores: ['**/scoreParts-*.js', '**/alphaTab.worker-*.js', '**/Bravura-*.woff2'],
         // Served by the server, not the SPA shell: the API (its reference page
         // included), and the MCP endpoint with the OAuth pages AI tools open.
         navigateFallbackDenylist: [/^\/api\//, /^\/oauth\//, /^\/\.well-known\//, /^\/mcp$/],
@@ -125,6 +130,14 @@ export default defineConfig({
             options: {
               cacheName: 'google-fonts-webfonts',
               expiration: { maxEntries: 10, maxAgeSeconds: 60 * 60 * 24 * 365 },
+            },
+          },
+          {
+            urlPattern: /\/assets\/(?:scoreParts-.*\.js|Bravura-.*\.woff2)$/,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'sheet-music',
+              expiration: { maxEntries: 8 },
             },
           },
           {

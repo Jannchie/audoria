@@ -2,12 +2,13 @@
 import type { LyricsDoc } from '@audoria/lyrics-core'
 import type { RubySegment } from '../composables/useFurigana'
 import { shiftLyricsDoc } from '@audoria/lyrics-core'
-import { usePreferredReducedMotion, useRafFn } from '@vueuse/core'
+import { usePreferredReducedMotion, useRafFn, useStorage } from '@vueuse/core'
 import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import HoloCoverArt from '../components/HoloCoverArt.vue'
 import IconButton from '../components/IconButton.vue'
 import MetadataEditDialog from '../components/MetadataEditDialog.vue'
+import ScorePanel from '../components/ScorePanel.vue'
 import SeekRow from '../components/SeekRow.vue'
 import { useAuth } from '../composables/useAuth'
 import { useCoverPalette } from '../composables/useCoverPalette'
@@ -20,6 +21,7 @@ import { usePlaybackControls } from '../composables/usePlaybackControls'
 import { usePlayerPage } from '../composables/usePlayerPage'
 import { usePlayerState } from '../composables/usePlayerState'
 import { useQueuePanel } from '../composables/useQueuePanel'
+import { useTrackScores } from '../composables/useScores'
 import { useSettings } from '../composables/useSettings'
 import { formatPlaybackTime, formatTrackSpecs } from '../utils/audio'
 import { getSourceDisplay } from '../utils/source'
@@ -143,6 +145,27 @@ const ttmlExportUrl = computed(() => currentTrack.value ? resolveApiUrl(`/music/
 const { parsed, isTimeSynced, plainText, currentLineIndex } = useLyrics(() => lyricsDoc.value)
 
 const hasLyrics = computed(() => Boolean(currentLyrics.value?.trim()))
+
+// Sheet music sits beside the lyrics: a tab per score, the lyrics first. What was last shown
+// for a track is shown again; a track without lyrics opens on its first score.
+const scoresQuery = useTrackScores(() => currentTrack.value?.id)
+const scores = computed(() => scoresQuery.data.value ?? [])
+const panelChoices = useStorage<Record<string, string>>('audoria:player-panel', {})
+const shownScore = computed(() => {
+  const trackId = currentTrack.value?.id
+  const picked = trackId ? panelChoices.value[trackId] : undefined
+  if (picked === 'lyrics') {
+    return null
+  }
+  return scores.value.find(score => score.id === picked) ?? (hasLyrics.value ? null : scores.value[0] ?? null)
+})
+
+function showPanel(panel: string): void {
+  const trackId = currentTrack.value?.id
+  if (trackId) {
+    panelChoices.value = { ...panelChoices.value, [trackId]: panel }
+  }
+}
 
 const { isGuest } = useAuth()
 const {
@@ -339,7 +362,7 @@ watch([resolvedCurrentTrackId, isTimeSynced], () => {
 <template>
   <section
     class="player-page"
-    :class="{ 'player-page--lyrics': hasLyrics }"
+    :class="{ 'player-page--lyrics': hasLyrics || shownScore, 'player-page--score': shownScore }"
   >
     <!-- Animated gradient from the cover's colours, under everything -->
     <div
@@ -373,7 +396,7 @@ watch([resolvedCurrentTrackId, isTimeSynced], () => {
       />
       <!-- Lyric tools open beside their toggle; on their own row where the strip is too narrow -->
       <div
-        v-if="currentTrack && hasLyrics && isLyricsToolbarOpen && !isGuest"
+        v-if="currentTrack && hasLyrics && !shownScore && isLyricsToolbarOpen && !isGuest"
         class="lyrics-toolbar"
       >
         <!-- One control in three cells: step back, the amount, step forward. -->
@@ -471,7 +494,7 @@ watch([resolvedCurrentTrackId, isTimeSynced], () => {
           @click="toggleFurigana"
         />
         <IconButton
-          v-if="currentTrack && hasLyrics && !isGuest"
+          v-if="currentTrack && hasLyrics && !shownScore && !isGuest"
           icon="i-jannchie-sliders"
           :active="isLyricsToolbarOpen"
           :aria-label="isLyricsToolbarOpen ? t('player.lyrics.hideTools') : t('player.lyrics.showTools')"
@@ -479,6 +502,18 @@ watch([resolvedCurrentTrackId, isTimeSynced], () => {
           :title="isLyricsToolbarOpen ? t('player.lyrics.hideTools') : t('player.lyrics.showTools')"
           @click="toggleLyricsToolbar"
         />
+        <RouterLink
+          v-if="currentTrack && !isGuest"
+          class="icon-btn"
+          :to="`/score-editor/${currentTrack.id}/new`"
+          :aria-label="t('player.score.add')"
+          :title="t('player.score.add')"
+        >
+          <span
+            class="i-jannchie-file-music"
+            aria-hidden="true"
+          />
+        </RouterLink>
         <IconButton
           v-if="!isGuest"
           icon="i-jannchie-edit"
@@ -532,15 +567,52 @@ watch([resolvedCurrentTrackId, isTimeSynced], () => {
       </div>
 
       <div class="player-lyrics">
+        <div
+          v-if="scores.length > 0"
+          class="player-panels segmented segmented--sm"
+          role="tablist"
+        >
+          <button
+            type="button"
+            role="tab"
+            class="segmented__option"
+            :aria-selected="!shownScore"
+            @click="showPanel('lyrics')"
+          >
+            {{ t('player.score.lyrics') }}
+          </button>
+          <button
+            v-for="score in scores"
+            :key="score.id"
+            type="button"
+            role="tab"
+            class="segmented__option"
+            :aria-selected="shownScore?.id === score.id"
+            @click="showPanel(score.id)"
+          >
+            {{ score.name }}
+          </button>
+        </div>
+
+        <ScorePanel
+          v-if="shownScore && currentTrack"
+          :track-id="currentTrack.id"
+          :info="shownScore"
+          :can-edit="!isGuest"
+        />
+
         <p
-          v-if="lyricError"
+          v-if="lyricError && !shownScore"
           class="lyrics-error"
           role="alert"
         >
           {{ lyricError }}
         </p>
 
-        <div class="lyrics-wrapper">
+        <div
+          v-if="!shownScore"
+          class="lyrics-wrapper"
+        >
           <div
             v-if="isTimeSynced && parsed"
             ref="lyricsContainer"
@@ -1017,6 +1089,25 @@ watch([resolvedCurrentTrackId, isTimeSynced], () => {
 
   .track-title {
     font-size: 1.375rem;
+  }
+}
+
+/* ---- Scores ---- */
+.player-panels {
+  align-self: flex-start;
+  margin-top: 0.5rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+/* A score needs width more than the cover does. */
+@media (--wide) {
+  .player-page--score .player-main {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 7fr);
+  }
+
+  .player-page--score .player-lyrics {
+    max-width: none;
   }
 }
 
