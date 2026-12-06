@@ -390,6 +390,21 @@ export function initSqlite(dbPath: string): void {
       key TEXT PRIMARY KEY,
       value TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS track_scores (
+      id TEXT PRIMARY KEY,
+      track_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      format TEXT NOT NULL,
+      source TEXT NOT NULL,
+      parts TEXT NOT NULL,
+      sync TEXT NOT NULL,
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS track_scores_track_idx ON track_scores (track_id);
   `)
 
   const importJobColumns = sqlite.prepare('PRAGMA table_info(music_import_jobs)').all() as Array<{ name: string }>

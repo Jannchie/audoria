@@ -13,6 +13,7 @@ import {
 import { deletePlayEventsForTrack, refreshTrackPlayStats } from '../db/playStats.js'
 import { queryAll, queryGet, queryRun } from '../db/query.js'
 import * as schema from '../db/schema.js'
+import { deleteTrackScores } from '../scores/store.js'
 import { deleteUnreferencedObjects, trackObjectRefs } from '../storage.js'
 import { playlistTrackId, recordChange, splitPlaylistTrackId } from './changeLog.js'
 import { trackFileFields, trackPlainFields } from './fields.js'
@@ -33,6 +34,7 @@ export type EntityState = Record<string, unknown>
 const playlistFields = ['name', 'description', 'createdAt', 'updatedAt'] as const
 const playlistTrackFields = ['position', 'createdAt'] as const
 const playEventFields = ['trackId', 'startedAt', 'updatedAt', 'endedAt', 'listenedSeconds', 'durationSeconds', 'counted', 'completed', 'skipped', 'endReason'] as const
+const scoreFields = ['trackId', 'name', 'format', 'source', 'parts', 'sync', 'sortOrder', 'createdAt', 'updatedAt'] as const
 
 /** Where a file named by its hash is kept on this side, or null when it is not here. */
 export type BlobResolver = (sha256: string) => Promise<{ backend: string, key: string } | null>
@@ -89,6 +91,10 @@ export async function readEntityState(entity: SyncEntity, id: string): Promise<E
     case 'playEvent': {
       const row = await queryGet<schema.PlayEvent | undefined>(db.select().from(schema.playEvents).where(eq(schema.playEvents.id, id)))
       return row ? pick(row, playEventFields) : null
+    }
+    case 'score': {
+      const row = await queryGet<schema.TrackScoreRow | undefined>(db.select().from(schema.trackScores).where(eq(schema.trackScores.id, id)))
+      return row ? pick(row, scoreFields) : null
     }
   }
 }
@@ -188,6 +194,7 @@ async function deleteTrack(id: string): Promise<void> {
   }
   await removeTrackFromAllPlaylists(id)
   await deletePlayEventsForTrack(id)
+  await deleteTrackScores(id)
   await deleteTrackRecord(id)
   await deleteUnreferencedObjects(trackObjectRefs(existing))
 }
@@ -266,6 +273,42 @@ async function applyPlayEvent(id: string, fields: EntityState): Promise<void> {
   await refreshTrackPlayStats(trackId)
 }
 
+/** A score is written whole or field by field, the last write of each field winning. */
+async function applyScore(id: string, fields: EntityState): Promise<void> {
+  const values = only(fields, scoreFields) as Partial<schema.TrackScoreRow>
+  const existing = await queryGet(db.select({ id: schema.trackScores.id }).from(schema.trackScores).where(eq(schema.trackScores.id, id)))
+  if (!existing) {
+    if (typeof values.trackId !== 'string' || typeof values.name !== 'string' || typeof values.format !== 'string' || typeof values.source !== 'string') {
+      throw new InvalidOpError(`Score ${id} is new but its push lacks its track, name or source`)
+    }
+    const now = Date.now()
+    await queryRun(db.insert(schema.trackScores).values({
+      parts: '[]',
+      sync: '[]',
+      sortOrder: 0,
+      createdAt: now,
+      updatedAt: now,
+      ...values,
+      id,
+      trackId: values.trackId,
+      name: values.name,
+      format: values.format,
+      source: values.source,
+    }))
+    await recordChange('score', id)
+    return
+  }
+  if (Object.keys(values).length > 0) {
+    await queryRun(db.update(schema.trackScores).set(values).where(eq(schema.trackScores.id, id)))
+    await recordChange('score', id, { fields: Object.keys(values) })
+  }
+}
+
+async function deleteScore(id: string): Promise<void> {
+  await queryRun(db.delete(schema.trackScores).where(eq(schema.trackScores.id, id)))
+  await recordChange('score', id, { deleted: true })
+}
+
 async function deletePlayEvent(id: string): Promise<void> {
   const existing = await queryGet<schema.PlayEvent | undefined>(db.select().from(schema.playEvents).where(eq(schema.playEvents.id, id)))
   if (!existing) {
@@ -291,6 +334,9 @@ export async function applyUpsert(entity: SyncEntity, id: string, fields: Entity
     case 'playEvent': {
       return applyPlayEvent(id, fields)
     }
+    case 'score': {
+      return applyScore(id, fields)
+    }
   }
 }
 
@@ -312,6 +358,9 @@ export async function applyDelete(entity: SyncEntity, id: string): Promise<void>
     }
     case 'playEvent': {
       return deletePlayEvent(id)
+    }
+    case 'score': {
+      return deleteScore(id)
     }
   }
 }
@@ -344,11 +393,13 @@ export async function listAllEntityIds(): Promise<Array<{ entity: SyncEntity, id
   const playlistRows = await queryAll<Array<{ id: string }>>(db.select({ id: schema.playlists.id }).from(schema.playlists))
   const entryRows = await queryAll<Array<{ playlistId: string, trackId: string }>>(db.select({ playlistId: schema.playlistTracks.playlistId, trackId: schema.playlistTracks.trackId }).from(schema.playlistTracks))
   const eventRows = await queryAll<Array<{ id: string }>>(db.select({ id: schema.playEvents.id }).from(schema.playEvents))
+  const scoreRows = await queryAll<Array<{ id: string }>>(db.select({ id: schema.trackScores.id }).from(schema.trackScores))
   return [
     ...trackRows.map(row => ({ entity: 'track' as const, id: row.id })),
     ...playlistRows.map(row => ({ entity: 'playlist' as const, id: row.id })),
     ...entryRows.map(row => ({ entity: 'playlistTrack' as const, id: playlistTrackId(row.playlistId, row.trackId) })),
     ...eventRows.map(row => ({ entity: 'playEvent' as const, id: row.id })),
+    ...scoreRows.map(row => ({ entity: 'score' as const, id: row.id })),
   ]
 }
 

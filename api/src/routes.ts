@@ -49,6 +49,8 @@ import { LyricsDocSchema } from './lyrics/schema.js'
 import { lyricsColumnsFromDoc, lyricsColumnsFromEdit, readLyricsDoc } from './lyrics/store.js'
 import { MusicDlBridgeError, MusicDlUnavailableError, resolveMusicDlSongInfo, resolveMusicUrl, searchMusicDl } from './musicdl.js'
 import { musicDlSources, musicDlUrlSources } from './musicSources.js'
+import { scoresApi } from './scores/routes.js'
+import { deleteTrackScores } from './scores/store.js'
 import { createSessionToken, secretMatches, SESSION_DURATION_MS, setSessionCookie, verifySessionToken } from './session.js'
 import {
   deleteStoredTrack,
@@ -2472,6 +2474,7 @@ api.openapi(deleteRoute, async (c) => {
   await deleteStoredTrack(record)
   await removeTrackFromAllPlaylists(id)
   await deletePlayEventsForTrack(id)
+  await deleteTrackScores(id)
   await deleteTrackRecord(id)
 
   return c.newResponse(null, 204)
@@ -3008,6 +3011,9 @@ api.openapi(listeningStatsRoute, async (c) => {
 // Sync between a server and the devices that keep a copy of its library.
 api.route('/sync', syncApi)
 api.route('/sync-client', syncClientApi)
+
+// Sheet music, a track's scores.
+api.route('/', scoresApi)
 
 api.doc31('/openapi.json', {
   openapi: '3.1.0',

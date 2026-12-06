@@ -228,4 +228,30 @@ describe('MCP tools', () => {
     const withoutLyrics = await callTool(token, 'search_tracks', { hasLyrics: false })
     assert.equal(withoutLyrics.total, 0)
   })
+
+  it('adds a score, says where a bad one goes wrong, and removes it', async () => {
+    const track = insertTrackRow({ title: 'Song' })
+    const source = String.raw`\track "Guitar"
+\staff {score tabs}
+\tuning (E4 B3 G3 D3 A2 E2)
+:4 0.1 2.1 3.1 0.2
+\track "Vocal"
+\staff {numbered}
+:4 C4 D4 E4 F4`
+    const added = await callTool(token, 'set_score', { trackId: track.id, name: 'Band', format: 'alphatex', source })
+    const listed = await callTool(token, 'list_scores', { trackId: track.id })
+    assert.deepEqual(listed.scores[0].parts, [{ index: 0, name: 'Guitar', tab: true }, { index: 1, name: 'Vocal', tab: false }])
+    const read = await callTool(token, 'get_score', { scoreId: added.id })
+    assert.equal(read.source, source)
+
+    const bad = await rpc(token, 'tools/call', { name: 'set_score', arguments: { trackId: track.id, scoreId: added.id, source: String.raw`\track "x"
+\staff {bogus}
+:4 C4` } })
+    assert.equal(bad.result.isError, true)
+    assert.match(bad.result.content[0].text, /2:\d+ /)
+
+    await callTool(token, 'set_score', { trackId: track.id, scoreId: added.id, source: null })
+    const after = await callTool(token, 'get_track', { id: track.id })
+    assert.deepEqual(after.scores, [])
+  })
 })

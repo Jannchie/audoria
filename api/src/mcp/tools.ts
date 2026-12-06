@@ -22,13 +22,16 @@ import {
   updateTrackLyrics,
 } from '../db/index.js'
 import { lyricsColumnsFromEdit } from '../lyrics/store.js'
+import { inspectScore, ScoreParseError } from '../scores/inspect.js'
+import { SCORE_SOURCE_MAX, scoreFormats } from '../scores/schema.js'
+import { createTrackScore, deleteTrackScore, getTrackScore, listTrackScores, updateTrackScore } from '../scores/store.js'
 
 // The library as MCP tools: finding tracks, fixing their details and lyrics,
 // and keeping playlists. Every write goes through the same functions as the
 // app's own, so it is logged and syncs to the devices like any edit. Deleting
 // tracks is left out: an AI tool should not be able to lose someone's music.
 
-const instructions = `Audoria is a personal music library. Tracks have a title, artists (one string, several artists separated by ", "), an album and a source (where the file came from). Find track ids with search_tracks before changing anything; batch changes into one update_tracks call. Playlists keep their tracks in order.`
+const instructions = `Audoria is a personal music library. Tracks have a title, artists (one string, several artists separated by ", "), an album and a source (where the file came from). Find track ids with search_tracks before changing anything; batch changes into one update_tracks call. Playlists keep their tracks in order. Tracks can have sheet music (scores): each score is one source, AlphaTex or MusicXML, holding one or more parts; the app shows each part as staff notation, guitar tab or numbered notation (简谱), so write the notes once rather than once per notation.`
 
 // ── Shapes ──
 
@@ -178,7 +181,8 @@ export function createLibraryServer(): McpServer {
     }
     const playlists = await getPlaylistIdsForTracks([id])
     const playlistIds = playlists.get(id) ?? []
-    return result({ ...summarize(track, playlistIds), filename: track.filename, lyrics: track.lyrics })
+    const scores = await listTrackScores(id)
+    return result({ ...summarize(track, playlistIds), filename: track.filename, lyrics: track.lyrics, scores: scores.map(score => ({ id: score.id, name: score.name, format: score.format })) })
   })
 
   server.registerTool('update_tracks', {
@@ -236,6 +240,86 @@ export function createLibraryServer(): McpServer {
       throw error
     }
     return result({ updated: true })
+  })
+
+  server.registerTool('list_scores', {
+    title: 'List scores',
+    description: 'A track\'s sheet music: each score\'s id, name, format and the parts in it (by index and name), without the source.',
+    inputSchema: { trackId: z.string().min(1) },
+    annotations: { readOnlyHint: true },
+  }, async ({ trackId }) => {
+    if (!await getTrackById(trackId)) {
+      return failure(`No track ${trackId}`)
+    }
+    const scores = []
+    for (const info of await listTrackScores(trackId)) {
+      const score = (await getTrackScore(info.id))!
+      let parts: Array<{ index: number, name: string, tab: boolean }> = []
+      try {
+        parts = inspectScore(score.format, score.source).parts.map(part => ({ index: part.index, name: part.name, tab: part.stringed }))
+      }
+      catch {}
+      scores.push({ id: score.id, name: score.name, format: score.format, parts, synced: score.sync.length > 0 })
+    }
+    return result({ scores })
+  })
+
+  server.registerTool('get_score', {
+    title: 'Get a score',
+    description: 'A score with its source, to read or change it.',
+    inputSchema: { scoreId: z.string().min(1) },
+    annotations: { readOnlyHint: true },
+  }, async ({ scoreId }) => {
+    const score = await getTrackScore(scoreId)
+    if (!score) {
+      return failure(`No score ${scoreId}`)
+    }
+    if (score.format === 'file') {
+      return result({ id: score.id, trackId: score.trackId, name: score.name, format: score.format, source: null, note: 'A binary file (Guitar Pro or .mxl); its source is not shown' })
+    }
+    return result({ id: score.id, trackId: score.trackId, name: score.name, format: score.format, source: score.source })
+  })
+
+  server.registerTool('set_score', {
+    title: 'Set a score',
+    description: String.raw`Adds sheet music to a track, or changes or removes one of its scores. Without scoreId a new score is added (name, format and source needed); with it, fields left out stay as they are and a null source removes the score. AlphaTex (alphatab.net/docs/alphatex) is the easiest to write: one \track per part, \staff {score}, {tabs} or {numbered} for how it is shown by default, \tuning for a fretted part. The source is checked before it is kept; errors give line:column.`,
+    inputSchema: {
+      trackId: z.string().min(1),
+      scoreId: z.string().min(1).optional(),
+      name: z.string().trim().min(1).max(200).optional(),
+      format: z.enum(scoreFormats.filter(format => format !== 'file') as ['alphatex', 'musicxml']).optional(),
+      source: z.string().min(1).max(SCORE_SOURCE_MAX).nullable().optional(),
+    },
+  }, async ({ trackId, scoreId, name, format, source }) => {
+    if (!await getTrackById(trackId)) {
+      return failure(`No track ${trackId}`)
+    }
+    const existing = scoreId ? await getTrackScore(scoreId) : undefined
+    if (scoreId && existing?.trackId !== trackId) {
+      return failure(`No score ${scoreId} on track ${trackId}`)
+    }
+    if (existing && source === null) {
+      await deleteTrackScore(existing.id)
+      return result({ removed: true })
+    }
+    if (!existing && (!name || !format || !source)) {
+      return failure('A new score needs a name, a format and a source')
+    }
+    if (source || format) {
+      try {
+        inspectScore(format ?? existing!.format, source ?? existing!.source)
+      }
+      catch (error) {
+        if (error instanceof ScoreParseError) {
+          return failure(`The score can't be read:\n${error.message}`)
+        }
+        throw error
+      }
+    }
+    const score = existing
+      ? await updateTrackScore(existing.id, { name, format, source: source ?? undefined })
+      : await createTrackScore(trackId, { name: name!, format: format!, source: source! })
+    return result({ id: score!.id, name: score!.name })
   })
 
   server.registerTool('list_playlists', {

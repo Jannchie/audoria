@@ -135,6 +135,30 @@ export const playlistTracks = sqliteTable('playlist_tracks', {
   index('playlist_tracks_track_idx').on(table.trackId),
 ])
 
+/**
+ * Sheet music for a track: one row per file, which may hold several parts (voice, piano,
+ * guitar…) sharing one timeline. Staff, tab and numbered notation are views of the same notes,
+ * chosen per part when it is shown; see scores/schema.ts for `parts` and `sync`.
+ */
+export const trackScores = sqliteTable('track_scores', {
+  id: text('id').primaryKey(),
+  trackId: text('track_id').notNull(),
+  name: text('name').notNull(),
+  // 'alphatex' and 'musicxml' are stored as written; 'file' is base64 of a file alphaTab reads
+  // (Guitar Pro, compressed MusicXML), kept whole rather than converted with loss.
+  format: text('format').notNull(),
+  source: text('source').notNull(),
+  // JSON ScorePart[]: what the user set for each part; parts themselves come from the source.
+  parts: text('parts').notNull(),
+  // JSON ScoreSyncPoint[]: where bars fall in the track's audio.
+  sync: text('sync').notNull(),
+  sortOrder: integer('sort_order', { mode: 'number' }).notNull().default(0),
+  createdAt: integer('created_at', { mode: 'number' }).notNull(),
+  updatedAt: integer('updated_at', { mode: 'number' }).notNull(),
+}, table => [
+  index('track_scores_track_idx').on(table.trackId),
+])
+
 /** A whole row of `tracks`, as it is written. */
 export type TrackRow = InferSelectModel<typeof tracks>
 /**
@@ -154,6 +178,7 @@ export type MusicImportJobStatus = 'queued' | 'running' | 'succeeded' | 'failed'
 export type Playlist = InferSelectModel<typeof playlists>
 export type PlayEvent = InferSelectModel<typeof playEvents>
 export type PlaylistTrack = InferSelectModel<typeof playlistTracks>
+export type TrackScoreRow = InferSelectModel<typeof trackScores>
 export interface PlaylistSummary extends Playlist {
   totalDurationSeconds: number
   trackCount: number

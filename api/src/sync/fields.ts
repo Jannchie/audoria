@@ -4,7 +4,7 @@ import type { TrackRow } from '../db/schema.js'
 // to the fields it is synced by. The change log, the code that writes tracks
 // and the code that applies synced entities all read these.
 
-export const syncEntities = ['track', 'playlist', 'playlistTrack', 'playEvent'] as const
+export const syncEntities = ['track', 'playlist', 'playlistTrack', 'playEvent', 'score'] as const
 
 /** What devices sync. A playlist entry's id is `<playlistId>/<trackId>`. */
 export type SyncEntity = typeof syncEntities[number]
