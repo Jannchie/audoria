@@ -217,6 +217,9 @@ export type UpdateMusicRequest = {
     title?: string | null;
     artists?: string | null;
     album?: string | null;
+    /**
+     * Where the track came from: an app (e.g. NeteaseMusicClient), any name, or a link to its page
+     */
     source?: string | null;
     /**
      * LRC, plain text, or TTML, which is stored as a lyrics document

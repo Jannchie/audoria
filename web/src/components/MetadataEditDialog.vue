@@ -232,6 +232,12 @@ async function handleSave(): Promise<void> {
   }
 }
 
+// A link typed as the source shows the site it was recognized as, and opens it.
+const sourceLinkDisplay = computed(() => {
+  const display = getSourceDisplay(source.value)
+  return display.href ? display : null
+})
+
 function applySourcePreset(value: string): void {
   source.value = value
 }
@@ -399,6 +405,21 @@ function applySourcePreset(value: string): void {
                       aria-hidden="true"
                     />
                   </button>
+                  <a
+                    v-if="sourceLinkDisplay?.href"
+                    class="icon-btn icon-btn--sm icon-btn--filled metadata-chip"
+                    aria-pressed="true"
+                    :href="sourceLinkDisplay.href"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    :title="sourceLinkDisplay.href"
+                    :aria-label="t('player.openSource', { site: sourceLinkDisplay.label })"
+                  >
+                    <span
+                      :class="sourceLinkDisplay.icon"
+                      aria-hidden="true"
+                    />
+                  </a>
                   <button
                     type="button"
                     class="icon-btn icon-btn--sm icon-btn--filled metadata-chip"

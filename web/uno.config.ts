@@ -35,6 +35,7 @@ export default defineConfig({
     'i-arcticons-migu',
     'i-arcticons-jamendo',
     'i-jannchie-globe',
+    'i-jannchie-link',
   ],
   presets: [
     presetIcons({

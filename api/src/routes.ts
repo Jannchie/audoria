@@ -283,7 +283,7 @@ const UpdateMusicRequestSchema = z.object({
   title: z.string().max(512).nullable().optional(),
   artists: z.string().max(512).nullable().optional(),
   album: z.string().max(512).nullable().optional(),
-  source: z.string().max(128).nullable().optional(),
+  source: z.string().max(2048).nullable().optional().openapi({ description: 'Where the track came from: an app (e.g. NeteaseMusicClient), any name, or a link to its page' }),
   lyrics: z.string().max(1_000_000).nullable().optional().openapi({ description: 'LRC, plain text, or TTML, which is stored as a lyrics document' }),
 }).openapi('UpdateMusicRequest')
 

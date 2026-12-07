@@ -31,7 +31,7 @@ import { createTrackScore, deleteTrackScore, getTrackScore, listTrackScores, lis
 // app's own, so it is logged and syncs to the devices like any edit. Deleting
 // tracks is left out: an AI tool should not be able to lose someone's music.
 
-const instructions = `Audoria is a personal music library. Tracks have a title, artists (one string, several artists separated by ", "), an album and a source (where the file came from). Find track ids with search_tracks before changing anything; batch changes into one update_tracks call. Playlists keep their tracks in order. Tracks can have sheet music (scores): each score is one source, AlphaTex or MusicXML, holding one or more parts; the app shows each part as staff notation, guitar tab or numbered notation (简谱), so write the notes once rather than once per notation.`
+const instructions = `Audoria is a personal music library. Tracks have a title, artists (one string, several artists separated by ", "), an album and a source (where the file came from: an app, or a link to its page). Find track ids with search_tracks before changing anything; batch changes into one update_tracks call. Playlists keep their tracks in order. Tracks can have sheet music (scores): each score is one source, AlphaTex or MusicXML, holding one or more parts; the app shows each part as staff notation, guitar tab or numbered notation (简谱), so write the notes once rather than once per notation.`
 
 // ── Shapes ──
 
@@ -194,7 +194,7 @@ export function createLibraryServer(): McpServer {
         title: nullableText.optional(),
         artists: nullableText.optional().describe('Several artists separated by ", "'),
         album: nullableText.optional(),
-        source: nullableText.optional(),
+        source: z.string().max(2048).nullable().optional().describe('An app key such as NeteaseMusicClient, any name, or a link (http/https) to the page the track came from'),
       })).min(1).max(1000),
     },
     annotations: { idempotentHint: true },

@@ -159,6 +159,8 @@ const shownScore = computed(() => {
   }
   return scores.value.find(score => score.id === picked) ?? (hasLyrics.value ? null : scores.value[0] ?? null)
 })
+const trackSource = computed(() => currentTrack.value?.source ? getSourceDisplay(currentTrack.value.source) : null)
+
 // Lyrics and their tools stand aside while a score is shown.
 const showsLyricTools = computed(() => hasLyrics.value && !shownScore.value)
 
@@ -555,11 +557,27 @@ watch([resolvedCurrentTrackId, isTimeSynced], () => {
               v-if="trackSpecs || currentTrack?.source"
               class="track-specs"
             >
+              <a
+                v-if="trackSource?.href"
+                class="track-source-link"
+                :href="trackSource.href"
+                target="_blank"
+                rel="noopener noreferrer"
+                :title="trackSource.href"
+                :aria-label="t('player.openSource', { site: trackSource.label })"
+              >
+                <span
+                  class="track-source"
+                  :class="trackSource.icon"
+                  aria-hidden="true"
+                />
+                {{ trackSource.label }}
+              </a>
               <span
-                v-if="currentTrack?.source"
+                v-else-if="trackSource"
                 class="track-source"
-                :class="getSourceDisplay(currentTrack.source).icon"
-                :title="getSourceDisplay(currentTrack.source).label"
+                :class="trackSource.icon"
+                :title="trackSource.label"
                 aria-hidden="true"
               />
               <span v-if="trackSpecs">{{ trackSpecs }}</span>
@@ -1022,6 +1040,22 @@ watch([resolvedCurrentTrackId, isTimeSynced], () => {
 
 .track-source {
   flex-shrink: 0;
+}
+
+/* A link source names its site and opens it. */
+.track-source-link {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 0.25rem;
+  color: inherit;
+  text-decoration: none;
+}
+
+.track-source-link:hover,
+.track-source-link:focus-visible {
+  color: var(--text);
+  text-decoration: underline;
 }
 
 /* A phone showing lyrics gives them the height: the cover shrinks to a
