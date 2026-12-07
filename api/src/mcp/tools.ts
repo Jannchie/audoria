@@ -24,6 +24,7 @@ import {
   updateTrackLyrics,
 } from '../db/index.js'
 import { lyricsColumnsFromEdit } from '../lyrics/store.js'
+import { TRACK_SOURCE_DESCRIPTION, TRACK_SOURCE_MAX } from '../musicSources.js'
 import { createTrackScore, deleteTrackScore, getTrackScore, listTrackScores, listTrackScoresWithSources, updateTrackScore } from '../scores/store.js'
 
 // The library as MCP tools: finding tracks, fixing their details and lyrics,
@@ -194,7 +195,7 @@ export function createLibraryServer(): McpServer {
         title: nullableText.optional(),
         artists: nullableText.optional().describe('Several artists separated by ", "'),
         album: nullableText.optional(),
-        source: z.string().max(2048).nullable().optional().describe('An app key such as NeteaseMusicClient, any name, or a link (http/https) to the page the track came from'),
+        source: z.string().max(TRACK_SOURCE_MAX).nullable().optional().describe(TRACK_SOURCE_DESCRIPTION),
       })).min(1).max(1000),
     },
     annotations: { idempotentHint: true },

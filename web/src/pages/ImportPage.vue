@@ -54,10 +54,6 @@ function savePersistedImportPageState(state: PersistedImportPageState): void {
 
 const persistedState = loadPersistedImportPageState()
 
-function isMusicDlSource(value: string): value is MusicDlSource {
-  return isKnownSource(value)
-}
-
 const queryClient = useQueryClient()
 const { data: tracks } = useMusicQuery()
 const appConfigQuery = useAppConfigQuery()
@@ -79,7 +75,7 @@ const sourceOptions = computed<Array<{ value: MusicDlSource | null, label: strin
 ])
 const searchKeyword = ref(persistedState?.searchKeyword ?? '')
 const selectedSource = ref<MusicDlSource | null>(
-  persistedState?.selectedSource && isMusicDlSource(persistedState.selectedSource)
+  persistedState?.selectedSource && isKnownSource(persistedState.selectedSource)
     ? persistedState.selectedSource
     : null,
 )

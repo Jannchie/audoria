@@ -19,3 +19,7 @@ export function isMusicDlSource(value: string): value is MusicDlSource {
 export function isMusicDlUrlSource(value: string): value is MusicDlUrlSource {
   return (musicDlUrlSources as readonly string[]).includes(value)
 }
+
+/** A track's source: an app key (one of the above), any name, or a link to the page it came from. */
+export const TRACK_SOURCE_MAX = 2048
+export const TRACK_SOURCE_DESCRIPTION = 'Where the track came from: an app such as NeteaseMusicClient, any name, or a link (http/https) to its page'

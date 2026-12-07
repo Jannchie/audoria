@@ -48,7 +48,7 @@ import { parseRangeHeader } from './httpRange.js'
 import { LyricsDocSchema } from './lyrics/schema.js'
 import { lyricsColumnsFromDoc, lyricsColumnsFromEdit, readLyricsDoc } from './lyrics/store.js'
 import { MusicDlBridgeError, MusicDlUnavailableError, resolveMusicDlSongInfo, resolveMusicUrl, searchMusicDl } from './musicdl.js'
-import { musicDlSources, musicDlUrlSources } from './musicSources.js'
+import { musicDlSources, musicDlUrlSources, TRACK_SOURCE_DESCRIPTION, TRACK_SOURCE_MAX } from './musicSources.js'
 import { scoresApi } from './scores/routes.js'
 import { createSessionToken, secretMatches, SESSION_DURATION_MS, setSessionCookie, verifySessionToken } from './session.js'
 import {
@@ -283,7 +283,7 @@ const UpdateMusicRequestSchema = z.object({
   title: z.string().max(512).nullable().optional(),
   artists: z.string().max(512).nullable().optional(),
   album: z.string().max(512).nullable().optional(),
-  source: z.string().max(2048).nullable().optional().openapi({ description: 'Where the track came from: an app (e.g. NeteaseMusicClient), any name, or a link to its page' }),
+  source: z.string().max(TRACK_SOURCE_MAX).nullable().optional().openapi({ description: TRACK_SOURCE_DESCRIPTION }),
   lyrics: z.string().max(1_000_000).nullable().optional().openapi({ description: 'LRC, plain text, or TTML, which is stored as a lyrics document' }),
 }).openapi('UpdateMusicRequest')
 

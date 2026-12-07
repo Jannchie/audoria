@@ -9,7 +9,6 @@ import { usePlayerState } from '../composables/usePlayerState'
 import { usePlayTracker } from '../composables/usePlayTracker'
 import { useQueuePanel } from '../composables/useQueuePanel'
 import { syncTrackLight } from '../composables/useTrackLight'
-import { getSourceDisplay } from '../utils/source'
 import IconButton from './IconButton.vue'
 import LazyCoverImage from './LazyCoverImage.vue'
 import SeekRow from './SeekRow.vue'
@@ -314,12 +313,10 @@ watch([tracks, isTracksPending], ([items, pending]) => {
           {{ currentTrack?.title || currentTrack?.filename || t('player.noTrackSelected') }}
         </span>
         <span class="playerbar-sub">
-          <span
+          <TrackSource
             v-if="currentTrack?.source"
             class="playerbar-source"
-            :class="getSourceDisplay(currentTrack.source).icon"
-            :title="getSourceDisplay(currentTrack.source).label"
-            aria-hidden="true"
+            :source="currentTrack.source"
           />
           <span
             v-if="currentTrack?.artists"

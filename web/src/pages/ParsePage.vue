@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { MusicDlSearchResult } from '../api/types.gen'
+import type { MusicDlSearchResult, MusicDlUrlSource } from '../api/types.gen'
 import type { JobStatusTone } from '../components/JobStatus.vue'
 import { useQueryClient } from '@tanstack/vue-query'
 import { computed, ref, watch } from 'vue'
@@ -8,6 +8,7 @@ import AddPageHeader from '../components/AddPageHeader.vue'
 import JobStatus from '../components/JobStatus.vue'
 import { importJobStatus, useImportJobQuery, useImportMusic, useMusicQuery, useParseMusicUrl } from '../composables/useMusic'
 import { formatBytes, formatTrackSpecs } from '../utils/audio'
+import { appOfLink, getSourceDisplay, isUrlSource, sourceLink } from '../utils/source'
 
 interface PersistedState {
   url: string
@@ -69,33 +70,11 @@ const completedTrack = computed(() => {
   return (tracks.value ?? []).find(t => t.id === trackId) ?? null
 })
 
-function sourceDisplay(source: string | null | undefined): { label: string, icon: string } {
-  if (source === 'Bilibili') {
-    return { label: 'Bilibili', icon: 'i-simple-icons-bilibili' }
-  }
-  if (source === 'Youtube') {
-    return { label: 'YouTube', icon: 'i-simple-icons-youtube' }
-  }
-  return { label: source || t('common.unknown'), icon: 'i-jannchie-globe' }
-}
-
-const detectedSource = computed<'Bilibili' | 'Youtube' | null>(() => {
-  const raw = url.value.trim()
-  if (!raw) {
-    return null
-  }
-  try {
-    const u = new URL(raw)
-    const host = u.hostname.toLowerCase()
-    if (host === 'youtu.be' || host.endsWith('youtube.com')) {
-      return 'Youtube'
-    }
-    if (host.endsWith('bilibili.com')) {
-      return 'Bilibili'
-    }
-  }
-  catch {}
-  return null
+// The site a pasted link is for, among those a track can be fetched from by link.
+const detectedSource = computed<MusicDlUrlSource | null>(() => {
+  const link = sourceLink(url.value)
+  const app = link ? appOfLink(link) : undefined
+  return app && isUrlSource(app) ? app : null
 })
 
 const canParse = computed(() => Boolean(url.value.trim()) && !isParsing.value)
@@ -236,9 +215,9 @@ watch(
           <span
             v-if="detectedSource"
             class="url-field__source"
-            :class="[sourceDisplay(detectedSource).icon]"
+            :class="[getSourceDisplay(detectedSource).icon]"
             role="img"
-            :aria-label="sourceDisplay(detectedSource).label"
+            :aria-label="getSourceDisplay(detectedSource).label"
           />
         </label>
         <!-- Once there is a result, downloading it is the main action. -->
@@ -297,10 +276,10 @@ watch(
           <p class="preview__facts">
             <span class="preview__fact">
               <span
-                :class="sourceDisplay(parsedResult.source).icon"
+                :class="getSourceDisplay(parsedResult.source).icon"
                 aria-hidden="true"
               />
-              {{ sourceDisplay(parsedResult.source).label }}
+              {{ getSourceDisplay(parsedResult.source).label }}
             </span>
             <span
               v-if="parsedResult.duration && parsedResult.duration !== '-'"

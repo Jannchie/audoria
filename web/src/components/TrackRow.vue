@@ -4,7 +4,6 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { resolveApiUrl } from '../composables/useMusic'
 import { formatTrackDuration } from '../utils/audio'
-import { getSourceDisplay } from '../utils/source'
 import LazyCoverImage from './LazyCoverImage.vue'
 import SoundWave from './SoundWave.vue'
 import TrackPlayMeta from './TrackPlayMeta.vue'
@@ -60,8 +59,6 @@ const coverUrl = computed(() => {
   const url = props.track.coverThumbUrl ?? props.track.coverUrl
   return url ? resolveApiUrl(url) : ''
 })
-
-const source = computed(() => props.showSource && props.track.source ? getSourceDisplay(props.track.source) : null)
 
 // Two names fit the column; the rest become a count.
 const playlistSummary = computed(() => {
@@ -135,11 +132,9 @@ function openMore(event: MouseEvent): void {
         {{ title }}
       </p>
       <p class="track-row__artist list-row__sub">
-        <span
-          v-if="source"
-          :class="source.icon"
-          :title="source.label"
-          aria-hidden="true"
+        <TrackSource
+          v-if="showSource && track.source"
+          :source="track.source"
         />
         <span
           class="track-row__artist-name"

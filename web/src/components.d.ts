@@ -44,6 +44,7 @@ declare module 'vue' {
     TrackPlayMeta: typeof import('./components/TrackPlayMeta.vue')['default']
     TrackRow: typeof import('./components/TrackRow.vue')['default']
     TrackRowSkeleton: typeof import('./components/TrackRowSkeleton.vue')['default']
+    TrackSource: typeof import('./components/TrackSource.vue')['default']
     WaveformBars: typeof import('./components/WaveformBars.vue')['default']
     WaveformProgress: typeof import('./components/WaveformProgress.vue')['default']
   }

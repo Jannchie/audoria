@@ -6,7 +6,7 @@ import { useI18n } from 'vue-i18n'
 import { useDialogFocus } from '../composables/useDialogFocus'
 import { useLyricsDoc } from '../composables/useLyrics'
 import { resolveApiUrl, useDeleteCover, useUpdateCover, useUpdateMusic } from '../composables/useMusic'
-import { getSourceDisplay } from '../utils/source'
+import { getSourceDisplay, sourceApps, sourceLink } from '../utils/source'
 import LazyCoverImage from './LazyCoverImage.vue'
 
 const props = defineProps<{
@@ -40,15 +40,7 @@ const pendingCoverFile = ref<File | null>(null)
 const pendingCoverPreview = ref<string | null>(null)
 const removeCoverPending = ref(false)
 
-const sourcePresets: string[] = [
-  'NeteaseMusicClient',
-  'QQMusicClient',
-  'KuwoMusicClient',
-  'MiguMusicClient',
-  'JamendoMusicClient',
-  'Bilibili',
-  'Youtube',
-]
+const sourcePresets = sourceApps
 
 // Lyrics edited into a document show as their LRC rendering, the readable form: saved back, LRC
 // is merged line by line, so every line left as it is keeps its word timing. TTML, which carries
@@ -232,12 +224,6 @@ async function handleSave(): Promise<void> {
   }
 }
 
-// A link typed as the source shows the site it was recognized as, and opens it.
-const sourceLinkDisplay = computed(() => {
-  const display = getSourceDisplay(source.value)
-  return display.href ? display : null
-})
-
 function applySourcePreset(value: string): void {
   source.value = value
 }
@@ -405,21 +391,13 @@ function applySourcePreset(value: string): void {
                       aria-hidden="true"
                     />
                   </button>
-                  <a
-                    v-if="sourceLinkDisplay?.href"
+                  <TrackSource
+                    v-if="sourceLink(source)"
                     class="icon-btn icon-btn--sm icon-btn--filled metadata-chip"
                     aria-pressed="true"
-                    :href="sourceLinkDisplay.href"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    :title="sourceLinkDisplay.href"
-                    :aria-label="t('player.openSource', { site: sourceLinkDisplay.label })"
-                  >
-                    <span
-                      :class="sourceLinkDisplay.icon"
-                      aria-hidden="true"
-                    />
-                  </a>
+                    :source="source"
+                    linked
+                  />
                   <button
                     type="button"
                     class="icon-btn icon-btn--sm icon-btn--filled metadata-chip"
