@@ -374,12 +374,18 @@ watchEffect(() => {
 }
 
 /* ---- Shell: page above, player bar and tabs below; sidebar in the wide shell ---- */
+/* Pinned to the window's edges rather than given a height in viewport units:
+   in an installed iOS app 100dvh is not dependable (it can come out short of
+   the screen as the app opens), and the tabs must end where the screen does.
+   Being positioned, the shell also keeps whatever is inside it out of the
+   document, which never scrolls. */
 .shell {
+  position: fixed;
+  inset: 0;
   display: grid;
   grid-template:
     'main' minmax(0, 1fr)
     'bottom' auto / minmax(0, 1fr);
-  height: 100dvh;
   padding-top: env(safe-area-inset-top, 0px);
   overflow: hidden;
   /* On a phone the page reaches the status bar, so the strip above it matches. */
@@ -391,7 +397,12 @@ watchEffect(() => {
   padding-top: 0;
 }
 
+/* Positioned, so that what a page positions absolutely (a .sr-only label in a
+   row, say) is laid out in the panel and scrolls with it. Left to the window,
+   such an element kept its place down the list and made the document itself
+   scroll, into blank space under the shell. */
 .shell-main {
+  position: relative;
   grid-area: main;
   min-width: 0;
   min-height: 0;

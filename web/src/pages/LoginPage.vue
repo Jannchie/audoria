@@ -102,14 +102,18 @@ async function handleSubmit(): Promise<void> {
 <style scoped>
 /* Outside the app shell: the form alone, as a card (a .panel) in the middle
    of the window, on the same face the pages have. Sits a little above centre,
-   where the eye lands. */
+   where the eye lands. Pinned to the window's edges like the shell, not
+   sized in dvh, which an installed iOS app can get short of the screen;
+   it scrolls itself when the window is too short for the card. */
 .login-page {
+  position: fixed;
+  inset: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  min-height: 100vh;
-  min-height: 100dvh;
+  justify-content: safe center;
+  overflow-y: auto;
   padding:
     calc(1.5rem + env(safe-area-inset-top, 0px))
     var(--page-pad)
