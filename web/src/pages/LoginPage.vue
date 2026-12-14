@@ -121,6 +121,15 @@ async function handleSubmit(): Promise<void> {
   background: var(--surface);
 }
 
+/* As the shell does (App.vue): the installed iOS app's window edges can stop
+   short of the screen, vh does not. */
+@media (display-mode: standalone) {
+  .login-page {
+    bottom: auto;
+    height: 100vh;
+  }
+}
+
 .login-page::after {
   flex: 0 1 12vh;
   content: '';
