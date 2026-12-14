@@ -19,11 +19,18 @@ const props = withDefaults(defineProps<{
   /** Bar width and the space between bars, in px. */
   barWidth?: number
   gap?: number
+  /**
+   * Whether a finger seeks by touching the bar. When false, a touch seeks only
+   * once it has moved sideways, so a tap on its way elsewhere leaves the song
+   * alone. A mouse always seeks on a click.
+   */
+  tapToSeek?: boolean
 }>(), {
   trackId: null,
   lyricAt: undefined,
   barWidth: 2,
   gap: 2,
+  tapToSeek: true,
 })
 
 const emit = defineEmits<{
@@ -37,11 +44,15 @@ const { t } = useI18n()
 
 const KEY_STEP_SECONDS = 5
 const KEY_STEP_SECONDS_FAST = 10
+// How far a finger moves sideways before it is dragging the bar, in px.
+const DRAG_START_PX = 8
 
 const track = ref<HTMLElement | null>(null)
 const isScrubbing = ref(false)
 const isHovered = ref(false)
 const pointerRatio = ref<number | null>(null)
+// Where a touch went down while it is not yet a drag (only without tapToSeek).
+let pendingStartX: number | null = null
 // Where the last seek went, held until playback reports a time again, so the
 // bar does not fall back to the old position for a moment.
 const committedTime = ref<number | null>(null)
@@ -92,6 +103,13 @@ function commit(seconds: number): void {
   emit('seek', clamped)
 }
 
+function startScrub(event: PointerEvent): void {
+  isScrubbing.value = true
+  isHovered.value = true
+  pointerRatio.value = ratioAt(event)
+  emit('scrub', pointerRatio.value * props.duration)
+}
+
 function stopListening(): void {
   globalThis.removeEventListener('pointermove', handleDragMove)
   globalThis.removeEventListener('pointerup', handleDragEnd)
@@ -102,22 +120,33 @@ function handlePointerDown(event: PointerEvent): void {
   if (!hasDuration.value || (event.pointerType === 'mouse' && event.button !== 0)) {
     return
   }
-  isScrubbing.value = true
-  isHovered.value = true
-  pointerRatio.value = ratioAt(event)
-  emit('scrub', pointerRatio.value * props.duration)
+  if (!props.tapToSeek && event.pointerType !== 'mouse') {
+    pendingStartX = event.clientX
+  }
+  else {
+    startScrub(event)
+  }
   globalThis.addEventListener('pointermove', handleDragMove)
   globalThis.addEventListener('pointerup', handleDragEnd)
   globalThis.addEventListener('pointercancel', handleDragCancel)
 }
 
 function handleDragMove(event: PointerEvent): void {
+  if (pendingStartX !== null) {
+    if (Math.abs(event.clientX - pendingStartX) < DRAG_START_PX) {
+      return
+    }
+    pendingStartX = null
+    startScrub(event)
+    return
+  }
   pointerRatio.value = ratioAt(event)
   emit('scrub', pointerRatio.value * props.duration)
 }
 
 function endDrag(event: PointerEvent): void {
   stopListening()
+  pendingStartX = null
   isScrubbing.value = false
   emit('scrub', null)
   // A mouse may still be over the bar; a lifted finger is not.
@@ -131,6 +160,12 @@ function endDrag(event: PointerEvent): void {
 }
 
 function handleDragEnd(event: PointerEvent): void {
+  // A touch that never moved far enough was a tap: it seeks nowhere.
+  if (pendingStartX !== null) {
+    stopListening()
+    pendingStartX = null
+    return
+  }
   commit(ratioAt(event) * props.duration)
   endDrag(event)
 }

@@ -21,9 +21,12 @@ const props = withDefaults(defineProps<{
   times?: 'beside' | 'below'
   /** The current track's lyric lines, for the lyric under the pointer. */
   lines?: LyricLine[] | null
+  /** Whether touching the bar seeks, or only dragging it sideways. */
+  tapToSeek?: boolean
 }>(), {
   times: 'beside',
   lines: null,
+  tapToSeek: true,
 })
 
 const { currentTime, duration } = usePlayerState()
@@ -53,6 +56,7 @@ function lyricAt(seconds: number): string | null {
       :current-time="currentTime"
       :duration="duration"
       :lyric-at="lyricAt"
+      :tap-to-seek="tapToSeek"
       @seek="seekTo"
       @scrub="scrubTime = $event"
     />

@@ -359,6 +359,7 @@ watch([tracks, isTracksPending], ([items, pending]) => {
       class="playerbar-seek"
       times="beside"
       :lines="lyricLines"
+      :tap-to-seek="false"
     />
 
     <div class="playerbar-side playerbar-wide">
@@ -427,8 +428,9 @@ watch([tracks, isTracksPending], ([items, pending]) => {
 
 <style scoped>
 /* ── Phone: the top of one sheet with the tab bar (App.vue paints the sheet).
-   Track and two keys; the waveform under them only shows progress — seeking
-   is for the full player, so a thumb on its way to a key cannot jump the song. ── */
+   Track and two keys, the waveform under them. A finger seeks there only by
+   dragging sideways (tap-to-seek is off), so a thumb on its way to a key
+   cannot jump the song. ── */
 .playerbar {
   display: grid;
   grid-template:
@@ -442,7 +444,6 @@ watch([tracks, isTracksPending], ([items, pending]) => {
 @media (--phone) {
   .playerbar-seek {
     padding: 0 0.25rem;
-    pointer-events: none;
   }
 }
 
