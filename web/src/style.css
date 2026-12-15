@@ -243,6 +243,15 @@ body {
   letter-spacing: -0.005em;
 }
 
+/* The shell is fixed, so the document has no height of its own. An installed
+   iOS app can then give the page a window shorter than the screen and cover
+   the rest; a document as tall as the screen is there to keep it full. */
+@media (display-mode: standalone) {
+  html {
+    min-height: 100vh;
+  }
+}
+
 /* The player page handles its own gestures: no pull-to-refresh, no rubber band. */
 html.player-page-open {
   overscroll-behavior: none;

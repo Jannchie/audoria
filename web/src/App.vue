@@ -392,17 +392,6 @@ watchEffect(() => {
   background: var(--surface);
 }
 
-/* In an installed iOS app the window's edges (inset: 0) can stop short of the
-   screen by the home-indicator strip, leaving it black under the tabs, while
-   vh covers the whole screen there. So the installed app takes its height
-   from vh; in a browser tab vh would reach under the toolbar, so it does not. */
-@media (display-mode: standalone) {
-  .shell {
-    bottom: auto;
-    height: 100vh;
-  }
-}
-
 /* A full-bleed page paints under the status bar itself. */
 .shell--bleed {
   padding-top: 0;
